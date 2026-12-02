@@ -447,6 +447,8 @@
 .pane-bottom-bar :is(.pdf-bottom-page, .pdf-bottom-view) { height: var(--icon-btn); align-items: center; }
 .pane-bottom-bar .pdf-bottom-zoom { height: var(--icon-btn); }
 .pane-bottom-bar .pdf-bottom-page input { height: var(--icon-btn); box-sizing: border-box; }
+/* 쪽 편집 중에는 그 칸의 아래 막대(쪽·확대 단추)를 숨긴다. 막대가 위에 떠서 쪽 편집 화면의 저장·취소 단추를 가렸다 */
+.pane-focus-scope:has(> .page-edit-backdrop) .pane-bottom-bar { visibility: hidden; }
 
 /* 새 메모가 갈 노트 칩(PDF · MD 도구줄 맨 끝): 흐린 작은 글, 약 160px 에서 말줄임. 폭이 모자라면 먼저 줄어든다(넘침 단계를 올리지 않는다) */
 .topbar-toolbar-host .topbar-toolbar-slot .pane-memo-target { flex: 0 1 auto; min-width: 0; max-width: 160px; margin: 0 0 0 var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--r-sm); background: transparent; font: inherit; font-size: 12px; line-height: var(--icon-btn); color: var(--text-muted); white-space: nowrap; cursor: pointer; }
