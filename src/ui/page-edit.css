@@ -9,6 +9,8 @@
 }
 .pane-focus-scope > .page-edit-backdrop.page-edit-backdrop { position: absolute; }
 .pane-focus-scope > .page-edit-backdrop::after { display: none; }
+/* 쪽 편집 중에는 그 칸의 아래 막대(쪽·확대 단추)를 숨긴다. 막대가 위에 떠서 저장·취소 단추를 가렸다 */
+.pane-focus-scope:has(> .page-edit-backdrop) .pane-bottom-bar { visibility: hidden; }
 .page-edit {
   flex: 1 1 auto;
   min-width: 0;
