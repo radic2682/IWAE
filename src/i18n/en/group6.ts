@@ -151,7 +151,6 @@ export const GROUP_6: Readonly<Record<string, string>> = {
   // useVault
   '표시 이름을 입력하세요.': 'Enter a display name.',
   'Vault가 열려 있지 않습니다.': 'No vault is open.',
-  'Vault 목록에 없는 PDF는 편집할 수 없습니다.': 'PDFs not in the vault list cannot be edited.',
   '파일을 가져오려면 먼저 Vault를 여세요.': 'Open a vault first to import files.',
   '가져오기 완료: {imported}개, 지원하지 않음 {rejected}개, 실패 {failed}개': 'Import done: {imported} imported, {rejected} unsupported, {failed} failed',
   '대상 폴더에 같은 이름의 파일이 이미 있습니다.': 'A file with the same name already exists in the target folder.',

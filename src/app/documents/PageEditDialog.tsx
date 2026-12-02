@@ -41,6 +41,8 @@ interface PageEditDialogProps {
   pageCount: number
   /** 이 PDF 파일의 경로. 있어야 쪽을 다른 PDF 로 끌어 갈 수 있다 */
   sourcePath?: string
+  /** 덮기 전 원본이 Vault 의 .iwae/history 에 남는가(Vault 밖 PDF 는 이 PC 의 앱 폴더). 기본 true */
+  backupInVault?: boolean
   onCancel: () => void
   /** 저장. 끝나면 대화상자를 닫는다. 실패하면 이유를 보여 주고 열어 둔다 */
   onSave: (items: readonly PageEditItem[]) => Promise<void>
@@ -51,7 +53,7 @@ interface PageEditDialogProps {
  * 저장하면 원본 PDF 를 덮어쓰고(원본은 .iwae/history/pdf-edits 에 남는다) 형광펜·책갈피·
  * 노트 출처를 새 쪽으로 옮긴다.
  */
-export function PageEditDialog({ docId, title, pageCount, sourcePath, onCancel, onSave }: PageEditDialogProps) {
+export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVault = true, onCancel, onSave }: PageEditDialogProps) {
   const [items, setItems] = useState<DialogItem[]>(() => {
     // 다른 PDF 로 끌어 가려고 잠깐 이 화면을 떠났다 돌아오면 하던 편집을 되살린다
     const draft = takePageEditDraft<PageEditDraft>(docId)
@@ -232,7 +234,9 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, onCancel, 
 
   const footerText = message ?? (removedCount > 0
     ? t('원본 {count}쪽을 뺍니다. 그 쪽의 형광펜과 책갈피도 사라집니다.', { count: removedCount })
-    : t('쪽을 끌어 옮기거나, 골라서(Ctrl, Shift로 여러 쪽) 돌리고 뺄 수 있습니다. 저장하면 원본 PDF를 덮어쓰며, 원본은 .iwae/history/pdf-edits에 남습니다.'))
+    : backupInVault
+      ? t('쪽을 끌어 옮기거나, 골라서(Ctrl, Shift로 여러 쪽) 돌리고 뺄 수 있습니다. 저장하면 원본 PDF를 덮어쓰며, 원본은 .iwae/history/pdf-edits에 남습니다.')
+      : t('쪽을 끌어 옮기거나, 골라서(Ctrl, Shift로 여러 쪽) 돌리고 뺄 수 있습니다. 저장하면 원본 PDF를 덮어쓰며, 원본은 앱 기록 폴더에 남습니다.'))
 
   return (
     <div className="page-edit-backdrop" role="presentation">

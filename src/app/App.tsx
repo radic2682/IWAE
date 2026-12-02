@@ -551,6 +551,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     applyDocumentTool,
     writeDocumentToolCopy,
     writeDocumentMarkdown,
+    outsidePdfPath,
     vaultPdfs,
     openPdfAtPath,
     loadPdfById,
@@ -2676,15 +2677,20 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       }
       setPdfToolJob({ docId, label: '글자 입히는 중', done: meta.pageCount, total: meta.pageCount })
       const result = await applyDocumentTool(docId, { kind: 'searchable', pages })
+      const inVault = outsidePdfPath(docId) === undefined
       const message = result.report.skipped > 0
-        ? t('OCR 글자 {count}줄을 넣었습니다. 한글 글꼴이 없어 {skipped}줄은 제외했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다', { count: result.report.written, skipped: result.report.skipped })
-        : t('OCR 글자 {count}줄을 넣었습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다', { count: result.report.written })
+        ? (inVault
+          ? t('OCR 글자 {count}줄을 넣었습니다. 한글 글꼴이 없어 {skipped}줄은 제외했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다', { count: result.report.written, skipped: result.report.skipped })
+          : t('OCR 글자 {count}줄을 넣었습니다. 한글 글꼴이 없어 {skipped}줄은 제외했습니다. 원본은 앱 기록 폴더에 남아 있습니다', { count: result.report.written, skipped: result.report.skipped }))
+        : (inVault
+          ? t('OCR 글자 {count}줄을 넣었습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다', { count: result.report.written })
+          : t('OCR 글자 {count}줄을 넣었습니다. 원본은 앱 기록 폴더에 남아 있습니다', { count: result.report.written }))
       announceAction(message)
       return message
     } finally {
       setPdfToolJob({ docId, clear: true })
     }
-  }, [applyDocumentTool, toolDocumentMeta])
+  }, [applyDocumentTool, outsidePdfPath, toolDocumentMeta])
   const ocrDocumentRef = useRef(ocrDocument)
   ocrDocumentRef.current = ocrDocument
   const [pdfToolsOutline, setPdfToolsOutline] = useState<Record<string, readonly { title: string; page: number | null; depth: number }[]>>({})
@@ -2976,7 +2982,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     setCanvasEpoch((epoch) => epoch + 1)
     // 쪽 편집 화면에서 저장했을 때만 닫는다(빈 쪽 삭제·방향 바로잡기는 왼쪽 바에서 펼친 채 결과를 보인다)
     setPdfToolsTarget((current) => (current?.tool === 'pageEdit' ? null : current))
-    announceAction(t('쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다'))
+    announceAction(outsidePdfPath(docId) === undefined
+      ? t('쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다')
+      : t('쪽 편집을 저장했습니다. 원본은 앱 기록 폴더에 남아 있습니다'))
   }
   /** 쪽 편집 화면: 큰 편집기라 PDF 창 자리를 대신한다 */
   const renderPageEdit = (target: { docId: string; tool?: PdfToolViewId }) => {
@@ -2990,7 +2998,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         docId={docId}
         title={title}
         pageCount={meta.pageCount}
-        sourcePath={vaultPdfs.find((pdf) => pdf.docId === docId)?.path}
+        sourcePath={vaultPdfs.find((pdf) => pdf.docId === docId)?.path ?? outsidePdfPath(docId)}
+        backupInVault={outsidePdfPath(docId) === undefined}
         onCancel={() => setPdfToolsTarget(null)}
         onSave={(items) => savePageEdit(meta.docId, meta.pageSizes, items)}
       />
@@ -3017,6 +3026,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         pageCount={meta?.pageCount ?? 0}
         hasText={meta?.hasText ?? true}
         passwordProtected={isPasswordProtectedDoc(docId)}
+        backupInVault={outsidePdfPath(docId) === undefined}
         outline={pdfToolsOutline[docId] ?? []}
         otherPdfs={others}
         marks={countMarks(docId, pdfHighlights.highlights, docOverlays)}
@@ -3026,7 +3036,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
           ocr: () => ocrDocument(docId),
           applyInPlace: async (op) => {
             await applyDocumentTool(docId, op)
-            const message = t('원본에 적용했습니다. 이전 원본은 .iwae/history/pdf-edits에 남아 있습니다')
+            const message = outsidePdfPath(docId) === undefined
+              ? t('원본에 적용했습니다. 이전 원본은 .iwae/history/pdf-edits에 남아 있습니다')
+              : t('원본에 적용했습니다. 이전 원본은 앱 기록 폴더에 남아 있습니다')
             announceAction(message)
             return message
           },
@@ -3827,15 +3839,15 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     if (zoomedPane === pane) setFocusedPane('split')
   }
   // 쪽 편집 화면에서 쪽을 끌어 다른 PDF 의 탭·쪽 편집 화면에 놓는 끌기(pageDrag.ts)가 묻고 시키는 것들
-  const pageDragRef = useRef({ vaultPdfs, openedDocs })
-  pageDragRef.current = { vaultPdfs, openedDocs }
+  const pageDragRef = useRef({ vaultPdfs, openedDocs, outsidePdfPath })
+  pageDragRef.current = { vaultPdfs, openedDocs, outsidePdfPath }
   useEffect(() => {
     setPageDragHost({
       docInfo: (docId) => {
-        const { vaultPdfs: pdfs, openedDocs: docs } = pageDragRef.current
+        const { vaultPdfs: pdfs, openedDocs: docs, outsidePdfPath: outsideOf } = pageDragRef.current
         const entry = pdfs.find((pdf) => pdf.docId === docId)
         if (entry === undefined && !docs.some((doc) => doc.docId === docId)) return null
-        return { docId, title: entry?.title ?? docs.find((doc) => doc.docId === docId)?.title ?? 'PDF', editable: entry !== undefined, locked: isPasswordProtectedDoc(docId) }
+        return { docId, title: entry?.title ?? docs.find((doc) => doc.docId === docId)?.title ?? 'PDF', editable: entry !== undefined || outsideOf(docId) !== undefined, locked: isPasswordProtectedDoc(docId) }
       },
       activateTab: (pane, tabId) => {
         setPanes((current) => ({ ...current, [pane]: activateTab(tabsOf(current, pane), tabId) }))

@@ -149,6 +149,7 @@ export const GROUP_3: Readonly<Record<string, string>> = {
   '넣음 · {page}쪽': 'inserted · p.{page}',
   '원본 {count}쪽을 뺍니다. 그 쪽의 형광펜과 책갈피도 사라집니다.': 'Removing {count} original pages. Their highlights and bookmarks will be removed too.',
   '쪽을 끌어 옮기거나, 골라서(Ctrl, Shift로 여러 쪽) 돌리고 뺄 수 있습니다. 저장하면 원본 PDF를 덮어쓰며, 원본은 .iwae/history/pdf-edits에 남습니다.': 'Drag pages to move them, or select them (Ctrl/Shift for several) to rotate or delete. Saving overwrites the original PDF (a copy is kept in .iwae/history/pdf-edits).',
+  '쪽을 끌어 옮기거나, 골라서(Ctrl, Shift로 여러 쪽) 돌리고 뺄 수 있습니다. 저장하면 원본 PDF를 덮어쓰며, 원본은 앱 기록 폴더에 남습니다.': 'Drag pages to move them, or select them (Ctrl/Shift for several) to rotate or delete. Saving overwrites the original PDF (a copy is kept in the app history folder).',
   '저장 중…': 'Saving…',
 
   // 복구 (VaultRecoveryDialog, vaultRecovery)

@@ -63,6 +63,8 @@ export interface PdfToolFormProps {
   readonly hasText: boolean
   /** 암호로 연 PDF 인가(암호 풀기를 보인다) */
   readonly passwordProtected: boolean
+  /** 덮기 전 원본이 Vault 의 .iwae/history 에 남는가(Vault 밖 PDF 는 이 PC 의 앱 폴더). 기본 true */
+  readonly backupInVault?: boolean
   readonly outline: readonly { readonly title: string; readonly page: number | null; readonly depth: number }[]
   /** 합치기·비교에 고를 다른 PDF(같은 버전 묶음이 앞) */
   readonly otherPdfs: readonly { readonly docId: string; readonly title: string; readonly path: string; readonly sibling?: boolean }[]
@@ -218,7 +220,7 @@ function ToolPane({ tool, props, busy, run, setTool }: { readonly tool: PdfToolI
       return (
         <>
           <Note>{t('글자 층이 없는 스캔 쪽을 이 PC에서 읽어 보이지 않는 글자로 입힙니다. 겉모습은 그대로이고 글자 선택, 검색, 형광펜, 번역을 쓸 수 있습니다. 글자가 있는 쪽은 건드리지 않습니다.')}</Note>
-          <Note>{t('원본에 적용합니다. 덮어쓰기 전 원본은 .iwae/history/pdf-edits에 남습니다.')}</Note>
+          <Note>{props.backupInVault === false ? t('원본에 적용합니다. 덮어쓰기 전 원본은 앱 기록 폴더에 남습니다.') : t('원본에 적용합니다. 덮어쓰기 전 원본은 .iwae/history/pdf-edits에 남습니다.')}</Note>
           {props.hasText ? <Note>{t('이 PDF는 앞쪽에 글자가 있습니다. 글자 없는 쪽이 섞여 있으면 그 쪽만 읽습니다.')}</Note> : null}
           {primary(t('OCR 시작'), () => void run(t('OCR 준비 중…'), actions.ocr))}
         </>
@@ -410,7 +412,9 @@ function ToolPane({ tool, props, busy, run, setTool }: { readonly tool: PdfToolI
     case 'orient':
       return (
         <>
-          <Note>{t('글자 없는 스캔 쪽을 이 PC에서 0, 90, 180, 270도로 돌려 읽어 보고 옆으로 눕거나 거꾸로 선 쪽을 바로잡습니다. 확실하지 않은 쪽은 건드리지 않습니다. 쪽 편집과 같아서 형광펜, 메모, 노트 출처는 따라 옮겨지고 덮어쓰기 전 원본은 .iwae/history/pdf-edits에 남습니다.')}</Note>
+          <Note>{props.backupInVault === false
+            ? t('글자 없는 스캔 쪽을 이 PC에서 0, 90, 180, 270도로 돌려 읽어 보고 옆으로 눕거나 거꾸로 선 쪽을 바로잡습니다. 확실하지 않은 쪽은 건드리지 않습니다. 쪽 편집과 같아서 형광펜, 메모, 노트 출처는 따라 옮겨지고 덮어쓰기 전 원본은 앱 기록 폴더에 남습니다.')
+            : t('글자 없는 스캔 쪽을 이 PC에서 0, 90, 180, 270도로 돌려 읽어 보고 옆으로 눕거나 거꾸로 선 쪽을 바로잡습니다. 확실하지 않은 쪽은 건드리지 않습니다. 쪽 편집과 같아서 형광펜, 메모, 노트 출처는 따라 옮겨지고 덮어쓰기 전 원본은 .iwae/history/pdf-edits에 남습니다.')}</Note>
           {props.hasText ? <Note>{t('이 PDF는 앞쪽에 글자가 있습니다. 글자 없는 쪽만 살핍니다.')}</Note> : null}
           {primary(t('방향 바로잡기'), () => void run(t('방향을 확인하는 중…'), actions.fixOrientation))}
         </>

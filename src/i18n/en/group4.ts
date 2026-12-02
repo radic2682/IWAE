@@ -238,6 +238,7 @@ export const GROUP_4: Readonly<Record<string, string>> = {
   '출처와 함께 복사했습니다': 'Copied with source',
   '다시 열 탭이 없습니다': 'No tab to reopen',
   '쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다': 'Page edits saved. The original is kept in .iwae/history/pdf-edits',
+  '쪽 편집을 저장했습니다. 원본은 앱 기록 폴더에 남아 있습니다': 'Page edits saved. The original is kept in the app history folder',
   '목차를 볼 문서': 'Document for outline',
   '왼쪽': 'Left',
   '오른쪽': 'Right',
