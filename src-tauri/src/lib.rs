@@ -16,6 +16,7 @@ pub mod github;
 pub mod locale;
 pub mod window_state;
 pub mod open_files;
+pub mod outside_pdf;
 pub mod example_vault;
 pub mod pdf;
 pub mod protocol;
@@ -99,6 +100,8 @@ pub fn run() {
             pdf::pdf_file_hash,
             pdf::pdf_check_source,
             open_files::take_open_files,
+            outside_pdf::outside_backup_dir,
+            outside_pdf::outside_sibling_path,
             example_vault::create_example_vault,
             office::office_to_pdf,
             github::github_list,
