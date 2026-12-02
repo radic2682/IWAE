@@ -356,7 +356,7 @@ pub async fn pdf_edit_pages(
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ToolOutput {
-    /// 원본을 덮는다(덮기 전 원본은 backup). 경로는 Vault 목록에 있는 그 파일이어야 한다.
+    /// 원본을 덮는다(덮기 전 원본은 backup). 경로는 앱 범위 안의 그 파일이다(Vault 목록의 파일 또는 탐색기로 연 Vault 밖 PDF).
     InPlace { path: String, backup: String },
     /// Vault 안 새 파일.
     NewFile { path: String },
