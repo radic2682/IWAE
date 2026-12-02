@@ -250,6 +250,8 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
   let dwellTimer: number | null = null
   let sprungKey: string | null = null
   let hoveredTab: HTMLElement | null = null
+  // 받을 수 없다고 이미 알린 탭(같은 탭 위에서 되풀이해 알리지 않는다)
+  let refusedKey: string | null = null
 
   const place = () => {
     if (silhouette === null) return
@@ -301,6 +303,7 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
     const target = targetAt(x, y, options.docId, crossAllowed)
     if (target.kind === 'grid') {
       clearDwell()
+      refusedKey = null
       setTabState(null, null)
       setCursorState(false)
       setHover({ docId: target.docId, index: target.index })
@@ -313,8 +316,16 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
         clearDwell()
         setTabState(target.element, null)
         setCursorState(true)
+        // 놓기 전에 이유를 알린다: 탭에 머무는 동안 한 번만
+        if (!verdict.silent) {
+          if (refusedKey !== target.tabId) {
+            refusedKey = target.tabId
+            host?.announce(verdict.reason)
+          }
+        } else refusedKey = null
         return
       }
+      refusedKey = null
       setTabState(target.element, 'ok')
       setCursorState(false)
       const key = target.tabId
@@ -340,6 +351,7 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
       return
     }
     clearDwell()
+    refusedKey = null
     setTabState(null, null)
     // 쪽 편집 화면 바깥(다른 창·탭 줄 밖): 놓아도 아무 일이 없다
     setCursorState(false)
@@ -386,7 +398,8 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
           host.activateTab(target.pane, target.tabId)
           host.openEditor(target.docId)
         }
-      } else if (!verdict.ok && !verdict.silent) {
+      } else if (!verdict.ok && !verdict.silent && refusedKey !== target.tabId) {
+        // 올려 둘 때 이미 알렸으면 다시 알리지 않는다
         host?.announce(verdict.reason)
       }
     }
