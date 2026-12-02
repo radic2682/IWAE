@@ -541,3 +541,27 @@ export async function markdownToPdf(vaultRoot: string, key: string, html: string
   const { invoke } = await import('@tauri-apps/api/core')
   return invoke<string>('markdown_to_pdf', { vaultRoot, key, html })
 }
+
+/** 파일의 내용 해시(문서 id·sha256·크기). PDF 를 열지 않는다 — 열린 문서 캐시를 밀어내지 않고 어느 문서인지 가릴 때 쓴다 */
+export async function pdfFileHash(path: string): Promise<{ docId: string; sha256: string; size: number }> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<{ docId: string; sha256: string; size: number }>('pdf_file_hash', { path })
+}
+
+/**
+ * Vault 밖 PDF 를 고치기 전 원본을 둘 이 PC 의 앱 폴더(없으면 만들고 앱 파일 범위에 넣는다).
+ * `source` 는 사용자가 연 그 PDF 여야 한다.
+ */
+export async function outsideBackupDir(source: string): Promise<string> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<string>('outside_backup_dir', { source })
+}
+
+/**
+ * Vault 밖 PDF 옆에 쓸 새 파일 경로(겹치면 (2)·(3)… 을 붙인다). 그 파일 하나만 앱 파일 범위에 들어간다.
+ * `subfolder` 가 있으면 원본 옆 그 폴더 안.
+ */
+export async function outsideSiblingPath(source: string, stem: string, ext: 'pdf' | 'md', subfolder?: string): Promise<string> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<string>('outside_sibling_path', { source, stem, ext, subfolder: subfolder ?? null })
+}
