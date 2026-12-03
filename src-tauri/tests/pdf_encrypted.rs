@@ -1,4 +1,4 @@
-//! 암호가 걸린 PDF: 쪽 편집은 암호를 지우므로 거절하고, 내보내기·합치기는 이미 푼 암호를 쓴다.
+//! 암호가 걸린 PDF: 쪽 편집은 암호를 지운 채 저장하고(편집 전 파일은 백업), 내보내기·합치기는 이미 푼 암호를 쓴다.
 //!
 //! 픽스처는 `tests/fixtures/gen_encrypted.mjs` 가 만든 RC4-128 PDF 둘이다(쪽 2장).
 //! - `user-pw.pdf`: 열기 암호 `secret`
@@ -63,7 +63,7 @@ fn encrypted_flag_covers_open_passwords_and_owner_only_restrictions() {
 }
 
 #[test]
-fn page_edit_refuses_a_password_pdf_and_leaves_the_file_alone() {
+fn page_edit_of_a_password_pdf_saves_it_without_the_password_and_backs_up_the_original() {
     if !pdfium_present() {
         return;
     }
@@ -74,18 +74,17 @@ fn page_edit_refuses_a_password_pdf_and_leaves_the_file_alone() {
     let before = std::fs::read(&path).unwrap();
     let backup = fresh("enc-edit-user.backup.pdf");
 
-    let error = pdf.edit_pages_blocking(id.clone(), path.clone(), backup.clone(), swap_pages()).expect_err("거절해야 한다");
-    assert!(error.contains("PDF"), "{error}");
-    assert!(!error.contains(PASSWORD_REQUIRED), "암호 요청이 아니라 편집 거절이다: {error}");
-    assert_eq!(std::fs::read(&path).unwrap(), before, "원본은 그대로");
-    assert!(has_encrypt(&path), "암호도 그대로");
-    assert!(!backup.exists(), "덮지 않았으니 백업도 만들지 않는다");
-    // 문서는 계속 열려 있어 읽을 수 있다
-    assert!(pdf.page_text_blocking(id, 0).expect("글자").text.contains("Secret page one"));
+    let meta = pdf.edit_pages_blocking(id.clone(), path.clone(), backup.clone(), swap_pages()).expect("편집");
+    assert_eq!(meta.page_count, 2);
+    assert!(!meta.encrypted, "다시 연 문서는 암호가 없다");
+    assert!(!has_encrypt(&path), "저장본에는 암호가 없다");
+    assert_eq!(std::fs::read(&backup).unwrap(), before, "편집 전 파일은 그대로 백업");
+    assert!(has_encrypt(&backup));
+    assert!(pdf.page_text_blocking(id, 0).expect("글자").text.contains("Secret page two"));
 }
 
 #[test]
-fn page_edit_refuses_an_owner_password_pdf() {
+fn page_edit_of_an_owner_password_pdf_saves_it_without_the_restrictions() {
     if !pdfium_present() {
         return;
     }
@@ -93,12 +92,11 @@ fn page_edit_refuses_an_owner_password_pdf() {
     let path = copy_fixture("owner-only.pdf", "enc-edit-owner.pdf");
     let id = doc_id("edit-owner");
     pdf.open_with_password_blocking(path.clone(), Some(id.clone()), None).expect("열기");
-    let before = std::fs::read(&path).unwrap();
     let plan = vec![PageEditOp { source: None, page: 0, rotate: 90 }, PageEditOp { source: None, page: 1, rotate: 0 }];
 
-    pdf.edit_pages_blocking(id, path.clone(), fresh("enc-edit-owner.backup.pdf"), plan).expect_err("회전만 해도 권한 제한이 사라지므로 거절");
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert!(has_encrypt(&path));
+    let meta = pdf.edit_pages_blocking(id, path.clone(), fresh("enc-edit-owner.backup.pdf"), plan).expect("회전");
+    assert!(!meta.encrypted);
+    assert!(!has_encrypt(&path));
 }
 
 #[test]
@@ -239,11 +237,14 @@ fn extract_and_n_up_of_an_encrypted_pdf_report_that_the_copy_has_no_password() {
     let result = pdf.tool_blocking(plain.doc_id, ToolOp::Extract { pages: vec![0] }, ToolTarget::NewFile { path: fresh("enc-extract-plain-out.pdf") }).expect("뽑기");
     assert!(!result.report.unencrypted_copy);
 
-    // 원본을 그 결과로 덮는 일은 막는다
+    // 원본을 그 결과로 덮을 수도 있다 — 암호는 빠지고 편집 전 파일은 백업된다
     let before = std::fs::read(&path).unwrap();
-    pdf.tool_blocking(id, ToolOp::Extract { pages: vec![0, 1] }, ToolTarget::InPlace { path: path.clone(), backup: fresh("enc-extract.backup.pdf") })
-        .expect_err("새 문서로 다시 쓰는 도구를 암호 PDF 위에 덮지 않는다");
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let backup = fresh("enc-extract.backup.pdf");
+    let result = pdf.tool_blocking(id, ToolOp::Extract { pages: vec![0, 1] }, ToolTarget::InPlace { path: path.clone(), backup: backup.clone() }).expect("덮어쓰기");
+    assert!(result.report.unencrypted_copy);
+    assert!(!result.meta.expect("다시 연 문서").encrypted);
+    assert!(!has_encrypt(&path));
+    assert_eq!(std::fs::read(&backup).unwrap(), before);
 }
 
 #[test]

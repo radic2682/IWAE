@@ -352,8 +352,7 @@ impl PdfThread {
                                 let engine = engine.as_ref().map_err(Clone::clone)?;
                                 let lookup = |other: &str| passwords.get(&path_key(Path::new(other))).cloned();
                                 let bytes = match cache.get(&doc_id) {
-                                    // PDFium 은 암호를 다시 쓰지 못한다. 새 문서로 옮겨 덮으면 암호·권한 제한이 사라지므로 거절한다.
-                                    Some(document) if document.is_encrypted() => return Err(engine::encrypted_rewrite_refused()),
+                                    // PDFium 은 암호를 다시 쓰지 못한다. 암호가 걸린 문서도 편집하면 암호·권한 제한이 빠진 채 저장된다(편집 전 파일은 백업한다).
                                     Some(document) => engine.rebuild_pages(document.document(), &plan, &lookup)?,
                                     None => return Err(PdfRenderError::UnknownDocument.to_string()),
                                 };
@@ -547,8 +546,7 @@ impl PdfThread {
                                     None => return Err(PdfRenderError::UnknownDocument.to_string()),
                                 };
                                 match target {
-                                    // 암호가 걸린 문서를 새 문서로 다시 쓴 결과(뽑기·합치기·모아찍기)는 암호가 없다 — 원본을 그것으로 덮지 않는다
-                                    ToolTarget::InPlace { .. } if report.unencrypted_copy => Err(engine::encrypted_rewrite_refused()),
+                                    // 암호가 걸린 문서의 결과에는 암호가 없다(report.unencrypted_copy). 편집 전 파일은 백업하고 그대로 덮는다
                                     ToolTarget::InPlace { path, backup } => {
                                         let shown = path.display().to_string();
                                         let meta = replace_in_place(engine, &mut cache, &passwords, &doc_id, path, &backup, &bytes)?;

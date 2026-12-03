@@ -149,7 +149,7 @@ pub struct PdfDocMeta {
     /// 스캔본 판별. false 면 텍스트 발췌가 원천적으로 불가능하다.
     pub has_text: bool,
     /// 암호(열기 암호든 권한만 막는 소유자 암호든)가 걸린 PDF. PDFium 은 암호를 다시 쓰지 못하므로
-    /// 이런 문서의 쪽 편집은 거절하고, 새 파일로 만드는 도구는 결과에 암호가 없다고 알린다.
+    /// 이런 문서를 편집하거나 도구로 다시 쓰면 결과에는 암호·권한 제한이 없다.
     pub encrypted: bool,
 }
 
@@ -1821,17 +1821,9 @@ impl PdfEngine {
 pub(crate) type PasswordLookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// 암호가 걸린 문서인가(열기 암호든 소유자 암호든). PDFium 은 암호를 다시 쓰지 못하므로 쪽을 새 문서로
-/// 옮겨 만든 파일에는 암호가 없다.
+/// 옮겨 만든 파일에는 암호가 없다(편집은 되지만 암호·권한 제한이 빠진 채 저장된다).
 pub(crate) fn is_encrypted(document: &PdfDocument) -> bool {
     !matches!(document.permissions().security_handler_revision(), Ok(PdfSecurityHandlerRevision::Unprotected))
-}
-
-/// 암호가 걸린 PDF 를 제자리에서 새 문서로 다시 쓰려 할 때의 거절 문구.
-pub(crate) fn encrypted_rewrite_refused() -> String {
-    tr!(
-        "암호가 걸린 PDF 는 쪽 편집을 할 수 없습니다. 편집하면 암호와 권한 제한이 사라지기 때문입니다. 「암호 푼 사본 만들기」로 사본을 만든 뒤 그 사본을 편집해 주세요.",
-        "Pages cannot be edited in a password-protected PDF, because editing would remove its password and permission limits. Make an unlocked copy first, then edit the copy."
-    )
 }
 
 /// 쪽 크기를 읽지 못했고 앞 쪽도 없을 때 쓰는 크기(A4, points)

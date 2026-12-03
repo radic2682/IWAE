@@ -33,9 +33,13 @@ describe('암호가 걸린 PDF 표시', () => {
     expect(isPasswordProtectedDoc('bbbbbbbbbbbb')).toBe(false)
   })
 
-  it('암호 PDF 를 쪽 편집하라는 요청이 거절되면 Rust 의 문구를 그대로 던진다(화면의 「저장하지 못했습니다」 줄에 뜬다)', async () => {
-    invoke.mockRejectedValueOnce('암호가 걸린 PDF 는 쪽 편집을 할 수 없습니다.')
-    await expect(editPdfPages('aaaaaaaaaaaa', 'C:/a.pdf', 'C:/b.pdf', [{ page: 0, rotate: 0 }])).rejects.toBe('암호가 걸린 PDF 는 쪽 편집을 할 수 없습니다.')
+  it('쪽 편집을 저장하면 다시 연 문서는 암호가 없어 암호가 걸린 문서에서 빠진다', async () => {
+    invoke.mockResolvedValueOnce(meta('cccccccccccc', true))
+    await openPdf('C:/locked.pdf')
+    expect(isPasswordProtectedDoc('cccccccccccc')).toBe(true)
+    invoke.mockResolvedValueOnce(meta('cccccccccccc', false))
+    await editPdfPages('cccccccccccc', 'C:/locked.pdf', 'C:/backup.pdf', [{ page: 0, rotate: 0 }])
+    expect(isPasswordProtectedDoc('cccccccccccc')).toBe(false)
   })
 })
 

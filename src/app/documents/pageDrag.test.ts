@@ -30,7 +30,7 @@ function setup(editable: boolean) {
   head.getBoundingClientRect = () => box(0, 0, 400, 40)
   document.elementFromPoint = (x: number, y: number) => (y < 40 && x >= 100 ? tab : document.body)
   const host: PageDragHost = {
-    docInfo: (docId: string) => (docId === 'other' ? { docId, title: 'other', editable, locked: false } : null),
+    docInfo: (docId: string) => (docId === 'other' ? { docId, title: 'other', editable } : null),
     activateTab,
     openEditor,
     announce,

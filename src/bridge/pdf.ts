@@ -48,7 +48,7 @@ export interface PdfDocMeta {
   pageSizes: readonly (readonly [number, number])[]
   /** false 면 스캔본이다 — 텍스트 발췌가 원천적으로 불가능하다(M5). */
   hasText: boolean
-  /** 암호가 걸린 PDF(열기 암호든 권한만 막는 소유자 암호든). 쪽 편집은 암호를 지우므로 할 수 없다 */
+  /** 암호가 걸린 PDF(열기 암호든 권한만 막는 소유자 암호든). 쪽 편집은 되지만 암호와 권한 제한이 빠진 채 저장된다 */
   encrypted?: boolean
 }
 
@@ -154,7 +154,7 @@ const PASSWORD_WRONG = 'IWAE_PDF_PASSWORD_WRONG'
 /** 암호를 묻는 창. App 이 하나 걸어 둔다. 취소하면 null */
 export type PdfPasswordPrompt = (request: { readonly path: string; readonly wrong: boolean }) => Promise<string | null>
 let passwordPrompt: PdfPasswordPrompt | null = null
-/** 암호가 걸린 문서(이 세션). 열기 암호로 연 것과 소유자 암호만 있는 것(권한 제한)을 다 담는다. 「암호 푼 사본」을 보이고 쪽 편집을 막는 데 쓴다 */
+/** 암호가 걸린 문서(이 세션). 열기 암호로 연 것과 소유자 암호만 있는 것(권한 제한)을 다 담는다. 「암호 푼 사본」을 보이고 편집 뒤 암호가 빠졌다고 알리는 데 쓴다 */
 const passwordDocIds = new Set<string>()
 export function isPasswordProtectedDoc(docId: string): boolean {
   return passwordDocIds.has(docId)

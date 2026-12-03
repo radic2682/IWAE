@@ -144,7 +144,6 @@ export const GROUP_3: Readonly<Record<string, string>> = {
   '새로 넣음': 'New',
   '{name}에서 {count}쪽을 끌어 넣었습니다. 저장해야 이 PDF에 들어가고, 취소하면 사라집니다.': 'Dragged {count} {count|page|pages} in from {name}. They only go into this PDF when you press Save, and Cancel discards them.',
   'Vault에 없는 PDF에는 쪽을 끌어 넣을 수 없습니다': "Pages can't be dropped into a PDF that isn't in the vault",
-  '암호가 걸린 PDF에는 쪽을 끌어 넣을 수 없습니다': "Pages can't be dropped into a password-protected PDF",
   '원래 {page}쪽': 'was p.{page}',
   '넣음 · {page}쪽': 'inserted · p.{page}',
   '원본 {count}쪽을 뺍니다. 그 쪽의 형광펜과 책갈피도 사라집니다.': 'Removing {count} original pages. Their highlights and bookmarks will be removed too.',

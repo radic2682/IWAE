@@ -2952,11 +2952,16 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     back: () => navigationBackRef.current(),
     forward: () => navigationForwardRef.current(),
   })
+  /** 암호가 걸렸던 PDF 를 다시 써 저장했을 때의 알림: PDFium 은 암호를 쓰지 못해 암호와 권한 제한이 빠진다 */
+  const unprotectedSaveNotice = (docId: string) => outsidePdfPath(docId) === undefined
+    ? t('암호와 권한 제한이 빠진 채 저장했습니다. 편집 전 파일은 .iwae/history/pdf-edits에 있습니다')
+    : t('암호와 권한 제한이 빠진 채 저장했습니다. 편집 전 파일은 앱 기록 폴더에 있습니다')
   /**
    * 쪽 편집 저장: 노트를 먼저 저장해 두고, PDF 를 덮어쓴 뒤 형광펜·책갈피·노트 출처를 새 쪽으로
    * 옮긴다. 문서 id 는 그대로라 탭·목록은 그대로 두고 그림·글자만 새로 읽는다.
    */
   const savePageEdit = async (docId: string, sizes: readonly (readonly [number, number])[], items: readonly PageEditItem[]) => {
+    const wasProtected = isPasswordProtectedDoc(docId)
     await flushCanvasSaves()
     forgetPageEditDraft(docId)
     const moves = pageMoves(items)
@@ -2982,9 +2987,12 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     setCanvasEpoch((epoch) => epoch + 1)
     // 쪽 편집 화면에서 저장했을 때만 닫는다(빈 쪽 삭제·방향 바로잡기는 왼쪽 바에서 펼친 채 결과를 보인다)
     setPdfToolsTarget((current) => (current?.tool === 'pageEdit' ? null : current))
-    announceAction(outsidePdfPath(docId) === undefined
-      ? t('쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다')
-      : t('쪽 편집을 저장했습니다. 원본은 앱 기록 폴더에 남아 있습니다'))
+    if (wasProtected) announceAction(unprotectedSaveNotice(docId))
+    else {
+      announceAction(outsidePdfPath(docId) === undefined
+        ? t('쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다')
+        : t('쪽 편집을 저장했습니다. 원본은 앱 기록 폴더에 남아 있습니다'))
+    }
   }
   /** 쪽 편집 화면: 큰 편집기라 PDF 창 자리를 대신한다 */
   const renderPageEdit = (target: { docId: string; tool?: PdfToolViewId }) => {
@@ -3035,8 +3043,11 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         actions={{
           ocr: () => ocrDocument(docId),
           applyInPlace: async (op) => {
-            await applyDocumentTool(docId, op)
-            const message = outsidePdfPath(docId) === undefined
+            const wasProtected = isPasswordProtectedDoc(docId)
+            const result = await applyDocumentTool(docId, op)
+            const message = wasProtected && result.report.unencryptedCopy === true
+              ? unprotectedSaveNotice(docId)
+              : outsidePdfPath(docId) === undefined
               ? t('원본에 적용했습니다. 이전 원본은 .iwae/history/pdf-edits에 남아 있습니다')
               : t('원본에 적용했습니다. 이전 원본은 앱 기록 폴더에 남아 있습니다')
             announceAction(message)
@@ -3847,7 +3858,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         const { vaultPdfs: pdfs, openedDocs: docs, outsidePdfPath: outsideOf } = pageDragRef.current
         const entry = pdfs.find((pdf) => pdf.docId === docId)
         if (entry === undefined && !docs.some((doc) => doc.docId === docId)) return null
-        return { docId, title: entry?.title ?? docs.find((doc) => doc.docId === docId)?.title ?? 'PDF', editable: entry !== undefined || outsideOf(docId) !== undefined, locked: isPasswordProtectedDoc(docId) }
+        return { docId, title: entry?.title ?? docs.find((doc) => doc.docId === docId)?.title ?? 'PDF', editable: entry !== undefined || outsideOf(docId) !== undefined }
       },
       activateTab: (pane, tabId) => {
         setPanes((current) => ({ ...current, [pane]: activateTab(tabsOf(current, pane), tabId) }))

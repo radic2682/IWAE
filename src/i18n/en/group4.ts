@@ -239,6 +239,8 @@ export const GROUP_4: Readonly<Record<string, string>> = {
   '다시 열 탭이 없습니다': 'No tab to reopen',
   '쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다': 'Page edits saved. The original is kept in .iwae/history/pdf-edits',
   '쪽 편집을 저장했습니다. 원본은 앱 기록 폴더에 남아 있습니다': 'Page edits saved. The original is kept in the app history folder',
+  '암호와 권한 제한이 빠진 채 저장했습니다. 편집 전 파일은 .iwae/history/pdf-edits에 있습니다': 'Saved without the password and permission limits. The file before the edit is in .iwae/history/pdf-edits',
+  '암호와 권한 제한이 빠진 채 저장했습니다. 편집 전 파일은 앱 기록 폴더에 있습니다': 'Saved without the password and permission limits. The file before the edit is in the app history folder',
   '목차를 볼 문서': 'Document for outline',
   '왼쪽': 'Left',
   '오른쪽': 'Right',
