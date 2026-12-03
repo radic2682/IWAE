@@ -151,8 +151,11 @@ export async function pickDocumentFile(): Promise<string | null> {
 const PASSWORD_REQUIRED = 'IWAE_PDF_PASSWORD_REQUIRED'
 const PASSWORD_WRONG = 'IWAE_PDF_PASSWORD_WRONG'
 
+/** 암호 창의 답. remember 는 「이 PC에 암호 저장」을 골랐는지 */
+export interface PdfPasswordAnswer { readonly password: string; readonly remember: boolean }
+
 /** 암호를 묻는 창. App 이 하나 걸어 둔다. 취소하면 null */
-export type PdfPasswordPrompt = (request: { readonly path: string; readonly wrong: boolean }) => Promise<string | null>
+export type PdfPasswordPrompt = (request: { readonly path: string; readonly wrong: boolean }) => Promise<PdfPasswordAnswer | null>
 let passwordPrompt: PdfPasswordPrompt | null = null
 /** 암호가 걸린 문서(이 세션). 열기 암호로 연 것과 소유자 암호만 있는 것(권한 제한)을 다 담는다. 「암호 푼 사본」을 보이고 편집 뒤 암호가 빠졌다고 알리는 데 쓴다 */
 const passwordDocIds = new Set<string>()
@@ -188,6 +191,55 @@ function withoutCode(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/^IWAE_PDF_PASSWORD_(REQUIRED|WRONG):\s*/u, '')
 }
 
+/** 이 PC 에 저장해 둔 암호. 읽지 못하면 없는 것으로 본다 */
+async function savedPassword(path: string): Promise<string | null> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const saved = await invoke<string | null>('pdf_saved_password', { path })
+    return saved === null || saved === '' ? null : saved
+  } catch {
+    return null
+  }
+}
+
+async function forgetSavedPassword(path: string): Promise<void> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke<void>('pdf_forget_password', { path })
+  } catch {
+    // 지우지 못해도 다음 열기에서 다시 틀린 암호로 시도할 뿐이다
+  }
+}
+
+/** 암호가 맞은 뒤 저장을 골랐으면 저장한다. 저장하지 못해도 열기는 실패하지 않는다 */
+async function rememberPassword(path: string, answer: PdfPasswordAnswer): Promise<void> {
+  if (!answer.remember) return
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke<void>('pdf_remember_password', { path, password: answer.password })
+  } catch {
+    // 저장은 덤이다
+  }
+}
+
+/** 저장한 암호 개수(설정 화면). 데스크톱이 아니면 0 */
+export async function savedPdfPasswordCount(): Promise<number> {
+  if (!isDesktop()) return 0
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<number>('pdf_saved_password_count')
+  } catch {
+    return 0
+  }
+}
+
+/** 저장한 PDF 암호를 모두 지운다 */
+export async function forgetAllPdfPasswords(): Promise<void> {
+  if (!isDesktop()) return
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke<void>('pdf_forget_all_passwords')
+}
+
 /**
  * PDF 를 연다. 암호 PDF 면 걸어 둔 창으로 암호를 물어 다시 연다(맞는 암호는 이 세션 동안 Rust 가 기억한다).
  * `askPassword: false` 면 묻지 않고 PdfPasswordError 를 던진다(Vault 를 훑을 때처럼 사람이 연 게 아닐 때).
@@ -207,13 +259,29 @@ export async function openPdf(path: string, docId?: string, options: { readonly 
   } catch (error) {
     let problem = passwordProblem(error)
     if (problem === null) throw error
+    if (problem === 'required') {
+      const saved = await savedPassword(path)
+      if (saved !== null) {
+        try {
+          const meta = await invoke<PdfDocMeta>('pdf_open', { ...args, password: saved })
+          passwordDocIds.add(meta.docId)
+          return noteEncryption(meta)
+        } catch (retry) {
+          problem = passwordProblem(retry)
+          if (problem === null) throw retry
+          await forgetSavedPassword(path)
+          problem = 'required'
+        }
+      }
+    }
     if (options.askPassword === false || passwordPrompt === null) throw new PdfPasswordError(withoutCode(error))
     for (;;) {
-      const password = await passwordPrompt({ path, wrong: problem === 'wrong' })
-      if (password === null) throw new PdfPasswordError(withoutCode(error))
+      const answer = await passwordPrompt({ path, wrong: problem === 'wrong' })
+      if (answer === null) throw new PdfPasswordError(withoutCode(error))
       try {
-        const meta = await invoke<PdfDocMeta>('pdf_open', { ...args, password })
+        const meta = await invoke<PdfDocMeta>('pdf_open', { ...args, password: answer.password })
         passwordDocIds.add(meta.docId)
+        await rememberPassword(path, answer)
         return noteEncryption(meta)
       } catch (retry) {
         problem = passwordProblem(retry)
@@ -248,12 +316,25 @@ async function unlockSources(paths: readonly (string | undefined)[]): Promise<vo
     } catch (error) {
       let problem = passwordProblem(error)
       if (problem === null) throw error
+      if (problem === 'required') {
+        const saved = await savedPassword(path)
+        if (saved !== null) {
+          try {
+            await invoke<void>('pdf_check_source', { path, password: saved })
+            continue
+          } catch (retry) {
+            if (passwordProblem(retry) === null) throw retry
+            await forgetSavedPassword(path)
+          }
+        }
+      }
       if (passwordPrompt === null) throw new PdfPasswordError(withoutCode(error))
       for (;;) {
-        const password = await passwordPrompt({ path, wrong: problem === 'wrong' })
-        if (password === null) throw new PdfPasswordError(withoutCode(error))
+        const answer = await passwordPrompt({ path, wrong: problem === 'wrong' })
+        if (answer === null) throw new PdfPasswordError(withoutCode(error))
         try {
-          await invoke<void>('pdf_check_source', { path, password })
+          await invoke<void>('pdf_check_source', { path, password: answer.password })
+          await rememberPassword(path, answer)
           break
         } catch (retry) {
           problem = passwordProblem(retry)

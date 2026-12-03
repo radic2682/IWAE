@@ -8,7 +8,7 @@ import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { ShortcutOverlay } from './settings/ShortcutOverlay'
 import { PREFIX_KEY_ID, comboText, effectiveKeys, getShortcutDef, getShortcutOverrides, shortcutText, withBinding } from '../core/shortcutRegistry'
 import { parseKeysConf } from '../core/keysConf'
-import { InputSettings, SearchSettings } from './settings/BehaviorSettings'
+import { InputSettings, SavedPdfPasswords, SearchSettings } from './settings/BehaviorSettings'
 import { APP_COMMAND_EVENT } from '../ui/documentContextMenu'
 import { CANVAS_ENABLED, SPLIT_PANES_ENABLED } from '../core/features'
 import { onOpenFiles, openDefaultAppsSettings, takeOpenFiles } from '../bridge/openFiles'
@@ -2638,7 +2638,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     setSidebarMode('tools')
   }
   /** 암호 PDF 를 열 때 묻는 창 */
-  const [passwordRequest, setPasswordRequest] = useState<{ path: string; wrong: boolean; nonce: number; resolve: (password: string | null) => void } | null>(null)
+  const [passwordRequest, setPasswordRequest] = useState<{ path: string; wrong: boolean; nonce: number; resolve: (answer: { password: string; remember: boolean } | null) => void } | null>(null)
   const passwordNonce = useRef(0)
   useEffect(() => {
     setPdfPasswordPrompt((request) => new Promise((resolve) => setPasswordRequest({ ...request, nonce: (passwordNonce.current += 1), resolve })))
@@ -4598,7 +4598,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         key={passwordRequest.nonce}
         path={passwordRequest.path}
         wrong={passwordRequest.wrong}
-        onSubmit={(password) => { passwordRequest.resolve(password); setPasswordRequest(null) }}
+        onSubmit={(answer) => { passwordRequest.resolve(answer); setPasswordRequest(null) }}
         onCancel={() => { passwordRequest.resolve(null); setPasswordRequest(null) }}
       />
     ) : null}
@@ -4905,6 +4905,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
                   {t('Windows 기본 앱 설정 열기')}
                 </button>
               )}
+              <SavedPdfPasswords />
             </section>
           ),
         },

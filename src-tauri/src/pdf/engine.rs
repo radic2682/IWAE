@@ -628,11 +628,6 @@ impl OpenDocument {
         }
     }
 
-    /// 암호(소유자 암호 포함)가 걸린 문서인가.
-    pub fn is_encrypted(&self) -> bool {
-        self.encrypted
-    }
-
     /// 페이지 하나를 PNG 로 그린다. `page` 는 0-기반(PDFium 과 같다).
     ///
     /// PNG 인 이유: 스파이크 측정에서 PNG 인코딩은 2.5–3.8ms 였고 JPEG q85 는 21–36ms 로

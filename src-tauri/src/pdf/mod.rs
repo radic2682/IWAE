@@ -9,6 +9,7 @@ pub mod shared;
 mod thread;
 mod tools;
 
+pub use engine::file_identity;
 pub use engine::{
     find_unicode_font, PageEditOp, pdf_space_rect, sanitize_uri, CharBox, CharStyle, CropRect, ExportHighlight,
     ImportedAnnotation, LayoutChar, LayoutRect, LayoutSegment, LinkRect, PageLayout, PageTextIndex, PdfDocMeta, PdfLink, PdfLinkTarget, PdfMetadata,

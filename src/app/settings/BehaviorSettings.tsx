@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { forgetAllPdfPasswords, savedPdfPasswordCount } from '../../bridge/pdf'
+import { ConfirmDialog } from '../ConfirmDialog'
 import { t } from '../../i18n'
 import { setAppPref, useAppPrefs, type AppFlagPrefs } from '../appPrefs'
 import { GESTURES } from '../useMouseGestures'
@@ -15,6 +17,39 @@ function PrefToggle({ pref, title, description }: { readonly pref: keyof AppFlag
         <span>{description}</span>
       </span>
     </label>
+  )
+}
+
+/** 설정: 「이 PC에 암호 저장」으로 저장한 PDF 암호의 개수와 모두 지우기 */
+export function SavedPdfPasswords() {
+  const [count, setCount] = useState(0)
+  const [asking, setAsking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const refresh = useCallback(() => { void savedPdfPasswordCount().then(setCount) }, [])
+  useEffect(refresh, [refresh])
+  return (
+    <div className="translation-cache-settings saved-pdf-passwords">
+      <span className="saved-pdf-passwords-text">
+        <strong>{t('저장한 PDF 암호 {count}개', { count })}</strong>
+        <span>{error ?? t('암호 PDF를 열 때 「이 PC에 암호 저장」을 고른 PDF는 다음부터 암호를 묻지 않습니다.')}</span>
+      </span>
+      <button type="button" className="translation-cache-clear" disabled={count === 0} onClick={() => setAsking(true)}>{t('모두 지우기')}</button>
+      {asking ? (
+        <ConfirmDialog
+          title={t('저장한 PDF 암호를 모두 지울까요?')}
+          confirmLabel={t('모두 지우기')}
+          tone="danger"
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false)
+            setError(null)
+            forgetAllPdfPasswords().then(refresh, (cause: unknown) => { setError(cause instanceof Error ? cause.message : String(cause)); refresh() })
+          }}
+        >
+          <p>{t('지우면 암호가 걸린 PDF를 열 때 다시 암호를 물어봅니다.')}</p>
+        </ConfirmDialog>
+      ) : null}
+    </div>
   )
 }
 

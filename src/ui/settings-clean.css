@@ -377,3 +377,9 @@
 .behavior-key-row kbd { display: inline-block; min-width: 24px; padding: 1px 6px; border: 1px solid var(--divider-strong, var(--divider)); border-radius: var(--r-xs); font: inherit; font-size: 11.5px; font-weight: 700; text-align: center; }
 .behavior-rebuild { display: flex; align-items: center; gap: 12px; }
 .behavior-rebuild-note { font-size: 12.5px; color: var(--text-strong); }
+/* 기본 PDF 앱 칸: 저장한 PDF 암호(개수 · 모두 지우기). 칸의 큰 단추 규칙을 받지 않고 번역 캐시 줄과 같은 모양 */
+.saved-pdf-passwords-text { display: grid; flex: 1 1 auto; gap: 3px; color: var(--text-strong); font-size: 12.5px; line-height: 1.5; }
+.saved-pdf-passwords-text strong { font-size: 13.5px; }
+.saved-pdf-passwords.saved-pdf-passwords > button.translation-cache-clear { width: auto; height: 32px; padding: 0 12px; border: 1px solid var(--divider-strong, var(--divider)); background: transparent; color: var(--text-strong); font-weight: 400; }
+.saved-pdf-passwords.saved-pdf-passwords > button.translation-cache-clear:hover:not(:disabled) { background: var(--chrome-hover); }
+.saved-pdf-passwords.saved-pdf-passwords > button.translation-cache-clear:disabled { opacity: .45; cursor: default; }

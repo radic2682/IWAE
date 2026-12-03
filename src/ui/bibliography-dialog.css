@@ -77,3 +77,7 @@
 .bib-dialog.bib-dialog .bib-dialog-actions .bib-dialog-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); font-weight: 650; }
 .bib-dialog.bib-dialog .bib-dialog-actions .bib-dialog-primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--paper)); }
 .bib-dialog-note { margin: 0; color: var(--text-strong); font-size: 12px; line-height: 1.5; }
+/* 암호 PDF 창의 「이 PC에 암호 저장」: 체크칸과 글을 한 줄에. 위 입력칸 규칙(채움·여백)을 체크칸에서 걷어 낸다 */
+.bib-dialog.bib-dialog label.pdf-password-remember { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+.bib-dialog.bib-dialog .pdf-password-remember input { width: 15px; height: 15px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+.bib-dialog-note { word-break: keep-all; overflow-wrap: break-word; }

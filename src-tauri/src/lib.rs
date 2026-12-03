@@ -25,6 +25,7 @@ pub mod storage;
 pub mod screen_capture;
 pub mod support;
 pub mod translation;
+pub mod pdf_passwords;
 pub mod usage;
 pub mod vault_backup;
 pub mod windows;
@@ -148,6 +149,11 @@ pub fn run() {
             translation::translation_external_generate,
             translation::translation_api_key_get,
             translation::translation_api_key_set,
+            pdf_passwords::pdf_saved_password,
+            pdf_passwords::pdf_remember_password,
+            pdf_passwords::pdf_forget_password,
+            pdf_passwords::pdf_saved_password_count,
+            pdf_passwords::pdf_forget_all_passwords,
             locale::installer_language,
             window_state::save_window_state,
             windows::open_app_window,
