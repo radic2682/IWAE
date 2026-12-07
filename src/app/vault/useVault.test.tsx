@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { openPdf, pageTextIndex, pickDocumentFile, registerKnownPdfs } from '../../bridge/pdf'
+import { openPdf, pageTextOnly, pickDocumentFile, registerKnownPdfs } from '../../bridge/pdf'
 import {
   createMarkdownFile,
   createNote,
@@ -51,7 +51,7 @@ import {
 vi.mock('../../bridge/pdf', () => ({
   invalidateDocument: vi.fn(),
   openPdf: vi.fn(),
-  pageTextIndex: vi.fn(),
+  pageTextOnly: vi.fn(),
   pickDocumentFile: vi.fn(),
   registerKnownPdfs: vi.fn().mockResolvedValue(undefined),
 }))
@@ -160,7 +160,7 @@ describe('useVault — 시작 복원', () => {
     vi.mocked(attachPdfToLibrary).mockReset()
     vi.mocked(attachMarkdownReference).mockReset()
     vi.mocked(openPdf).mockReset()
-    vi.mocked(pageTextIndex).mockReset()
+    vi.mocked(pageTextOnly).mockReset()
     vi.mocked(pickDocumentFile).mockReset()
     vi.mocked(recognizePdfPageText).mockReset()
     vi.mocked(convertReferenceToCopy).mockReset()
@@ -215,10 +215,7 @@ describe('useVault — 시작 복원', () => {
     vi.mocked(readVaultSearchTextCache).mockResolvedValue({ version: 2, documents: {} })
     vi.mocked(writeVaultSearchTextCache).mockResolvedValue(undefined)
     vi.mocked(writeVaultMetadata).mockResolvedValue(undefined)
-    vi.mocked(pageTextIndex).mockImplementation(async (_docId, page) => ({
-      text: `HTTP indexed PDF page ${page + 1}`,
-      chars: [],
-    }))
+    vi.mocked(pageTextOnly).mockImplementation(async (_docId, pages) => pages.map((page) => `HTTP indexed PDF page ${page + 1}`))
     vi.mocked(recognizePdfPageText).mockResolvedValue('')
     vi.mocked(createVaultFolder).mockResolvedValue('HTTP/Protocol')
     vi.mocked(duplicateVaultEntry).mockResolvedValue({
@@ -878,7 +875,7 @@ describe('useVault — 시작 복원', () => {
       expect(result.current.searchRecords.find((record) => record.id === goodEntry.docId)?.extractedText)
         .toBe('cached protocol capabilities')
     })
-    expect(pageTextIndex).not.toHaveBeenCalled()
+    expect(pageTextOnly).not.toHaveBeenCalled()
   })
 
   it('캐시가 없는 PDF 본문은 백그라운드로 추출해 검색과 캐시에 반영한다', async () => {
@@ -889,7 +886,7 @@ describe('useVault — 시작 복원', () => {
       expect(result.current.searchRecords.find((record) => record.id === goodEntry.docId)?.extractedText)
         .toContain('HTTP indexed PDF page 10')
     })
-    expect(pageTextIndex).toHaveBeenCalledTimes(goodEntry.pages)
+    expect(pageTextOnly).toHaveBeenCalledTimes(goodEntry.pages)
     expect(result.current.searchIndexProgress).toEqual({ indexed: 2, total: 2 })
     expect(writeVaultSearchTextCache).toHaveBeenCalledWith(
       { root: 'C:/Vault' },
@@ -982,6 +979,78 @@ describe('useVault — 시작 복원', () => {
     }
     await waitFor(() => expect(writeVaultMetadata).toHaveBeenCalledTimes(1))
     expect(vi.mocked(writeVaultMetadata).mock.calls[0]?.[1].fileActivity[goodEntry.docId]?.lastPage).toBe(7)
+  })
+
+  it('설정 변경을 몰아서 한 번 읽고 한 번 쓰며, 결과는 하나씩 쓸 때와 같다', async () => {
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    vi.mocked(writeVaultMetadata).mockClear()
+    vi.mocked(readVaultMetadata).mockClear()
+
+    act(() => {
+      result.current.setItemIcon('a', '📕')
+      result.current.setItemIcon('b', '📗')
+      result.current.setItemIcon('a', null)
+    })
+    // 화면 상태는 바로 바뀌고 파일은 아직이다
+    expect(result.current.itemIcons).toEqual({ b: '📗' })
+    expect(writeVaultMetadata).not.toHaveBeenCalled()
+    await waitFor(() => expect(writeVaultMetadata).toHaveBeenCalledTimes(1))
+    expect(readVaultMetadata).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(writeVaultMetadata).mock.calls[0]?.[1].itemIcons).toEqual({ b: '📗' })
+  })
+
+  it('늦춰 둔 설정 변경은 창을 닫는 길(flushSession)에서 바로 쓴다', async () => {
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    vi.mocked(writeVaultMetadata).mockClear()
+
+    act(() => result.current.setItemIcon('a', '📕'))
+    expect(writeVaultMetadata).not.toHaveBeenCalled()
+    await act(async () => { await result.current.flushSession() })
+    expect(writeVaultMetadata).toHaveBeenCalledTimes(1)
+  })
+
+  it('PDF 색인 중 검색 본문 캐시를 문서마다 쓰지 않고, 끝나면 마지막 상태까지 쓴다', async () => {
+    const clone = (n: number) => ({ ...goodEntry, docId: `bulkbulkbul${n}`, path: `C:/Specs/bulk${n}.pdf`, sha256: String(n).repeat(64), pages: 1, title: `Bulk ${n}` })
+    const bulk = [1, 2, 3, 4, 5].map(clone)
+    vi.mocked(readLibrary).mockResolvedValue([...bulk])
+    vi.mocked(readVaultIndex).mockResolvedValue({
+      version: 1,
+      entries: bulk.map((entry) => ({
+        id: entry.docId, kind: 'pdf', storage: 'reference', path: entry.path, displayName: entry.title,
+        contentHash: entry.sha256, size: entry.size, modifiedAt: null, addedAt: entry.addedAt, missing: false,
+      })),
+    })
+    vi.mocked(openPdf).mockImplementation(async (path) => {
+      const entry = bulk.find((candidate) => candidate.path === path) ?? bulk[0]!
+      return { docId: entry.docId, sha256: entry.sha256, size: entry.size, title: entry.title, pageCount: 1, pageSizes: [[612, 792]], hasText: true }
+    })
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    await waitFor(() => expect(result.current.searchIndexProgress).toEqual({ indexed: 5, total: 5 }))
+    await waitFor(() => {
+      const last = vi.mocked(writeVaultSearchTextCache).mock.calls.at(-1)?.[1]
+      expect(Object.keys(last?.documents ?? {}).sort()).toEqual(bulk.map((entry) => entry.docId).sort())
+    })
+    // 처음 한 번 뒤로는 몰아 쓴다: 5문서에 5번 쓰지 않는다
+    expect(vi.mocked(writeVaultSearchTextCache).mock.calls.length).toBeLessThan(5)
+  })
+
+  it('저장된 검색 본문은 Vault 가 열린 뒤 읽어 검색 기록에 얹는다', async () => {
+    type Cache = Awaited<ReturnType<typeof readVaultSearchTextCache>>
+    let finish: (cache: Cache) => void = () => undefined
+    vi.mocked(readVaultSearchTextCache).mockReturnValue(new Promise<Cache>((resolve) => { finish = resolve }))
+    const { result } = renderHook(() => useVault())
+    // 본문 캐시가 아직 안 와도 Vault 는 열린다
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    expect(result.current.vault).toEqual({ root: 'C:/Vault' })
+    expect(result.current.searchRecords.find((record) => record.id === goodEntry.docId)?.extractedText).toBe('')
+    await act(async () => {
+      finish({ version: 2, documents: { [goodEntry.docId]: { contentHash: goodEntry.sha256, pages: [{ page: 0, text: 'late cached text' }], complete: true } } })
+    })
+    await waitFor(() => expect(result.current.searchRecords.find((record) => record.id === goodEntry.docId)?.extractedText).toBe('late cached text'))
+    expect(pageTextOnly).not.toHaveBeenCalled()
   })
 
   it('Markdown 파일을 Vault에 만들고 트리를 다시 읽는다', async () => {

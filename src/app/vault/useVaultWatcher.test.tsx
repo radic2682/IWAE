@@ -38,7 +38,7 @@ describe('useVaultWatcher', () => {
     const callback = watch.mock.calls[0]?.[1] as (event: { paths: string[] }) => void
     act(() => callback({ paths: ['C:/Vault/Notes/a.canvas'] }))
 
-    expect(onReload).toHaveBeenCalledWith('note-1')
+    await waitFor(() => expect(onReload).toHaveBeenCalledWith('note-1'))
     expect(onConflict).not.toHaveBeenCalled()
     view.unmount()
     await waitFor(() => expect(unwatch).toHaveBeenCalledOnce())
@@ -60,7 +60,7 @@ describe('useVaultWatcher', () => {
     const callback = watch.mock.calls[0]?.[1] as (event: { paths: string[] }) => void
     act(() => callback({ paths: ['C:/Vault/Notes/a.canvas'] }))
 
-    expect(onConflict).toHaveBeenCalledWith('note-1')
+    await waitFor(() => expect(onConflict).toHaveBeenCalledWith('note-1'))
     expect(onReload).not.toHaveBeenCalled()
     view.unmount()
   })
@@ -78,7 +78,38 @@ describe('useVaultWatcher', () => {
     expect(unwatch).not.toHaveBeenCalled()
     const callback = watch.mock.calls[0]?.[1] as (event: { paths: string[] }) => void
     act(() => callback({ paths: ['C:/Vault/Notes/a.canvas'] }))
-    expect(onConflict).toHaveBeenCalledWith('note-1')
+    await waitFor(() => expect(onConflict).toHaveBeenCalledWith('note-1'))
     view.unmount()
+  })
+
+  it('연달아 오는 이벤트는 모아서 한 번에 처리하고 같은 파일은 한 번만 다시 읽는다', async () => {
+    const onReload = vi.fn()
+    const onReindex = vi.fn()
+    const view = renderHook(() => useVaultWatcher({
+      vaultPath: 'C:/Vault', index: [entry], dirtyIds: new Set<string>(), onReload, onConflict: vi.fn(), onReindex,
+    }))
+    await waitFor(() => expect(watch).toHaveBeenCalledOnce())
+    const callback = watch.mock.calls[0]?.[1] as (event: { paths: string[] }) => void
+    act(() => {
+      for (let i = 0; i < 20; i += 1) callback({ paths: ['C:/Vault/Notes/a.canvas'] })
+      callback({ paths: ['C:/Vault/Notes/new.pdf'] })
+    })
+    expect(onReload).not.toHaveBeenCalled()
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1))
+    expect(onReindex).toHaveBeenCalledTimes(1)
+    view.unmount()
+  })
+
+  it('정리하면 모아 둔 이벤트를 버린다', async () => {
+    const onReload = vi.fn()
+    const view = renderHook(() => useVaultWatcher({
+      vaultPath: 'C:/Vault', index: [entry], dirtyIds: new Set<string>(), onReload, onConflict: vi.fn(), onReindex: vi.fn(),
+    }))
+    await waitFor(() => expect(watch).toHaveBeenCalledOnce())
+    const callback = watch.mock.calls[0]?.[1] as (event: { paths: string[] }) => void
+    act(() => callback({ paths: ['C:/Vault/Notes/a.canvas'] }))
+    view.unmount()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(onReload).not.toHaveBeenCalled()
   })
 })

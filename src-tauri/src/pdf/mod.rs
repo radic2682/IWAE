@@ -116,6 +116,22 @@ pub async fn pdf_page_text(
         .map_err(|err| err.to_string())
 }
 
+/// 쪽 여러 개의 글자만(글자 상자 없이). 색인·서지처럼 글자만 필요한 쪽이 쓴다. `pages` 는 0-기반이고
+/// 결과는 같은 순서다. 못 읽는 쪽은 빈 글자열이며, 열려 있지 않은 문서만 오류다.
+#[tauri::command]
+pub async fn pdf_pages_text_only(
+    state: State<'_, PdfThread>,
+    doc_id: String,
+    pages: Vec<i32>,
+) -> Result<Vec<String>, String> {
+    let pdf = state.inner().clone();
+
+    tauri::async_runtime::spawn_blocking(move || pdf.page_text_only_blocking(doc_id, pages))
+        .await
+        .map_err(|err| tr!("페이지 텍스트 작업이 중단되었습니다: {err}", "Page text task was interrupted: {err}"))?
+        .map_err(|err| err.to_string())
+}
+
 /// 글자 하나의 글꼴 크기·이름·굵기(글 상자 「서식 가져오기」). `index` 는 `pdf_page_text` 의 글자 번호.
 #[tauri::command]
 pub async fn pdf_char_style(

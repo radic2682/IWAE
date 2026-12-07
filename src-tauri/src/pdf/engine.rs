@@ -1113,6 +1113,30 @@ impl OpenDocument {
         Ok(PageTextIndex { text: all, chars })
     }
 
+    /// 페이지 하나의 글자만(상자 없이). [`Self::page_text_index`] 의 `text` 와 같은 글자열이다 —
+    /// 글자 상자·좌표 옮기기를 건너뛰어 색인·서지처럼 글자만 필요한 쪽이 가볍게 읽는다.
+    pub fn page_text_only(&self, page: i32) -> Result<String, PdfRenderError> {
+        if page < 0 || page >= self.page_count {
+            return Err(PdfRenderError::PageOutOfRange {
+                page,
+                page_count: self.page_count,
+            });
+        }
+        let page_handle =
+            self.document.pages().get(page).map_err(|err| {
+                PdfRenderError::Failed(tr!("페이지를 열지 못했습니다: {err}", "Could not open the page: {err}"))
+            })?;
+        let text = page_handle
+            .text()
+            .map_err(|err| PdfRenderError::Failed(tr!("텍스트를 읽지 못했습니다: {err}", "Could not read text: {err}")))?;
+        let source = text.chars();
+        let mut all = String::new();
+        for char_handle in source.iter() {
+            all.push(bmp_char(char_handle.unicode_char()));
+        }
+        Ok(all)
+    }
+
     /// 글자 하나(`page_text_index` 의 `chars` 번호)의 글꼴 크기·이름·굵기. `page` 는 0-기반.
     pub fn char_style(&self, page: i32, index: usize) -> Result<CharStyle, PdfRenderError> {
         let page_handle = self
@@ -1994,7 +2018,81 @@ pub struct FileIdentity {
     pub size: u64,
 }
 
+/// 내용 해시를 다시 재지 않으려는 메모리 캐시의 상한.
+const IDENTITY_CACHE_MAX: usize = 256;
+
+/// (정규화한 경로 → 크기·수정 시각·식별값). 크기나 수정 시각이 달라지면 맞지 않은 것으로 본다.
+struct IdentityCache {
+    entries: HashMap<PathBuf, (u64, std::time::SystemTime, FileIdentity)>,
+    /// 들어온 순서(가득 차면 오래된 것부터 버린다)
+    order: std::collections::VecDeque<PathBuf>,
+    max: usize,
+}
+
+impl IdentityCache {
+    fn new(max: usize) -> Self {
+        Self { entries: HashMap::new(), order: std::collections::VecDeque::new(), max }
+    }
+
+    fn get(&self, key: &Path, size: u64, modified: std::time::SystemTime) -> Option<FileIdentity> {
+        let (cached_size, cached_modified, identity) = self.entries.get(key)?;
+        if *cached_size == size && *cached_modified == modified {
+            Some(identity.clone())
+        } else {
+            None
+        }
+    }
+
+    fn put(&mut self, key: PathBuf, size: u64, modified: std::time::SystemTime, identity: FileIdentity) {
+        if self.entries.insert(key.clone(), (size, modified, identity)).is_none() {
+            self.order.push_back(key);
+        }
+        while self.entries.len() > self.max {
+            match self.order.pop_front() {
+                Some(oldest) => {
+                    self.entries.remove(&oldest);
+                }
+                None => break,
+            }
+        }
+    }
+}
+
+fn identity_cache() -> &'static std::sync::Mutex<IdentityCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<IdentityCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(IdentityCache::new(IDENTITY_CACHE_MAX)))
+}
+
+/// 캐시 열쇠(정규화한 경로)와 지금의 크기·수정 시각. 하나라도 못 읽으면 캐시를 쓰지 않는다.
+fn identity_stamp(path: &Path) -> Option<(PathBuf, u64, std::time::SystemTime)> {
+    let key = std::fs::canonicalize(path).ok()?;
+    let meta = std::fs::metadata(&key).ok()?;
+    Some((key, meta.len(), meta.modified().ok()?))
+}
+
+/// 파일 내용 해시. 같은 파일(경로·크기·수정 시각이 그대로)이면 메모리에 둔 값을 쓴다 —
+/// 열 때마다 파일 전체를 다시 읽던 것(PDFium 스레드 안에서도)을 없앤다.
 pub fn file_identity(path: &Path) -> Result<FileIdentity, String> {
+    let stamp = identity_stamp(path);
+    if let Some((key, size, modified)) = &stamp {
+        let hit = identity_cache().lock().ok().and_then(|cache| cache.get(key, *size, *modified));
+        if let Some(identity) = hit {
+            return Ok(identity);
+        }
+    }
+    let identity = hash_file(path)?;
+    if let Some((key, size, modified)) = stamp {
+        // 재는 사이 파일이 바뀌었으면(크기가 다르면) 넣지 않는다
+        if identity.size == size {
+            if let Ok(mut cache) = identity_cache().lock() {
+                cache.put(key, size, modified, identity.clone());
+            }
+        }
+    }
+    Ok(identity)
+}
+
+fn hash_file(path: &Path) -> Result<FileIdentity, String> {
     let mut file = File::open(path)
         .map_err(|err| tr!("파일을 열 수 없습니다: {} ({err})", "Cannot open file: {} ({err})", path.display()))?;
     let mut hasher = Sha256::new();
@@ -2369,4 +2467,39 @@ fn is_markup_annotation(kind: PdfPageAnnotationType) -> bool {
             | PdfPageAnnotationType::Strikeout
             | PdfPageAnnotationType::Text
     )
+}
+
+#[cfg(test)]
+mod identity_cache_tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn identity(tag: &str) -> FileIdentity {
+        FileIdentity { doc_id: tag.to_string(), sha256: tag.to_string(), size: 1 }
+    }
+
+    #[test]
+    fn hits_only_when_size_and_mtime_match() {
+        let mut cache = IdentityCache::new(4);
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        cache.put(PathBuf::from("a.pdf"), 10, time, identity("a"));
+        assert_eq!(cache.get(Path::new("a.pdf"), 10, time).map(|found| found.doc_id), Some("a".to_string()));
+        assert!(cache.get(Path::new("a.pdf"), 11, time).is_none());
+        assert!(cache.get(Path::new("a.pdf"), 10, time + Duration::from_secs(1)).is_none());
+        assert!(cache.get(Path::new("b.pdf"), 10, time).is_none());
+    }
+
+    #[test]
+    fn drops_the_oldest_when_full() {
+        let mut cache = IdentityCache::new(2);
+        let time = SystemTime::UNIX_EPOCH;
+        cache.put(PathBuf::from("a"), 1, time, identity("a"));
+        cache.put(PathBuf::from("b"), 1, time, identity("b"));
+        cache.put(PathBuf::from("a"), 1, time, identity("a2"));
+        cache.put(PathBuf::from("c"), 1, time, identity("c"));
+        assert_eq!(cache.entries.len(), 2);
+        assert!(cache.get(Path::new("a"), 1, time).is_none());
+        assert!(cache.get(Path::new("b"), 1, time).is_some());
+        assert!(cache.get(Path::new("c"), 1, time).is_some());
+    }
 }

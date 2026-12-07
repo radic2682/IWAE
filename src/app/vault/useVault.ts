@@ -25,7 +25,7 @@ import type {
 } from '../../core/vaultTree'
 import { createMarkdownDocument } from '../../bridge/markdownCreate'
 import { requestMarkdownEdit } from '../documents/markdownEdit/pendingEdit'
-import { createBlankPdf, editPdfPages, invalidateDocument, openPdf, outsideBackupDir, outsideSiblingPath, pageTextIndex, pdfFileHash, pickDocumentFile, pickPdfFile, runPdfTool, type PdfDocMeta, type PdfPageEditOp, type PdfToolOp, type PdfToolResult } from '../../bridge/pdf'
+import { createBlankPdf, editPdfPages, invalidateDocument, openPdf, outsideBackupDir, outsideSiblingPath, pageTextOnly, pdfFileHash, pickDocumentFile, pickPdfFile, runPdfTool, type PdfDocMeta, type PdfPageEditOp, type PdfToolOp, type PdfToolResult } from '../../bridge/pdf'
 import {
   attachPdfToLibrary,
   attachMarkdownReference,
@@ -67,6 +67,7 @@ import {
   writeVaultTreeOrder,
   writeVaultMetadata,
   writeVaultSearchTextCache,
+  type UnlistedPdfSnapshot,
   type VaultHandle,
   type VaultLibraryEntry,
 } from '../../bridge/vault'
@@ -137,7 +138,8 @@ import { knownPdfEntries } from './knownPdfs'
 import { isDesktop } from '../../bridge/window'
 import { MARKDOWN_AS_PDF, SPLIT_PANES_ENABLED } from '../../core/features'
 import { markdownPdfHtml, markdownPdfKey } from '../../core/markdownPdf'
-import { buildSearchRecords, type VaultSearchPage, type VaultSearchRecord } from '../../core/vaultSearch'
+import { createSearchRecordBuilder, type VaultSearchMetadata, type VaultSearchPage, type VaultSearchRecord } from '../../core/vaultSearch'
+import { createWriteBehind, flushAllWriteBehind, type WriteBehind } from '../../core/writeBehind'
 import {
   parseVaultMetadata,
   recordFileOpened as updateFileOpened,
@@ -156,6 +158,7 @@ import { recognizePdfPageText } from '../../pdf/pdfOcrText'
 import {
   matchingCachedSearchPages,
   updateVaultSearchTextCache,
+  type VaultSearchTextCache,
 } from '../../core/vaultSearchCache'
 
 /** 편집·PDF 도구가 쓸 원본: Vault 목록의 항목, 또는 탐색기 등으로 연 Vault 밖 PDF 의 파일 */
@@ -312,6 +315,13 @@ async function settleMissingPdfs(
 
 /** 읽던 쪽을 파일에 쓰기 전에 기다리는 시간. 그사이 쪽이 또 바뀌면 다시 센다 */
 const READING_POSITION_WRITE_DELAY_MS = 1500
+
+/** 색인 중 검색 본문 캐시를 쓰는 간격(시간·문서 수) */
+const SEARCH_CACHE_WRITE_MS = 5000
+const SEARCH_CACHE_WRITE_DOCS = 20
+/** 설정 파일 변경을 몰아 쓰기 전에 기다리는 시간 */
+const METADATA_WRITE_DELAY_MS = 400
+const METADATA_WRITE_MAX_WAIT_MS = 2000
 
 /** 창 사이 알림에서 내용은 쓰지 않고 「바뀌었다」만 본다 */
 const SIGNAL_CODEC: SyncCodec<string> = { serialize: (value) => value, parse: (text) => text }
@@ -622,7 +632,11 @@ export function useVault(options: UseVaultOptions = {}) {
   /** 「색인 다시 만들기」: 설정과 상관없이 이번 한 번은 색인한다 */
   const forceIndexRef = useRef(false)
   const searchGenerationRef = useRef(0)
-  const metadataWriteQueueRef = useRef<Promise<void>>(Promise.resolve())
+  /** 색인 중인 검색 본문 캐시의 늦춘 쓰기 */
+  const searchCacheWriterRef = useRef<WriteBehind<VaultSearchTextCache> | null>(null)
+  /** 아직 쓰지 않은 설정 변경(Vault 별). 몰아서 한 번 읽고 한 번 쓴다 */
+  const metadataPendingRef = useRef(new Map<string, { readonly handle: VaultHandle; readonly updates: ((metadata: VaultMetadata) => VaultMetadata)[] }>())
+  const metadataWriterRef = useRef<WriteBehind<void> | null>(null)
 
   useEffect(() => {
     if (!injected) return
@@ -648,9 +662,12 @@ export function useVault(options: UseVaultOptions = {}) {
     setError(null)
     setVaultFileNoticeHandler(announceVaultFileNotice)
     try {
+      // 이전 Vault(또는 같은 Vault)에 아직 쓰지 못한 늦춘 저장을 먼저 비운다: 아래에서 읽는 값이 최신이어야 한다
+      await flushAllWriteBehind().catch(() => undefined)
       // 처음 여는 폴더(또는 탐색기로 PDF 를 넣은 뒤)도 PDF 가 목록·검색에 바로 오르게, 새로 고침과 같이 먼저 등록한다.
-      // 떼어 낸 창은 메인 창이 이미 한 일이라 건너뛴다
-      if (windowMode.role !== 'detached') await registerUnlistedVaultPdfs(handle).catch(() => [])
+      // 떼어 낸 창은 메인 창이 이미 한 일이라 건너뛴다. 등록할 것이 없었으면 살펴본 목록·문서 목록·색인을 그대로 쓴다(다시 읽지 않는다)
+      const seen: UnlistedPdfSnapshot = {}
+      if (windowMode.role !== 'detached') await registerUnlistedVaultPdfs(handle, seen).catch(() => [])
       const [
         rawLibraryEntries,
         nextTreeEntries,
@@ -658,16 +675,14 @@ export function useVault(options: UseVaultOptions = {}) {
         savedTreeOrder,
         savedIndex,
         metadata,
-        searchTextCache,
       ] = await Promise.all([
         // 문서 목록·트리 순서·설정은 없어도 Vault 는 열린다. 깨졌으면 따로 보관하고 기본값으로 열어, 파일 하나 때문에 Vault 를 못 열지 않게 한다
-        loadOrQuarantine(handle, 'library.json', t('문서 목록'), [] as VaultLibraryEntry[], () => readLibrary(handle)),
-        listVaultTree(handle),
+        seen.library ?? loadOrQuarantine(handle, 'library.json', t('문서 목록'), [] as VaultLibraryEntry[], () => readLibrary(handle)),
+        seen.tree ?? listVaultTree(handle),
         loadSessions(handle, t('기본')),
         loadOrQuarantine(handle, 'tree-order.json', t('트리 순서'), {} as Record<string, string[]>, () => readVaultTreeOrder(handle)),
-        readVaultIndex(handle),
+        seen.index ?? readVaultIndex(handle),
         loadOrQuarantine(handle, 'metadata.json', t('Vault 설정'), parseVaultMetadata(null), () => readVaultMetadata(handle)),
-        readVaultSearchTextCache(handle),
       ])
       const groups = buildNotebookTree(nextTreeEntries)
       const indexedWithLibrary = reconcileVaultIndexFiles(
@@ -692,9 +707,6 @@ export function useVault(options: UseVaultOptions = {}) {
       const searchablePdfEntries = reconciledIndex.entries.filter((entry) => (
         entry.kind === 'pdf' && !entry.missing
       ))
-      const cachedPdfSearchPages = matchingCachedSearchPages(searchablePdfEntries, searchTextCache)
-      const cachedPdfSearchText = Object.fromEntries(Object.entries(cachedPdfSearchPages)
-        .map(([id, pages]) => [id, pages.map(({ text }) => text).filter(Boolean).join('\n\n')]))
 
       setVault(handle)
       setEntries(libraryEntries)
@@ -710,15 +722,9 @@ export function useVault(options: UseVaultOptions = {}) {
       setItemIcons(metadata.itemIcons)
       setItemColors(metadata.itemColors ?? {})
       setNoteOrderState(metadata.noteOrder ?? [])
-      setExtractedSearchText(cachedPdfSearchText)
-      setExtractedSearchPages(cachedPdfSearchPages)
-      setSearchIndexProgress({
-        indexed: searchablePdfEntries.filter((entry) => {
-          const cached = searchTextCache.documents[entry.id]
-          return cached !== undefined && cached.contentHash === entry.contentHash && cached.complete
-        }).length,
-        total: searchablePdfEntries.length,
-      })
+      setExtractedSearchText({})
+      setExtractedSearchPages({})
+      setSearchIndexProgress({ indexed: 0, total: 0 })
       setTree(buildVaultWorkspaceTree(
         nextTreeEntries,
         displayEntries(libraryEntries, reconciledIndex.entries),
@@ -765,86 +771,107 @@ export function useVault(options: UseVaultOptions = {}) {
       // 색인은 메인 창이 만든다(다른 창은 저장된 색인을 쓴다 — 여러 창이 같은 캐시를 쓰면 서로 덮는다)
       const indexNow = windowMode.role === 'main' && (getAppPrefs().autoIndex || forceIndexRef.current)
       forceIndexRef.current = false
-      if (!indexNow) setSearchIndexProgress({ indexed: 0, total: 0 })
-      if (indexNow) void (async () => {
+      // 저장해 둔 PDF 본문(수십 MB 가 될 수 있다)은 첫 화면이 뜬 뒤에 읽는다. 검색은 읽힌 뒤부터 그 본문을 쓰고, 색인은 그 위에 이어서 한다
+      void (async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 50))
+        if (searchGenerationRef.current !== searchGeneration) return
+        const searchTextCache = await readVaultSearchTextCache(handle).catch(() => emptyVaultSearchTextCache())
+        if (searchGenerationRef.current !== searchGeneration) return
+        setExtractedSearchPages(matchingCachedSearchPages(searchablePdfEntries, searchTextCache))
+        if (!indexNow) return
+        setSearchIndexProgress({
+          indexed: searchablePdfEntries.filter((entry) => {
+            const cached = searchTextCache.documents[entry.id]
+            return cached !== undefined && cached.contentHash === entry.contentHash && cached.complete
+          }).length,
+          total: searchablePdfEntries.length,
+        })
         let nextCache = searchTextCache
-        for (const indexEntry of searchablePdfEntries) {
-          const cached = nextCache.documents[indexEntry.id]
-          if (cached !== undefined && cached.contentHash === indexEntry.contentHash && cached.complete) continue
-          const libraryEntry = libraryEntries.find((candidate) => candidate.docId === indexEntry.id)
-          if (libraryEntry === undefined) continue
-          try {
-            const document = documents.find((candidate) => candidate.docId === indexEntry.id)
-              ?? await openPdf(libraryEntry.path)
-            let extractionIncomplete = false
-            const pendingPages = new Map<number, VaultSearchPage>()
-            let flushTimer: ReturnType<typeof setTimeout> | null = null
-            const pages = await extractPdfDocumentPages(
-              document.pageCount,
-              async (page) => {
-                try {
-                  return document.hasText
-                    ? await pageTextIndex(document.docId, page)
-                    : { text: '', chars: [] }
-                } catch (err) {
-                  extractionIncomplete = true
-                  throw err
-                }
-              },
-              4,
-              async (page) => {
-                // OCR 을 끄면 스캔 쪽은 비워 두되 「다 읽음」으로 남기지 않는다(나중에 켜면 다시 읽게)
-                if (!getAppPrefs().ocr) {
-                  extractionIncomplete = true
-                  return ''
-                }
-                try {
-                  return await recognizePdfPageText(document.docId, page)
-                } catch (err) {
-                  extractionIncomplete = true
-                  throw err
-                }
-              },
-              (page) => {
-                if (searchGenerationRef.current !== searchGeneration) return
-                // 쪽마다 상태를 바꾸면 600쪽 문서에서 앱 전체가 600번 다시 그려지고 검색 기록도 그만큼 다시 만든다.
-                // 읽은 쪽을 모아 두었다가 1초에 한 번만 반영한다.
-                pendingPages.set(page.page, page)
-                if (flushTimer !== null) return
-                flushTimer = setTimeout(() => {
-                  flushTimer = null
+        // 문서 하나가 끝날 때마다 통째로(수십 MB) 쓰지 않고, 처음 한 번 뒤로는 5초나 20문서마다 몰아 쓴다.
+        // 끝날 때·Vault 를 바꿀 때·창을 닫을 때 마저 쓰고, 도중에 꺼져도 잃는 것은 아직 못 쓴 몇 문서뿐이다(다시 만들 수 있는 캐시)
+        const cacheWriter = createWriteBehind<VaultSearchTextCache>(
+          (cache) => writeVaultSearchTextCache(handle, cache),
+          { delayMs: SEARCH_CACHE_WRITE_MS, maxWaitMs: SEARCH_CACHE_WRITE_MS, maxCount: SEARCH_CACHE_WRITE_DOCS, leading: true, onError: () => undefined },
+        )
+        searchCacheWriterRef.current = cacheWriter
+        try {
+          for (const indexEntry of searchablePdfEntries) {
+            const cached = nextCache.documents[indexEntry.id]
+            if (cached !== undefined && cached.contentHash === indexEntry.contentHash && cached.complete) continue
+            const libraryEntry = libraryEntries.find((candidate) => candidate.docId === indexEntry.id)
+            if (libraryEntry === undefined) continue
+            try {
+              const document = documents.find((candidate) => candidate.docId === indexEntry.id)
+                ?? await openPdf(libraryEntry.path)
+              let extractionIncomplete = false
+              const pendingPages = new Map<number, VaultSearchPage>()
+              let flushTimer: ReturnType<typeof setTimeout> | null = null
+              const pages = await extractPdfDocumentPages(
+                document.pageCount,
+                async (page) => {
+                  try {
+                    return document.hasText
+                      ? { text: (await pageTextOnly(document.docId, [page]))[0] ?? '', chars: [] }
+                      : { text: '', chars: [] }
+                  } catch (err) {
+                    extractionIncomplete = true
+                    throw err
+                  }
+                },
+                4,
+                async (page) => {
+                  // OCR 을 끄면 스캔 쪽은 비워 두되 「다 읽음」으로 남기지 않는다(나중에 켜면 다시 읽게)
+                  if (!getAppPrefs().ocr) {
+                    extractionIncomplete = true
+                    return ''
+                  }
+                  try {
+                    return await recognizePdfPageText(document.docId, page)
+                  } catch (err) {
+                    extractionIncomplete = true
+                    throw err
+                  }
+                },
+                (page) => {
                   if (searchGenerationRef.current !== searchGeneration) return
-                  const batch = [...pendingPages.values()]
-                  pendingPages.clear()
-                  setExtractedSearchPages((current) => {
-                    const known = new Map((current[indexEntry.id] ?? []).map((candidate) => [candidate.page, candidate]))
-                    for (const item of batch) known.set(item.page, item)
-                    return { ...current, [indexEntry.id]: [...known.values()].sort((left, right) => left.page - right.page) }
-                  })
-                }, 1000)
-              },
-            )
-            if (flushTimer !== null) clearTimeout(flushTimer)
-            if (searchGenerationRef.current !== searchGeneration) return
-            if (extractionIncomplete) continue
-            nextCache = updateVaultSearchTextCache(
-              nextCache,
-              indexEntry.id,
-              indexEntry.contentHash,
-              pages,
-            )
-            setExtractedSearchPages((current) => ({ ...current, [indexEntry.id]: pages }))
-            setExtractedSearchText((current) => ({
-              ...current,
-              [indexEntry.id]: pages.map(({ text }) => text).filter(Boolean).join('\n\n'),
-            }))
-            await writeVaultSearchTextCache(handle, nextCache)
-          } catch {
-          } finally {
-            if (searchGenerationRef.current === searchGeneration) {
-              setSearchIndexProgress((current) => ({ ...current, indexed: Math.min(current.total, current.indexed + 1) }))
+                  // 쪽마다 상태를 바꾸면 600쪽 문서에서 앱 전체가 600번 다시 그려지고 검색 기록도 그만큼 다시 만든다.
+                  // 읽은 쪽을 모아 두었다가 1초에 한 번만 반영한다.
+                  pendingPages.set(page.page, page)
+                  if (flushTimer !== null) return
+                  flushTimer = setTimeout(() => {
+                    flushTimer = null
+                    if (searchGenerationRef.current !== searchGeneration) return
+                    const batch = [...pendingPages.values()]
+                    pendingPages.clear()
+                    setExtractedSearchPages((current) => {
+                      const known = new Map((current[indexEntry.id] ?? []).map((candidate) => [candidate.page, candidate]))
+                      for (const item of batch) known.set(item.page, item)
+                      return { ...current, [indexEntry.id]: [...known.values()].sort((left, right) => left.page - right.page) }
+                    })
+                  }, 1000)
+                },
+              )
+              if (flushTimer !== null) clearTimeout(flushTimer)
+              if (searchGenerationRef.current !== searchGeneration) return
+              if (extractionIncomplete) continue
+              nextCache = updateVaultSearchTextCache(
+                nextCache,
+                indexEntry.id,
+                indexEntry.contentHash,
+                pages,
+              )
+              setExtractedSearchPages((current) => ({ ...current, [indexEntry.id]: pages }))
+              cacheWriter.push(nextCache)
+            } catch {
+            } finally {
+              if (searchGenerationRef.current === searchGeneration) {
+                setSearchIndexProgress((current) => ({ ...current, indexed: Math.min(current.total, current.indexed + 1) }))
+              }
             }
           }
+        } finally {
+          if (searchCacheWriterRef.current === cacheWriter) searchCacheWriterRef.current = null
+          await cacheWriter.dispose()
         }
       })()
     } catch (err) {
@@ -855,17 +882,42 @@ export function useVault(options: UseVaultOptions = {}) {
     }
   }, [])
 
-  const persistMetadataUpdate = useCallback((update: (metadata: VaultMetadata) => VaultMetadata) => {
+  // 설정 변경은 화면 상태에는 바로 반영되고 파일에는 잠깐 모았다가 한 번에 쓴다(디스크에서 읽은 값에 변경을 차례로 얹으므로 결과는 하나씩 쓸 때와 같다)
+  const metadataWriter = useCallback((): WriteBehind<void> => {
+    if (metadataWriterRef.current === null) {
+      metadataWriterRef.current = createWriteBehind<void>(async () => {
+        const batches = [...metadataPendingRef.current.values()]
+        metadataPendingRef.current.clear()
+        let failure: { cause: unknown } | null = null
+        for (const batch of batches) {
+          try {
+            const current = await readVaultMetadata(batch.handle)
+            await writeVaultMetadata(batch.handle, batch.updates.reduce((metadata, update) => update(metadata), current))
+          } catch (cause) {
+            failure ??= { cause }
+          }
+        }
+        if (failure !== null) throw failure.cause
+      }, { delayMs: METADATA_WRITE_DELAY_MS, maxWaitMs: METADATA_WRITE_MAX_WAIT_MS, onError: (err) => setError(errorText(err)) })
+    }
+    return metadataWriterRef.current
+  }, [])
+  useEffect(() => () => {
+    const writer = metadataWriterRef.current
+    metadataWriterRef.current = null
+    void writer?.dispose()
+  }, [])
+
+  const persistMetadataUpdate = useCallback((update: (metadata: VaultMetadata) => VaultMetadata, immediate = false) => {
     if (vault === null) return
-    const handle = vault
-    metadataWriteQueueRef.current = metadataWriteQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        const current = await readVaultMetadata(handle)
-        await writeVaultMetadata(handle, update(current))
-      })
-      .catch((err: unknown) => setError(errorText(err)))
-  }, [vault])
+    const pending = metadataPendingRef.current
+    const batch = pending.get(vault.root) ?? { handle: vault, updates: [] }
+    batch.updates.push(update)
+    pending.set(vault.root, batch)
+    const writer = metadataWriter()
+    writer.push()
+    if (immediate) void writer.flush()
+  }, [metadataWriter, vault])
 
   const recordFileOpened = useCallback((id: string) => {
     const openedAt = new Date().toISOString()
@@ -902,7 +954,7 @@ export function useVault(options: UseVaultOptions = {}) {
     if (pending !== undefined) clearTimeout(pending)
     timers.set(id, setTimeout(() => {
       timers.delete(id)
-      persistMetadataUpdate((metadata) => setFileReadingPosition(metadata, id, page))
+      persistMetadataUpdate((metadata) => setFileReadingPosition(metadata, id, page), true)
     }, READING_POSITION_WRITE_DELAY_MS))
   }, [persistMetadataUpdate])
   const readingPositions = useMemo(() => Object.fromEntries(
@@ -1058,6 +1110,8 @@ export function useVault(options: UseVaultOptions = {}) {
 
   // 지금 탭·배치를 바로 세션 파일에 쓴다(창이 닫히기 전에 마지막 변화를 싣는 데 쓴다). 소유자 창이 아니면 아무것도 안 한다 — 파일은 소유자만 쓴다
   const flushSession = useCallback(async () => {
+    // 창을 닫는 길이 이 함수를 부르므로, 늦춰 둔 저장(형광펜·설정·검색 캐시)도 여기서 마저 쓴다
+    await flushAllWriteBehind().catch(() => undefined)
     const { vault: handle, session } = sessionSnapshotRef.current
     if (handle === null || session === null || !sessionOwnerRef.current) return
     await writeSessionNamed(handle, sessionNameRef.current, session)
@@ -1594,6 +1648,8 @@ export function useVault(options: UseVaultOptions = {}) {
     setMarkdownThemeState(nextTheme)
     if (vault === null) return
     try {
+      // 모아 둔 설정 변경을 먼저 쓴다(그 위에 얹어 쓰도록)
+      await metadataWriterRef.current?.flush().catch(() => undefined)
       const metadata = await readVaultMetadata(vault)
       await writeVaultMetadata(vault, updateMarkdownTheme(metadata, nextTheme))
     } catch (err) {
@@ -1604,11 +1660,13 @@ export function useVault(options: UseVaultOptions = {}) {
 
   const refreshVaultFiles = useCallback(async (handle: VaultHandle, orderOverride?: VaultTreeOrder) => {
     // 탐색기로 Vault 폴더에 바로 넣은 PDF 도 목록에 올린다(예전에는 「색인」을 눌러야 보였다)
-    await registerUnlistedVaultPdfs(handle).catch(() => [])
+    // 등록할 것이 없었으면 살펴본 목록·문서 목록·색인을 그대로 쓴다(Vault 폴더를 두 번 훑지 않는다)
+    const seen: UnlistedPdfSnapshot = {}
+    await registerUnlistedVaultPdfs(handle, seen).catch(() => [])
     const [rawLibraryEntries, nextTreeEntries, savedIndex] = await Promise.all([
-      readLibrary(handle),
-      listVaultTree(handle),
-      readVaultIndex(handle),
+      seen.library ?? readLibrary(handle),
+      seen.tree ?? listVaultTree(handle),
+      seen.index ?? readVaultIndex(handle),
     ])
     const indexedWithLibrary = reconcileVaultIndexFiles(
       reconcileLibraryPdfEntries(savedIndex, rawLibraryEntries, new Date().toISOString()),
@@ -2215,6 +2273,8 @@ export function useVault(options: UseVaultOptions = {}) {
 
   const closeVault = useCallback(() => {
     searchGenerationRef.current += 1
+    // 닫기 전에 못 쓴 변경(설정·형광펜 등)과 검색 본문 캐시를 마저 쓴다
+    void flushAllWriteBehind().catch(() => undefined)
     setVault(null)
     setEntries([])
     setNotebooks([])
@@ -2402,8 +2462,21 @@ export function useVault(options: UseVaultOptions = {}) {
     () => injected ? injectedLibrary : displayEntries(entries, vaultIndex),
     [entries, injected, injectedLibrary, vaultIndex],
   )
+  // 검색 레코드는 즐겨찾기·마지막으로 연 때만 본다. 읽던 쪽(lastPage)만 바뀌는 쪽 넘김마다 레코드를 새로 만들지 않는다
+  const searchActivityRef = useRef<Readonly<Record<string, VaultSearchMetadata>>>({})
+  const searchActivity = useMemo(() => {
+    const next: Record<string, VaultSearchMetadata> = {}
+    for (const [id, activity] of Object.entries(fileActivity)) next[id] = { favorite: activity.favorite, lastOpenedAt: activity.lastOpenedAt }
+    const before = searchActivityRef.current
+    const same = Object.keys(next).length === Object.keys(before).length
+      && Object.entries(next).every(([id, value]) => before[id]?.favorite === value.favorite && before[id]?.lastOpenedAt === value.lastOpenedAt)
+    if (same) return before
+    searchActivityRef.current = next
+    return next
+  }, [fileActivity])
+  const buildRecords = useMemo(() => createSearchRecordBuilder(), [])
   const searchRecords = useMemo<readonly VaultSearchRecord[]>(() => {
-    if (!injected) return buildSearchRecords(vaultIndex, extractedSearchText, fileActivity, extractedSearchPages)
+    if (!injected) return buildRecords(vaultIndex, extractedSearchText, searchActivity, extractedSearchPages)
     return injectedLibrary.map((entry) => ({
       id: entry.docId,
       kind: 'pdf',
@@ -2419,11 +2492,14 @@ export function useVault(options: UseVaultOptions = {}) {
       lastOpenedAt: null,
       addedAt: '',
     }))
-  }, [extractedSearchPages, extractedSearchText, fileActivity, injected, injectedLibrary, vaultIndex])
+  }, [buildRecords, extractedSearchPages, extractedSearchText, injected, injectedLibrary, searchActivity, vaultIndex])
 
   /** 설정 「색인 다시 만들기」: 저장해 둔 글자를 지우고 Vault 를 다시 읽으며 모든 PDF 를 새로 읽는다 */
   const rebuildSearchIndex = useCallback(async () => {
     if (vault === null) return
+    // 옛 색인이 더 쓰지 못하게 세대를 올리고, 아직 못 쓴 캐시가 비운 캐시를 되덮지 않게 버린다
+    searchGenerationRef.current += 1
+    searchCacheWriterRef.current?.cancel()
     await writeVaultSearchTextCache(vault, emptyVaultSearchTextCache())
     setExtractedSearchPages({})
     setExtractedSearchText({})

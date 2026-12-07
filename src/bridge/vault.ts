@@ -677,8 +677,8 @@ export async function writeVaultSearchTextCache(
 ): Promise<void> {
   // 다시 만들 수 있는 캐시라 저널·버전 기록(이전본 백업)을 거치지 않는다. 예전에는 문서 하나를
   // 뽑을 때마다 수 MB 짜리 이전본이 history 에 쌓였다(50개까지). 들여쓰기도 하지 않는다.
-  const parsed = parseVaultSearchTextCache(cache)
-  const contents = JSON.stringify(parsed)
+  // 호출하는 쪽이 만든 값이라 다시 검사(parse)하지 않는다: 수십 MB 를 쓸 때마다 한 벌 더 복사하게 된다
+  const contents = JSON.stringify(cache)
   if (!isDesktop()) {
     await writeVaultFile(vault, await iwaePath(vault, 'cache/search-text.json'), contents, 'cache:search-text.json')
     return
@@ -1533,7 +1533,17 @@ export async function relinkDocument(
  */
 const checkedUnlistedPaths = new Map<string, string>()
 
-export async function registerUnlistedVaultPdfs(vault: VaultHandle): Promise<string[]> {
+/**
+ * 등록할 것이 없었을 때 살펴본 Vault 의 모습(목록·문서 목록·색인). 부른 쪽이 이어서 같은 것을 다시 읽지 않고 쓴다.
+ * 등록·옮김이 있었거나 읽다 실패하면 채우지 않는다(그때는 디스크가 달라졌으니 다시 읽어야 한다).
+ */
+export interface UnlistedPdfSnapshot {
+  tree?: VaultTreeEntry[]
+  library?: VaultLibraryEntry[]
+  index?: VaultIndexFile
+}
+
+export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: UnlistedPdfSnapshot): Promise<string[]> {
   const { join } = await import('@tauri-apps/api/path')
   const tree = await listVaultTree(vault)
   const library = await readLibrary(vault)
@@ -1627,7 +1637,14 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle): Promise<str
       addedAt,
     }))
   }
-  if (added.length === 0 && relinked.length === 0) return []
+  if (added.length === 0 && relinked.length === 0) {
+    if (snapshot !== undefined) {
+      snapshot.tree = tree
+      snapshot.library = library
+      snapshot.index = index
+    }
+    return []
+  }
   await writeLibrary(vault, nextLibrary)
   await writeVaultIndex(vault, { version: 1, entries: indexEntries })
   return [...relinked, ...added.map((entry) => `${entry.folderPath ? `${entry.folderPath}/` : ''}${entry.title}.pdf`)]

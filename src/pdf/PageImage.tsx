@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import { sharedPagesAvailable } from '../bridge/sharedPage'
-import { cachedBitmap, loadSharedBitmap, type SharedBitmapRequest } from './sharedBitmaps'
+import { acquireSharedBitmap, cachedBitmap, SHARED_CANCELLED, type SharedBitmapLoad, type SharedBitmapRequest } from './sharedBitmaps'
 import { pageImageUrl, pageTileUrl } from '../bridge/pdf'
 import { MAX_RENDER_PIXELS, MAX_RENDER_WIDTH } from './renderWidth'
 import { t } from '../i18n'
@@ -35,10 +35,22 @@ const BITMAP_START_DELAY_MS = 45
 
 /** 한 번 풀어 본 주소. 다시 마운트돼도(스크롤로 나갔다 들어옴) 바로 보인다 */
 const decoded = new Set<string>()
+/** decoded 가 이만큼을 넘으면 오래된 것부터 버린다(키에 폭이 들어 있어 계속 는다) */
+const DECODED_MAX = 2000
+
+function markDecoded(src: string): void {
+  decoded.delete(src)
+  decoded.add(src)
+  while (decoded.size > DECODED_MAX) {
+    const oldest = decoded.values().next().value
+    if (oldest === undefined) break
+    decoded.delete(oldest)
+  }
+}
 
 /** 미리 받아 둔 미리보기 그림(Image 를 잡아 두어 브라우저가 풀어 둔 채로 둔다) */
 const prefetched = new Map<string, HTMLImageElement>()
-const PREFETCH_KEEP = 160
+const PREFETCH_KEEP = 48
 
 /**
  * 곧 보일 쪽들의 미리보기를 미리 받아 둔다. 빠르게 넘길 때 새 쪽이 흰 종이로 번쩍였다가
@@ -58,7 +70,7 @@ export function prefetchPreviews(docId: string, pages: readonly number[]): void 
     const image = new Image()
     image.decoding = 'async'
     image.src = src
-    image.decode?.().then(() => decoded.add(src), () => {})
+    image.decode?.().then(() => markDecoded(src), () => {})
     prefetched.set(src, image)
   }
   while (prefetched.size > PREFETCH_KEEP) {
@@ -93,7 +105,7 @@ function useDecodedSrc(src: string | null): string | null {
     image.src = src
     const done = () => {
       if (!alive) return
-      decoded.add(src)
+      markDecoded(src)
       setShown(src)
     }
     // decode() 는 그림을 그릴 준비까지 끝낸다 — 바꿔 끼우는 프레임에 버벅이지 않는다
@@ -138,26 +150,34 @@ function useSharedBitmap(request: SharedBitmapRequest | null): SharedShown | nul
     }
     let alive = true
     // 스크롤바를 끌어 쪽이 스치듯 지나갈 때는 쪽 그리기를 요청하지 않는다(미리보기만 뜬다). 잠깐이라도 머문 쪽만 그린다.
-    // 이미 요청이 나간 그림은 그대로 이어 받는다.
+    // 폭이 바뀌거나 쪽이 화면에서 빠지면 아직 줄에 있는 요청은 취소된다.
     const timer = window.setTimeout(() => void startLoad(), BITMAP_START_DELAY_MS)
-    const startLoad = () => loadSharedBitmap(current).then((bitmap) => {
-      if (!alive) return
-      if (bitmap === null) {
-        // 공유 메모리를 못 쓰면 PNG 로 — 다 풀린 뒤 바꾼다
-        const image = new Image()
-        image.src = key
-        const done = () => {
-          decoded.add(key)
-          if (alive) setShown({ key, bitmap: null })
+    let load: SharedBitmapLoad | undefined
+    const startLoad = () => {
+      load = acquireSharedBitmap(current)
+      void load.promise.then((bitmap) => {
+        if (!alive) return
+        // 취소된 요청(화면에서 빠짐)은 오류도 PNG 길도 아니다
+        if (bitmap === SHARED_CANCELLED) return
+        if (bitmap === null) {
+          // 공유 메모리를 못 쓰면 PNG 로 — 다 풀린 뒤 바꾼다
+          const image = new Image()
+          image.src = key
+          const done = () => {
+            markDecoded(key)
+            if (alive) setShown({ key, bitmap: null })
+          }
+          void (typeof image.decode === 'function' ? image.decode() : Promise.resolve()).then(done, done)
+          return
         }
-        void (typeof image.decode === 'function' ? image.decode() : Promise.resolve()).then(done, done)
-        return
-      }
-      setShown({ key, bitmap })
-    })
+        setShown({ key, bitmap })
+      })
+    }
     return () => {
       alive = false
       window.clearTimeout(timer)
+      // 아직 줄에 있는 그리기는 취소한다(스크롤로 지나갔거나 폭이 바뀜)
+      load?.release()
     }
   }, [key, shown?.key])
   return shown
@@ -219,7 +239,7 @@ export function PageImage({ docId, page, cssWidth, cssHeight, pageSize, devicePi
   // Windows 앱에서는 PNG 대신 공유 메모리로 압축 없이 받는다(Chrome PDF 뷰어처럼). 안 되면 PNG
   const [shared] = useState(sharedPagesAvailable)
   const decodedFull = useDecodedSrc(shared ? null : fullSrc)
-  const sharedFull = useSharedBitmap(shared ? { key: fullSrc, docId, page, width: fullWidth } : null)
+  const sharedFull = useSharedBitmap(shared ? { key: fullSrc, docId, page, width: fullWidth, background: visible === null } : null)
   const shownFull = shared ? sharedFull?.key ?? null : decodedFull
   // 본 그림(예전 해상도라도)이 한 번 떴으면 미리보기는 그 밑에 가려지므로 그리지 않는다
   const showPreview = shownFull === null && fullWidth > PREVIEW_WIDTH
@@ -347,17 +367,22 @@ function Tile({ spec, docId, page, shared, style, onReady }: {
   const [ready, setReady] = useState(() => isReady(src))
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
+  // spec 은 렌더마다 새 객체라 deps 에 넣으면 매번 취소·재요청이 된다. src 가 타일 좌표를 모두 담고 있다
+  const specRef = useRef(spec)
+  specRef.current = spec
   useEffect(() => {
     if (usePng || bitmap !== null) return
     let alive = true
-    void loadSharedBitmap({
+    const current = specRef.current
+    const load = acquireSharedBitmap({
       key: src,
       docId,
       page,
-      width: spec.pageWidth,
-      tile: { x: spec.x, y: spec.y, width: spec.width, height: spec.height },
-    }).then((loaded) => {
-      if (!alive) return
+      width: current.pageWidth,
+      tile: { x: current.x, y: current.y, width: current.width, height: current.height },
+    })
+    void load.promise.then((loaded) => {
+      if (!alive || loaded === SHARED_CANCELLED) return
       if (loaded === null) {
         setUsePng(true)
         return
@@ -368,8 +393,9 @@ function Tile({ spec, docId, page, shared, style, onReady }: {
     })
     return () => {
       alive = false
+      load.release()
     }
-  }, [bitmap, docId, page, spec, src, usePng])
+  }, [bitmap, docId, page, src, usePng])
   if (!usePng) {
     return bitmap === null
       ? <span className="pdf-page-tile" style={style} />
@@ -384,7 +410,7 @@ function Tile({ spec, docId, page, shared, style, onReady }: {
       decoding="async"
       style={style}
       onLoad={() => {
-        decoded.add(src)
+        markDecoded(src)
         setReady(true)
         onReady()
       }}

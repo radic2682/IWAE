@@ -1,3 +1,4 @@
+import { createImageUrlCache, fileStamp } from '../core/blobUrlCache'
 import { isSafeImageSrc, PDF_IMAGE_DIR } from '../core/pdfOverlays'
 import { imageMimeOf, imageTypeOfName, MAX_PDF_IMAGE_BYTES, sniffImageType, type PdfImageType, type Size } from '../core/pdfImages'
 import type { VaultHandle } from './vault'
@@ -43,31 +44,31 @@ export async function storePdfImage(vault: VaultHandle, bytes: Uint8Array): Prom
   return { src, type }
 }
 
-/** 그림 파일 → blob 주소(경로마다 한 번만 읽는다). 못 읽으면 null */
-const imageUrls = new Map<string, Promise<string | null>>()
+/** 그림 파일 → blob 주소(크기·개수 한도로 오래된 것은 revoke, 파일이 바뀌면 다시 읽는다). 못 읽으면 null */
+const imageUrls = createImageUrlCache()
 
 export function loadPdfImageUrl(vault: VaultHandle, src: string): Promise<string | null> {
   const absolute = pdfImageAbsolutePath(vault.root, src)
   if (absolute === null) return Promise.resolve(null)
-  const cached = imageUrls.get(absolute)
-  if (cached !== undefined) return cached
-  const loading = (async () => {
+  const fs = import('@tauri-apps/plugin-fs')
+  const probe = async () => {
+    const { stat } = await fs
+    const info = await stat(absolute)
+    return info.size > MAX_PDF_IMAGE_BYTES ? null : fileStamp(info)
+  }
+  const load = async () => {
     try {
-      const { readFile, stat } = await import('@tauri-apps/plugin-fs')
-      const info = await stat(absolute)
-      if (info.size > MAX_PDF_IMAGE_BYTES) return null
+      const { readFile } = await fs
       const bytes = await readFile(absolute)
       if (bytes.length > MAX_PDF_IMAGE_BYTES) return null
       const type = imageTypeOfName(src) ?? sniffImageType(bytes)
       if (type === null) return null
-      return URL.createObjectURL(new Blob([bytes as BlobPart], { type: imageMimeOf(type) }))
+      return { url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: imageMimeOf(type) })), bytes: bytes.length }
     } catch {
-      imageUrls.delete(absolute)
       return null
     }
-  })()
-  imageUrls.set(absolute, loading)
-  return loading
+  }
+  return imageUrls.get(absolute, probe, load)
 }
 
 /** 그림의 원래 픽셀 크기. 못 읽으면 null */

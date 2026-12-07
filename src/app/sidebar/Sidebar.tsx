@@ -398,15 +398,32 @@ export function Sidebar({
       const bounds = groupNode?.getBoundingClientRect()
       return bounds === undefined || y < bounds.top || y > bounds.bottom || x < bounds.left || x > bounds.right
     }
+    // 이동은 프레임마다 한 번, 마지막 위치로만 그린다
+    let frame = 0
+    let latest: { x: number; y: number } | null = null
+    const paintDrag = () => {
+      frame = 0
+      if (latest === null) return
+      const { x, y } = latest
+      latest = null
+      setVersionDrag((previous) => {
+        const outside = isOutside(x, y)
+        return previous !== null && previous.docId === docId && previous.x === x && previous.y === y && previous.outside === outside ? previous : { docId, x, y, outside }
+      })
+    }
     const onMove = (move: PointerEvent) => {
       if (!dragging && Math.hypot(move.clientX - start.x, move.clientY - start.y) < 5) return
       dragging = true
-      setVersionDrag({ docId, x: move.clientX, y: move.clientY, outside: isOutside(move.clientX, move.clientY) })
+      latest = { x: move.clientX, y: move.clientY }
+      if (frame === 0) frame = requestAnimationFrame(paintDrag)
     }
     const finish = (up: PointerEvent) => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', finish)
+      if (frame !== 0) cancelAnimationFrame(frame)
+      frame = 0
+      latest = null
       setVersionDrag(null)
       if (!dragging) return
       // 끈 다음 놓은 것이므로 이어지는 click(기본 판 고르기)은 막는다
@@ -584,6 +601,10 @@ export function Sidebar({
     nodeId: string
     position: 'before' | 'after' | 'inside'
   } | null>(null)
+  // 같은 자리 위를 지날 때는 다시 그리지 않는다
+  const updateDropTarget = (next: typeof dropTarget) => setDropTarget((previous) => (
+    previous === next || (previous !== null && next !== null && previous.section === next.section && previous.nodeId === next.nodeId && previous.position === next.position) ? previous : next
+  ))
   /** Ctrl·Shift 로 고른 트리 항목(노드 id). 고른 것 중 하나를 끌면 함께 옮긴다 */
   const [selectedNodes, setSelectedNodes] = useState<ReadonlySet<string>>(() => new Set())
   const selectionAnchorRef = useRef<string | null>(null)
@@ -1088,7 +1109,7 @@ export function Sidebar({
         const drop = dropFor(target, y)
         const paneTarget = session?.update(x, y) ?? null
         setDockDropOk(drop !== null || paneTarget !== null)
-        setDropTarget(drop === null ? null : {
+        updateDropTarget(drop === null ? null : {
           section: drop.section,
           nodeId: drop.nodeId,
           position: drop.kind === 'move' || drop.kind === 'stack' ? 'inside' : drop.kind === 'place' ? drop.request.position : drop.position,
@@ -1154,7 +1175,7 @@ export function Sidebar({
       label: `${recent.title} → Vault`,
       onOver: (target) => {
         const drop = recentDropFolder(target)
-        setDropTarget(drop === null ? null : { section: 'documents', nodeId: drop.nodeId, position: 'inside' })
+        updateDropTarget(drop === null ? null : { section: 'documents', nodeId: drop.nodeId, position: 'inside' })
       },
       onEnd: (_dropped, target) => {
         const drop = recentDropFolder(target)

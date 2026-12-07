@@ -8,6 +8,8 @@
  * 그리기도 전에 터진다. 여기서는 "누를 때" 찾는다.
  */
 
+import { flushAllWriteBehind } from '../core/writeBehind'
+
 /** Tauri 창 안에서 돌고 있는가. 웹뷰에 주입되는 내부 객체로 판별한다. */
 export function isDesktop(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -60,6 +62,8 @@ export async function interceptWindowClose(
     try {
       if ((await beforeClose()) === 'keep') return
       closing = true
+      // 잠깐 미뤄 둔 저장(형광펜·책갈피·검색 캐시 등)을 닫기 전에 모두 쓴다
+      await flushAllWriteBehind().catch(() => undefined)
       // destroy 로 닫으면 창 위치 플러그인이 위치를 남기지 않는다. 다음에 켤 때 같은 자리·크기로 열리게 먼저 남긴다
       try {
         const { invoke } = await import('@tauri-apps/api/core')

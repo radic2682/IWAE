@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { recordUndo } from '../undoStack'
 import { createSaveNotifier, reportLoadFailure } from './storageRecovery'
 import { applySnapshotChange } from '../../core/jsonMerge'
+import { createWriteBehind, type WriteBehind } from '../../core/writeBehind'
+
+/** 바꿀 때마다 파일 전체를 다시 쓰지 않게, 마지막 상태만 이만큼 조용해진 뒤 쓴다. 닫을 때·Vault 를 바꿀 때·페이지가 사라질 때는 바로 쓴다 */
+const SAVE_DELAY_MS = 400
+const SAVE_MAX_WAIT_MS = 2000
 
 /** id 로 구분하는 기록 목록(형광펜 같은 것)을 저장소에 읽고 쓰는 공통 틀. PDF·Markdown 형광펜이 함께 쓴다 */
 export interface PersistedListStorage<T> {
@@ -62,7 +67,29 @@ export function usePersistedIdList<T extends { readonly id: string }>(storage: P
   const optionsRef = useRef(options)
   optionsRef.current = options
   const notifySave = useMemo(() => createSaveNotifier((error) => optionsRef.current.saveError(error)), [])
-  const persist = useCallback((list: readonly T[]) => notifySave(storage.save(list)), [notifySave, storage])
+  // 쓸 때는 그 순간의 최신 목록(itemsRef)을 쓴다: 기다리는 사이 다른 창의 변경이 합쳐졌어도 그 상태가 저장된다.
+  // 저장소마다 따로 둔다(Vault 를 바꾼 뒤 옛 저장소의 되돌리기가 새 저장소에 쓰지 않게). 없으면(이미 정리됨) 바로 쓴다
+  const writersRef = useRef(new Map<PersistedListStorage<T>, WriteBehind<void>>())
+  const persist = useCallback((list: readonly T[]) => {
+    const writer = writersRef.current.get(storage)
+    if (writer !== undefined) writer.push()
+    else notifySave(storage.save(list))
+  }, [notifySave, storage])
+
+  useEffect(() => {
+    const writers = writersRef.current
+    const writer = createWriteBehind<void>(async () => {
+      const save = storage.save(itemsRef.current)
+      notifySave(save)
+      await save.catch(() => undefined)
+    }, { delayMs: SAVE_DELAY_MS, maxWaitMs: SAVE_MAX_WAIT_MS })
+    writers.set(storage, writer)
+    return () => {
+      // 저장소가 바뀌거나(Vault 전환) 사라질 때 기다리던 변경을 이전 저장소에 마저 쓴다
+      writers.delete(storage)
+      void writer.dispose()
+    }
+  }, [notifySave, storage])
 
   useEffect(() => {
     const generation = generationRef.current + 1

@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import { sidebarDefaults } from './sidebarDefaults'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { shownPath, Sidebar, vaultFolderName } from './Sidebar'
 import { loadLibrary, loadNotebooks } from '../../bridge/fake'
 import type { VaultTreeNode, VaultTreePlaceRequest, VaultTreeReorderRequest } from '../../core/vaultTree'
@@ -995,6 +995,9 @@ function dragTreeNode(source: HTMLElement, target: HTMLElement) {
   }
 }
 
+/** 끌기 알림은 프레임마다 한 번 온다 */
+const nextFrame = () => act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) }))
+
 describe('Sidebar — 칸으로 끌어 열기', () => {
   function panesAt(): { cleanup: () => void } {
     const panes = document.createElement('div')
@@ -1018,6 +1021,7 @@ describe('Sidebar — 칸으로 끌어 열기', () => {
       const row = screen.getByRole('button', { name: /첫 논문/ }).closest('li')!
       fireEvent.pointerDown(row, { clientX: 10, clientY: 10, pointerId: 3, button: 0 })
       fireEvent.pointerMove(window, { clientX: 500, clientY: 200, pointerId: 3 })
+      await nextFrame()
       // 끄는 동안: 알약이 뜨고 미리보기와 복사 커서 표시가 있다
       expect(document.querySelector('.tab-drag-ghost .pane-top-tab-label')!.textContent).toBe('첫 논문')
       expect(document.querySelector('.tab-dock-preview-on')).not.toBeNull()
@@ -1044,6 +1048,7 @@ describe('Sidebar — 칸으로 끌어 열기', () => {
       document.elementFromPoint = () => document.body
       fireEvent.pointerDown(row, { clientX: 10, clientY: 10, pointerId: 3, button: 0 })
       fireEvent.pointerMove(window, { clientX: 150, clientY: 200, pointerId: 3 })
+      await nextFrame()
       expect(document.body.classList.contains('dock-drop-ok')).toBe(false)
       expect(document.querySelector('.tab-dock-preview-on')).toBeNull()
       fireEvent.pointerUp(window, { clientX: 150, clientY: 200, pointerId: 3 })
@@ -1052,6 +1057,7 @@ describe('Sidebar — 칸으로 끌어 열기', () => {
       document.elementFromPoint = () => document.querySelector('.pane-grid-body')
       fireEvent.pointerDown(row, { clientX: 10, clientY: 10, pointerId: 3, button: 0 })
       fireEvent.pointerMove(window, { clientX: 500, clientY: 200, pointerId: 3 })
+      await nextFrame()
       expect(document.querySelector('.tab-dock-preview-on')).not.toBeNull()
       fireEvent.keyDown(window, { key: 'Escape' })
       expect(open).not.toHaveBeenCalled()

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { gsap } from 'gsap'
 import '../ui/launch-splash.css'
 
 /**
@@ -13,6 +12,10 @@ import '../ui/launch-splash.css'
  * 처음 설치한 뒤에는 전체(약 2.4초), 그 뒤로는 맞물림만 짧게(약 0.9초). 클릭·키 하나로 건너뛴다.
  * 움직임 줄이기를 켠 사람에게는 보이지 않는다.
  */
+
+type Gsap = typeof import('gsap').gsap
+// gsap 은 시작 묶음에서 빼고, 그림을 읽는 동안 함께 불러온다
+const loadGsap = (): Promise<Gsap> => import('gsap').then((m) => m.gsap)
 
 const SEEN_KEY = 'iwae:launch-seen:v1'
 /** 파티클 색은 로고에서만: 파랑, 청록, 종이 흰색 */
@@ -51,6 +54,7 @@ export function LaunchSplash({ variant, onDone }: { readonly variant: LaunchVari
   // 조각 그림을 먼저 읽어 둔다 — 첫 프레임이 끊기지 않게
   useEffect(() => {
     let alive = true
+    void loadGsap()
     const sources = ['/about/iwae-logo-back.png', '/about/iwae-logo-front.png', '/iwae-logo.png']
     void Promise.all(sources.map((src) => new Promise<void>((resolve) => {
       const image = new Image()
@@ -65,6 +69,12 @@ export function LaunchSplash({ variant, onDone }: { readonly variant: LaunchVari
 
   useEffect(() => {
     if (!ready) return
+    let cancelled = false
+    let cleanup: (() => void) | undefined
+    void loadGsap().then((gsap) => { if (!cancelled) cleanup = start(gsap) })
+    return () => { cancelled = true; cleanup?.() }
+
+    function start(gsap: Gsap): (() => void) | undefined {
     const root = rootRef.current
     const canvas = canvasRef.current
     const stage = stageRef.current
@@ -297,6 +307,7 @@ export function LaunchSplash({ variant, onDone }: { readonly variant: LaunchVari
       window.removeEventListener('resize', resize)
       root.removeEventListener('pointerdown', skip)
       window.removeEventListener('keydown', skip)
+    }
     }
   }, [ready, variant])
 

@@ -59,40 +59,134 @@ function pathParts(path: string): string[] {
   return path.replaceAll('\\', '/').split('/').filter(Boolean)
 }
 
+interface BuiltRecord {
+  readonly entry: VaultIndexEntry
+  readonly text: string | undefined
+  readonly pages: readonly VaultSearchPage[] | undefined
+  readonly favorite: boolean
+  readonly lastOpenedAt: string | null
+  readonly record: VaultSearchRecord
+}
+
+function makeRecord(
+  entry: VaultIndexEntry,
+  text: string | undefined,
+  pages: readonly VaultSearchPage[] | undefined,
+  favorite: boolean,
+  lastOpenedAt: string | null,
+): VaultSearchRecord {
+  const parts = pathParts(entry.path)
+  const record: VaultSearchRecord = {
+    id: entry.id,
+    kind: entry.kind,
+    storage: entry.storage,
+    path: entry.path,
+    folder: parts.slice(0, -1).join('/'),
+    filename: parts.at(-1) ?? entry.path,
+    displayName: shownDocumentName(entry.path, entry.displayName),
+    extractedText: text ?? '',
+    pages: pages ?? [],
+    missing: entry.missing,
+    favorite,
+    lastOpenedAt,
+    addedAt: entry.addedAt,
+  }
+  if (text === undefined && pages !== undefined && pages.length > 0) {
+    // 쪽 글을 이어 붙인 본문은 쓸 때 만든다(쪽 글과 같은 내용을 한 벌 더 들고 있지 않게)
+    Object.defineProperty(record, 'extractedText', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        const joined = pages.map((page) => page.text).join('\n\n')
+        Object.defineProperty(record, 'extractedText', { value: joined, enumerable: true, writable: true, configurable: true })
+        return joined
+      },
+      set(value: string) {
+        Object.defineProperty(record, 'extractedText', { value, enumerable: true, writable: true, configurable: true })
+      },
+    })
+  }
+  return record
+}
+
+/**
+ * 검색 레코드를 만든다. 지난번과 입력(항목·본문·쪽 글·즐겨찾기·마지막으로 연 때)이 같은 레코드는 그대로 다시 쓴다 —
+ * 쪽 글이 1초마다 들어오는 색인 중에도 바뀐 문서만 새로 만든다.
+ */
+export function createSearchRecordBuilder() {
+  let previous = new Map<string, BuiltRecord>()
+  return (
+    index: readonly VaultIndexEntry[],
+    extractedText: Readonly<Record<string, string>>,
+    metadata: Readonly<Record<string, VaultSearchMetadata>> = {},
+    pages: Readonly<Record<string, readonly VaultSearchPage[]>> = {},
+  ): VaultSearchRecord[] => {
+    const next = new Map<string, BuiltRecord>()
+    const records = index.map((entry) => {
+      const text = extractedText[entry.id]
+      const entryPages = pages[entry.id]
+      const favorite = metadata[entry.id]?.favorite ?? false
+      const lastOpenedAt = metadata[entry.id]?.lastOpenedAt ?? null
+      const before = previous.get(entry.id)
+      const reuse = before !== undefined && before.entry === entry && before.text === text
+        && before.pages === entryPages && before.favorite === favorite && before.lastOpenedAt === lastOpenedAt
+      const record = reuse ? before.record : makeRecord(entry, text, entryPages, favorite, lastOpenedAt)
+      next.set(entry.id, reuse ? before : { entry, text, pages: entryPages, favorite, lastOpenedAt, record })
+      return record
+    })
+    previous = next
+    return records
+  }
+}
+
 export function buildSearchRecords(
   index: readonly VaultIndexEntry[],
   extractedText: Readonly<Record<string, string>>,
   metadata: Readonly<Record<string, VaultSearchMetadata>> = {},
   pages: Readonly<Record<string, readonly VaultSearchPage[]>> = {},
 ): VaultSearchRecord[] {
-  return index.map((entry) => {
-    const parts = pathParts(entry.path)
-    return {
-      id: entry.id,
-      kind: entry.kind,
-      storage: entry.storage,
-      path: entry.path,
-      folder: parts.slice(0, -1).join('/'),
-      filename: parts.at(-1) ?? entry.path,
-      displayName: shownDocumentName(entry.path, entry.displayName),
-      extractedText: extractedText[entry.id] ?? pages[entry.id]?.map((page) => page.text).join('\n\n') ?? '',
-      pages: pages[entry.id] ?? [],
-      missing: entry.missing,
-      favorite: metadata[entry.id]?.favorite ?? false,
-      lastOpenedAt: metadata[entry.id]?.lastOpenedAt ?? null,
-      addedAt: entry.addedAt,
-    }
-  })
+  return createSearchRecordBuilder()(index, extractedText, metadata, pages)
 }
 
-function searchText(value: string, query: string, caseSensitive: boolean, wholeWord: boolean): number {
-  const source = value.normalize('NFKC')
+/** 검색어 하나를 한 번만 다듬어 만든 찾개. find 는 NFKC 로 바꾼 글 기준의 일치 위치(없으면 -1) */
+export interface CompiledNeedle {
+  readonly needle: string
+  find(value: string): number
+  /** 쪽 글: 정규화한 글을 쪽 객체별로 기억해 두고 쓴다 */
+  findInPage(page: VaultSearchPage): number
+  normalizedPage(page: VaultSearchPage): string
+}
+
+const normalizedPages = new WeakMap<VaultSearchPage, string>()
+
+function normalizedPageText(page: VaultSearchPage): string {
+  let value = normalizedPages.get(page)
+  if (value === undefined) {
+    // 이미 정규화된 글은 같은 문자열이 돌아오므로 메모리를 더 쓰지 않는다
+    value = page.text.normalize('NFKC')
+    normalizedPages.set(page, value)
+  }
+  return value
+}
+
+export function compileNeedle(query: string, caseSensitive: boolean, wholeWord: boolean): CompiledNeedle {
   const needle = query.normalize('NFKC')
-  if (needle === '') return 0
+  if (needle === '') {
+    return { needle, find: () => 0, findInPage: () => 0, normalizedPage: normalizedPageText }
+  }
   // 일치 위치는 NFKC 로 바꾼 글 기준이다(snippet 도 그 글에서 자른다). 소문자 변환은 길이를 바꿀 수 있어 iu 플래그를 쓴다
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
   const pattern = wholeWord ? `(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])` : escaped
-  return source.search(new RegExp(pattern, caseSensitive ? 'u' : 'iu'))
+  const regex = new RegExp(pattern, caseSensitive ? 'u' : 'iu')
+  // 대소문자를 구분하면 검색어가 글에 그대로 들어 있어야 한다: 싼 includes 로 먼저 거른다(짝 없는 서로게이트가 있으면 건너뛴다)
+  const prefilter = caseSensitive && !/[\ud800-\udfff]/u.test(needle)
+  const search = (source: string) => (prefilter && !source.includes(needle) ? -1 : source.search(regex))
+  return {
+    needle,
+    find: (value) => search(value.normalize('NFKC')),
+    findInPage: (page) => search(normalizedPageText(page)),
+    normalizedPage: normalizedPageText,
+  }
 }
 
 function snippetAround(text: string, matchIndex: number, queryLength: number): string {
@@ -101,9 +195,7 @@ function snippetAround(text: string, matchIndex: number, queryLength: number): s
   return `${start > 0 ? '…' : ''}${text.slice(start, end).replace(/\s+/gu, ' ').trim()}${end < text.length ? '…' : ''}`
 }
 
-function metadataScore(record: VaultSearchRecord, query: string, options: VaultSearchOptions): number | null {
-  const caseSensitive = options.caseSensitive ?? false
-  const wholeWord = options.wholeWord ?? false
+function metadataScore(record: VaultSearchRecord, needle: CompiledNeedle): number | null {
   const fields: readonly [string, number][] = [
     [record.displayName, 5],
     [record.filename.replace(/\.[^.]+$/u, ''), 15],
@@ -111,9 +203,21 @@ function metadataScore(record: VaultSearchRecord, query: string, options: VaultS
     [record.kind, 30],
   ]
   for (const [value, score] of fields) {
-    if (searchText(value, query, caseSensitive, wholeWord) >= 0) return score
+    if (needle.find(value) >= 0) return score
   }
   return null
+}
+
+const byNameCache = new WeakMap<readonly VaultSearchRecord[], VaultSearchRecord[]>()
+
+/** 표시 이름순(같으면 원래 차례). 같은 레코드 목록이면 한 번만 정렬한다 */
+function recordsByName(records: readonly VaultSearchRecord[]): readonly VaultSearchRecord[] {
+  let sorted = byNameCache.get(records)
+  if (sorted === undefined) {
+    sorted = [...records].sort((left, right) => left.displayName.localeCompare(right.displayName))
+    byNameCache.set(records, sorted)
+  }
+  return sorted
 }
 
 export function searchVaultPages(
@@ -122,9 +226,8 @@ export function searchVaultPages(
   options: VaultSearchOptions = {},
 ): VaultSearchHit[] {
   const normalizedQuery = query.normalize('NFKC').trim()
-  const filtered = records.filter((record) => matchesFilters(record, options))
   if (normalizedQuery === '') {
-    return searchVault(filtered, '', options).map((record) => ({
+    return searchVault(records.filter((record) => matchesFilters(record, options)), '', options).map((record) => ({
       record,
       page: null,
       snippet: record.folder || t('Vault 루트'),
@@ -132,29 +235,49 @@ export function searchVaultPages(
     }))
   }
 
+  const needle = compileNeedle(normalizedQuery, options.caseSensitive ?? false, options.wholeWord ?? false)
+  const limit = options.limit ?? 40
+  // 결과는 (점수, 이름, 쪽) 순이고 앞에서 limit 개만 쓴다. 이름순으로 훑다가 쪽 일치가 limit 개 찼으면,
+  // 뒤 문서는 「이름·본문 어디에도 일치가 없는 것」은 건너뛰고 「이름에 일치하지만 쪽에는 없는 것」(점수가 더 앞선다)만 따로 찾는다
+  const earlyStop = Number.isInteger(limit) && limit > 0
+  const ordered = (earlyStop ? recordsByName(records) : records).filter((record) => matchesFilters(record, options))
+
   type ScoredHit = VaultSearchHit & { readonly score: number }
-  const hits: ScoredHit[] = filtered.flatMap<ScoredHit>((record) => {
-    const matchedMetadataScore = metadataScore(record, normalizedQuery, options)
-    const pageHits = record.pages.flatMap((page) => {
-      const matchIndex = searchText(page.text, normalizedQuery, options.caseSensitive ?? false, options.wholeWord ?? false)
-      return matchIndex < 0 ? [] : [{
+  const metadataHits: ScoredHit[] = []
+  const pageHits: ScoredHit[] = []
+  let fullAtName: string | null = null
+  for (const record of ordered) {
+    const matchedMetadataScore = metadataScore(record, needle)
+    if (fullAtName !== null && record.displayName.localeCompare(fullAtName) !== 0) {
+      if (matchedMetadataScore !== null && !record.pages.some((page) => needle.findInPage(page) >= 0)) {
+        metadataHits.push({ record, page: null, snippet: record.folder || t('Vault 루트'), query, score: matchedMetadataScore })
+      }
+      continue
+    }
+    let found = false
+    for (const page of record.pages) {
+      const matchIndex = needle.findInPage(page)
+      if (matchIndex < 0) continue
+      found = true
+      pageHits.push({
         record,
         page: page.page,
-        snippet: snippetAround(page.text.normalize('NFKC'), matchIndex, normalizedQuery.length),
+        snippet: snippetAround(needle.normalizedPage(page), matchIndex, normalizedQuery.length),
         query,
         score: 40,
-      }]
-    })
-    if (pageHits.length > 0) return pageHits
-    if (matchedMetadataScore === null) return []
-    return [{ record, page: null, snippet: record.folder || t('Vault 루트'), query, score: matchedMetadataScore }]
-  })
+      })
+    }
+    if (!found && matchedMetadataScore !== null) {
+      metadataHits.push({ record, page: null, snippet: record.folder || t('Vault 루트'), query, score: matchedMetadataScore })
+    }
+    if (earlyStop && fullAtName === null && pageHits.length >= limit) fullAtName = record.displayName
+  }
 
-  return hits
+  return [...metadataHits, ...pageHits]
     .sort((left, right) => left.score - right.score
       || left.record.displayName.localeCompare(right.record.displayName)
       || (left.page ?? -1) - (right.page ?? -1))
-    .slice(0, options.limit ?? 40)
+    .slice(0, limit)
     .map(({ score: _score, ...hit }) => hit)
 }
 

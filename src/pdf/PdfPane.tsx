@@ -113,7 +113,9 @@ function useSettledPageRange(start: number, end: number): { readonly start: numb
   return range
 }
 /** 화면 앞뒤로 미리보기를 미리 받아 둘 쪽 수 */
-const PREVIEW_PREFETCH = 8
+const PREVIEW_PREFETCH = 4
+/** 스크롤이 이만큼(ms) 멎은 뒤에야 미리보기를 미리 받는다 */
+const PREVIEW_PREFETCH_IDLE_MS = 150
 
 /**
  * 보기마다 마지막 스크롤 자리. 탭을 바꾸면 PdfPane 이 내려갔다 다시 올라오므로 컴포넌트 밖에 둔다.
@@ -967,7 +969,8 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     if (boxes.length === 0 || end < start) return
     const pages: number[] = []
     for (let page = Math.max(0, start - PREVIEW_PREFETCH); page <= Math.min(boxes.length - 1, end + PREVIEW_PREFETCH); page++) pages.push(page)
-    prefetchPreviews(docId, pages)
+    const timer = window.setTimeout(() => prefetchPreviews(docId, pages), PREVIEW_PREFETCH_IDLE_MS)
+    return () => window.clearTimeout(timer)
   }, [boxes.length, docId, end, start])
 
   // 검색 결과로 갈 때: 쪽 맨 위가 아니라 찾은 글자가 보이게 옮긴다(위아래·좌우 모두). 이미 보이면 그대로 둔다.

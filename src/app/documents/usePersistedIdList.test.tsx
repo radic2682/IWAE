@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearUndo, undo } from '../undoStack'
+import { flushAllWriteBehind } from '../../core/writeBehind'
 import {
   createBrowserListStorage,
   sameValue,
@@ -65,10 +66,12 @@ describe('usePersistedIdList', () => {
     let count = -1
     act(() => { count = result.current.addMany([a, b, b, c]) })
     expect(count).toBe(2)
+    await act(async () => { await flushAllWriteBehind() })
     expect(storage.save).toHaveBeenCalledTimes(1)
     expect(storage.save).toHaveBeenLastCalledWith([a, b, c])
     act(() => { count = result.current.addMany([a]) })
     expect(count).toBe(0)
+    await act(async () => { await flushAllWriteBehind() })
     expect(storage.save).toHaveBeenCalledTimes(1)
   })
 
@@ -106,6 +109,7 @@ describe('usePersistedIdList', () => {
     expect(storage.save).not.toHaveBeenCalled()
     await act(async () => { finish([a, b]) })
     await waitFor(() => expect(result.current.items).toEqual([b, c]))
+    await act(async () => { await flushAllWriteBehind() })
     expect(storage.save).toHaveBeenCalledTimes(1)
     expect(storage.save).toHaveBeenLastCalledWith([b, c])
   })
@@ -130,9 +134,59 @@ describe('usePersistedIdList', () => {
     const { result } = renderHook(() => usePersistedIdList(storage, options))
     await waitFor(() => expect(result.current.items).toEqual([a]))
     act(() => result.current.add(b))
+    await act(async () => { await flushAllWriteBehind() })
     act(() => result.current.add(c))
-    await waitFor(() => expect(storage.save).toHaveBeenCalledTimes(2))
+    await act(async () => { await flushAllWriteBehind() })
+    expect(storage.save).toHaveBeenCalledTimes(2)
     expect(result.current.items).toEqual([a, b, c])
+  })
+
+  it('연달아 바꿔도 저장은 마지막 목록으로 한 번만 하고, 화면 목록은 바로 바뀐다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const storage = makeStorage([a])
+      const { result } = renderHook(() => usePersistedIdList(storage, options))
+      await waitFor(() => expect(result.current.items).toEqual([a]))
+      act(() => result.current.add(b))
+      expect(result.current.items).toEqual([a, b])
+      act(() => result.current.add(c))
+      expect(result.current.items).toEqual([a, b, c])
+      expect(storage.save).not.toHaveBeenCalled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(storage.save).toHaveBeenCalledTimes(1)
+      expect(storage.save).toHaveBeenLastCalledWith([a, b, c])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('저장소가 바뀌거나 사라질 때 기다리던 변경을 이전 저장소에 바로 쓴다', async () => {
+    const first = makeStorage([a])
+    const second = makeStorage([])
+    const { result, rerender, unmount } = renderHook((props: { storage: PersistedListStorage<Item> }) => usePersistedIdList(props.storage, options), {
+      initialProps: { storage: first as PersistedListStorage<Item> },
+    })
+    await waitFor(() => expect(result.current.items).toEqual([a]))
+    act(() => result.current.add(b))
+    expect(first.save).not.toHaveBeenCalled()
+    rerender({ storage: second })
+    expect(first.save).toHaveBeenCalledWith([a, b])
+    expect(second.save).not.toHaveBeenCalled()
+    await waitFor(() => expect(second.load).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.items).toEqual([]))
+    act(() => result.current.add(c))
+    unmount()
+    expect(second.save).toHaveBeenCalledWith([c])
+  })
+
+  it('페이지가 사라질 때(pagehide) 기다리던 변경을 쓴다', async () => {
+    const storage = makeStorage([a])
+    const { result } = renderHook(() => usePersistedIdList(storage, options))
+    await waitFor(() => expect(result.current.items).toEqual([a]))
+    act(() => result.current.add(b))
+    expect(storage.save).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(storage.save).toHaveBeenCalledWith([a, b])
   })
 
   it('불러오기가 실패해도 목록은 빈 채로 멈추지 않는다', async () => {

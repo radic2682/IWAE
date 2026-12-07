@@ -1,3 +1,4 @@
+import { createImageUrlCache, fileStamp } from '../../core/blobUrlCache'
 import { createPinPressTracker } from '../../pdf/pinGesture'
 import { defaultHighlightColorId } from '../../core/highlightColors'
 import { isOpenableDocumentPath, type DocumentFormat } from '../../core/documentFormat'
@@ -135,8 +136,8 @@ interface MarkdownPaneProps {
   readonly onRemovePin?: (id: string) => void
 }
 
-/** 그림 파일 → blob 주소. 같은 그림을 탭을 바꿀 때마다 다시 읽지 않게 둔다 */
-const markdownImageUrls = new Map<string, Promise<string | null>>()
+/** 그림 파일 → blob 주소. 같은 그림을 탭을 바꿀 때마다 다시 읽지 않게 둔다(크기·개수 한도로 오래된 것은 revoke, 파일이 바뀌면 다시 읽는다) */
+const markdownImageUrls = createImageUrlCache()
 const IMAGE_TYPES: Readonly<Record<string, string>> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
   svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon',
@@ -152,26 +153,26 @@ const MAX_IMAGE_BYTES = MAX_DOCUMENT_BYTES
 
 /** 이미 resolveImageFile 로 뿌리 안임을 확인한 경로만 넘긴다 */
 export function loadMarkdownImage(absolutePath: string): Promise<string | null> {
-  const cached = markdownImageUrls.get(absolutePath)
-  if (cached !== undefined) return cached
-  const loading = (async () => {
+  // 큰 그림은 읽지 않는다(크기를 알 수 없어도 읽지 않는다)
+  const fs = import('@tauri-apps/plugin-fs')
+  const probe = async () => {
+    const { stat } = await fs
+    const info = await stat(absolutePath)
+    return info.size > MAX_IMAGE_BYTES ? null : fileStamp(info)
+  }
+  const load = async () => {
     try {
-      const { readFile, stat } = await import('@tauri-apps/plugin-fs')
-      // 큰 그림은 읽지 않는다(크기를 알 수 없어도 읽지 않는다)
-      const info = await stat(absolutePath)
-      if (info.size > MAX_IMAGE_BYTES) return null
+      const { readFile } = await fs
       const bytes = await readFile(absolutePath)
       if (bytes.length > MAX_IMAGE_BYTES) return null
       const extension = imageExtensionOf(absolutePath)
       // SVG 는 <img> 로만 읽혀 스크립트가 돌지 않는다. 그래서 파일을 인라인으로 넣지 않고 blob 주소로만 쓴다
-      return URL.createObjectURL(new Blob([bytes], { type: IMAGE_TYPES[extension] ?? 'application/octet-stream' }))
+      return { url: URL.createObjectURL(new Blob([bytes], { type: IMAGE_TYPES[extension] ?? 'application/octet-stream' })), bytes: bytes.length }
     } catch {
-      markdownImageUrls.delete(absolutePath)
       return null
     }
-  })()
-  markdownImageUrls.set(absolutePath, loading)
-  return loading
+  }
+  return markdownImageUrls.get(absolutePath, probe, load)
 }
 
 export interface MarkdownSelectionTranslation {
@@ -197,6 +198,13 @@ interface SourceMarker {
   readonly top: number
   readonly width: number
   readonly height: number
+}
+
+function sameMarkers(a: readonly SourceMarker[], b: readonly SourceMarker[]): boolean {
+  return a.length === b.length && a.every((item, index) => {
+    const other = b[index]!
+    return item.blockId === other.blockId && item.left === other.left && item.top === other.top && item.width === other.width && item.height === other.height
+  })
 }
 
 interface LassoRect {
@@ -569,6 +577,9 @@ export function MarkdownPane({
   })
   const [markers, setMarkers] = useState<readonly SourceMarker[]>([])
   const [layoutRevision, setLayoutRevision] = useState(0)
+  // 스크롤은 프레임마다 한 번만 배치를 다시 잰다
+  const layoutFrameRef = useRef(0)
+  useEffect(() => () => { if (layoutFrameRef.current !== 0) cancelAnimationFrame(layoutFrameRef.current) }, [])
   // 글 영역의 크기가 바뀌면(창 폭·화면 나누기·배율) 다음 그림에서 형광펜 자리를 다시 잰다
   const [articleLayoutKey, setArticleLayoutKey] = useState(0)
   // 왼쪽 바 책갈피를 누르면 그 자리로(스크롤 막대 핀과 같은 비율)
@@ -1073,7 +1084,8 @@ export function MarkdownPane({
         })
       }
     }
-    setMarkers(next)
+    // 값이 그대로면 다시 그리지 않는다
+    setMarkers((previous) => (sameMarkers(previous, next) ? previous : next))
   }, [layoutRevision, path, search.html, sourceHighlights])
 
   useEffect(() => {
@@ -1376,7 +1388,12 @@ export function MarkdownPane({
         onMouseUp={captureSelection}
         onKeyUp={captureSelection}
         onScroll={() => {
-          setLayoutRevision((value) => value + 1)
+          if (layoutFrameRef.current === 0) {
+            layoutFrameRef.current = requestAnimationFrame(() => {
+              layoutFrameRef.current = 0
+              setLayoutRevision((value) => value + 1)
+            })
+          }
           measureScroll()
           savePosition()
         }}

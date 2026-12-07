@@ -4,11 +4,9 @@ import { isMarkdownPath } from '../core/markdownPath'
 import { documentFormatOf, isFlowDocumentPath, isOpenableDocumentPath, isPdfPath, shownDocumentName, stripDocumentExtension } from '../core/documentFormat'
 import { isFlowVaultEntry } from '../core/vaultIndex'
 import { clearUndo, redo as redoChange, undo as undoChange } from './undoStack'
-import { CommandPalette, type PaletteCommand } from './CommandPalette'
-import { ShortcutOverlay } from './settings/ShortcutOverlay'
+import type { PaletteCommand } from './CommandPalette'
 import { PREFIX_KEY_ID, comboText, effectiveKeys, getShortcutDef, getShortcutOverrides, shortcutText, withBinding } from '../core/shortcutRegistry'
 import { parseKeysConf } from '../core/keysConf'
-import { InputSettings, SavedPdfPasswords, SearchSettings } from './settings/BehaviorSettings'
 import { APP_COMMAND_EVENT } from '../ui/documentContextMenu'
 import { CANVAS_ENABLED, SPLIT_PANES_ENABLED } from '../core/features'
 import { onOpenFiles, openDefaultAppsSettings, takeOpenFiles } from '../bridge/openFiles'
@@ -22,10 +20,8 @@ import { AiActivityPill } from './mcp/AiActivityPill'
 import { liveCanvas, registerLiveCanvas } from './notes/liveCanvasRegistry'
 import { useMcpCanvasBridge } from './notes/useMcpCanvasBridge'
 import { announceAction } from './actionFeedback'
-import { exportPdfImages, isPasswordProtectedDoc, pageTextIndex, pdfBlankPages, pdfOutline, setPdfPasswordPrompt, type SearchablePdfPage } from '../bridge/pdf'
-import { PdfToolForm, type PdfToolId, type PdfToolViewId } from './documents/PdfToolsDialog'
-import { PdfToolsPanel } from './documents/PdfToolsPanel'
-import { PdfPasswordDialog } from './documents/PdfPasswordDialog'
+import { exportPdfImages, isPasswordProtectedDoc, pageTextIndex, pageTextOnly, pdfBlankPages, pdfOutline, setPdfPasswordPrompt, type SearchablePdfPage } from '../bridge/pdf'
+import type { PdfToolId, PdfToolViewId } from './documents/PdfToolsDialog'
 import { buildFlattenOp, countMarks } from '../core/pdfToolOps'
 import { pdfImageAbsolutePath } from '../bridge/pdfImages'
 import { routeImageDrop } from '../pdf/pdfImageInput'
@@ -62,8 +58,6 @@ import { flashReaction, reactingPanes } from './workspace/paneReaction'
 import { touchMru } from './workspace/paneRecency'
 import { setChannelDragHost } from './workspace/channelDrag'
 import { resolveChannelLink } from './workspace/channelLink'
-import { KeysHelpSheet } from './workspace/KeysHelpSheet'
-import { TranslatorPanel } from './translation/TranslatorPanel'
 import { finishLegacyTranslatorMigration, readLegacyTranslatorPanels, toggleTranslatorWindow, translatorWindowFromLegacy, openTranslatorWindow, updateTranslatorWindow, useTranslatorWindow } from './translation/translatorPanelState'
 import { closeFloat, embedPane, floatIdsOf, floatOf, floatPane, patchFloat, raiseFloat, visibleFloats, type FloatOutcome } from './workspace/floatingPanes'
 import { setFloatingLinkPanes } from './workspace/workspaceLinks'
@@ -71,7 +65,7 @@ import { barMigrationKey, legacyBarWasOpen, migrateNoteBar } from './workspace/n
 import { useMemoNotes } from './notes/useMemoNotes'
 import { useMouseGestures } from './useMouseGestures'
 import { useSmoothWheel } from './useSmoothWheel'
-import { memoFolderIconKey, memoNoteIconKey } from './notes/MemoNotesSection'
+import { memoFolderIconKey, memoNoteIconKey, type MemoNotesSectionProps } from './notes/MemoNotesSection'
 import { memoNoteAbsolutePath, revealMemoNote } from '../bridge/memoNotes'
 import { copyFileToClipboard, revealInFolder } from '../bridge/vaultBackup'
 import { docNoteTitle, memoNoteOwner, memoNotesFolder, memoNoteTitleOf, orderMemoNoteEntries } from '../core/memoNote'
@@ -79,9 +73,10 @@ import { useMcpMemoBridge } from './notes/useMcpMemoBridge'
 import type { MemoCategorySummary } from './sidebar/Sidebar'
 import { Sidebar, SidebarFooter } from './sidebar/Sidebar'
 import { PaneShell } from './workspace/PaneShell'
+import { publishDocView, getDocView, liveDocViews, useDocViewSelector } from './documents/viewStateStore'
+import { PaneTabsWithPage, WithDocPage, WithMarkdownSection } from './documents/DocViewBound'
 import { DocumentView, type DocumentViewController, type DocumentViewState } from './documents/DocumentView'
 import { DocumentSearchPanel, SearchScopeSwitch, useDocumentSearch } from './sidebar/DocumentSearchPanel'
-import { PageEditDialog } from './documents/PageEditDialog'
 import { forgetPageEditDraft, setPageDragHost } from './documents/pageDrag'
 import { initialPageItems, pageMoves, planOf, remapAnchor, remapDocumentReferences, type PageEditItem, type PageRotation } from '../core/pdfPageEdit'
 import type { CanvasTranslationResult, ReaderExcerptInsertRequest } from './notes/NoteCanvas'
@@ -102,14 +97,8 @@ import {
 } from './notes/useBlockPresets'
 import { SourceTrace } from './documents/SourceTrace'
 import { useWorkspaceSources, type WorkspaceSourceState } from './sidebar/useWorkspaceSources'
-import { TranslationSettings } from './settings/TranslationSettings'
-import { SettingsModal } from './settings/SettingsModal'
-import { AboutDialog } from './onboarding/AboutDialog'
-import { ReportProblemDialog } from './onboarding/ReportProblemDialog'
 import { ThemeSettings } from './settings/ThemeSettings'
 import { UiScaleSettings, useUiScale } from './settings/UiScaleSettings'
-import { LanguageSettings } from './settings/LanguageSettings'
-import { UsageMeterSettings } from './settings/UsageMeterSettings'
 import { useTheme } from './settings/useTheme'
 import type { MarkdownExcerptDragPayload, MarkdownSourceJumpRequest } from '../core/markdownExcerpt'
 import type { MarkdownSelectionTranslation } from './documents/MarkdownPane'
@@ -137,7 +126,6 @@ import {
   usePdfBookmarks,
 } from './documents/usePdfBookmarks'
 import { pdfBookmarkId } from '../core/pdfBookmarks'
-import { PaneTabsMenu } from './workspace/PaneTabsMenu'
 import { NoteHeadMenu } from './notes/NoteHeadMenu'
 import { closePaneTree, collapseEmptyPane, dockTab, dragDockEdges, dropTabAt, moveTabToPaneAt, type DockEdge, type TabDropTarget, type TreeWorkspace } from './workspace/tabDock'
 import type { SidebarDropItem, SidebarPaneDrop } from './workspace/dockSession'
@@ -197,9 +185,6 @@ import type { CanvasBlockData } from '../core/canvasDocument'
 import type { CanvasDocumentV2 } from '../core/canvasDocument'
 import type { UserBlockPreset } from '../core/blockPresets'
 import type { VaultSearchHit } from '../core/vaultSearch'
-import { MarkdownThemeSettings } from './settings/MarkdownThemeSettings'
-import { VaultRecoveryDialog } from './vault/VaultRecoveryDialog'
-import { VaultBackupSettings } from './vault/VaultDataTools'
 import { DocSourcesDialog } from './sidebar/DocSourcesDialog'
 import { StackVersionsDialog, type StackDoc } from './sidebar/StackVersionsDialog'
 import { VersionMenu } from './sidebar/VersionMenu'
@@ -209,7 +194,6 @@ import { findVersionSibling, groupOfDoc, groupTitleFromDocTitle, guessVersionLab
 import { useDocSources } from './sidebar/useDocSources'
 import { parseFileLink, pdfPageFromFragment } from '../core/vaultFileLink'
 import { isSourceInsideVault, sourceTargetKind, type DocSource } from '../core/docSources'
-import { AutoBackupSettings } from './settings/AutoBackupSettings'
 import { useAutoBackup } from './vault/useAutoBackup'
 import { UpdateBanner } from './onboarding/UpdateBanner'
 import { ExternalLinkConfirm } from './ExternalLinkConfirm'
@@ -228,10 +212,8 @@ import { readPdfViewPrefs, writePdfViewPrefs, type PdfRotation, type PdfViewPref
 import { EXTERNAL_LINK_REQUEST_EVENT, openExternalUrl } from '../bridge/external'
 import { aiSetVault, listenAiLocation, ragIndex, type AiLocation } from '../bridge/ai'
 import { AiLocationInbox } from './mcp/AiLocationInbox'
-import { AiSettings } from './settings/AiSettings'
 import { buildAnchor } from '../core/anchor'
 import { errorText } from '../core/errorText'
-import { UpdateSettings } from './settings/UpdateSettings'
 import { WhatsNewHost } from './onboarding/WhatsNewDialog'
 import { PrefixKeyHost } from './workspace/PrefixKeyDialog'
 import { TourHost, type TourPanes } from './onboarding/TourHost'
@@ -269,6 +251,7 @@ import {
 } from '../pdf/samplePage'
 import { getLocale, pick, t } from '../i18n'
 import { buildMcpAppDeps } from './mcp/appDeps'
+import { lazyBoundary } from './lazyBoundary'
 
 const NOTE_EMPTY = '사이드바에서 노트를 여세요'
 /** 떼어 낸 새 창에서 첫 탭이 놓이는 자리(창 왼쪽 위에서, CSS 픽셀). 탭을 끌어 떼어 낼 때 마우스가 그 탭 위에 오게 한다 */
@@ -279,6 +262,31 @@ const TORN_CLIENT_GRAB_X = 360
 const TORN_CLIENT_GRAB_Y = 64
 /** 탭 메뉴 「새 오른쪽 칸으로 이동」이 가리키는 칸(아직 없다) */
 const NEW_PANE_TARGET = '__new-pane__'
+
+// 열 때만 필요한 창·설정 쪽은 처음 보일 때 불러온다(시작 묶음에서 뺀다)
+const ShortcutOverlay = lazyBoundary(() => import('./settings/ShortcutOverlay').then((m) => m.ShortcutOverlay))
+const CommandPalette = lazyBoundary(() => import('./CommandPalette').then((m) => m.CommandPalette))
+const InputSettings = lazyBoundary(() => import('./settings/BehaviorSettings').then((m) => m.InputSettings))
+const SavedPdfPasswords = lazyBoundary(() => import('./settings/BehaviorSettings').then((m) => m.SavedPdfPasswords))
+const SearchSettings = lazyBoundary(() => import('./settings/BehaviorSettings').then((m) => m.SearchSettings))
+const PdfToolForm = lazyBoundary(() => import('./documents/PdfToolsDialog').then((m) => m.PdfToolForm))
+const PdfToolsPanel = lazyBoundary(() => import('./documents/PdfToolsPanel').then((m) => m.PdfToolsPanel))
+const PdfPasswordDialog = lazyBoundary(() => import('./documents/PdfPasswordDialog').then((m) => m.PdfPasswordDialog))
+const KeysHelpSheet = lazyBoundary(() => import('./workspace/KeysHelpSheet').then((m) => m.KeysHelpSheet))
+const TranslatorPanel = lazyBoundary(() => import('./translation/TranslatorPanel').then((m) => m.TranslatorPanel))
+const PageEditDialog = lazyBoundary(() => import('./documents/PageEditDialog').then((m) => m.PageEditDialog))
+const TranslationSettings = lazyBoundary(() => import('./settings/TranslationSettings').then((m) => m.TranslationSettings))
+const SettingsModal = lazyBoundary(() => import('./settings/SettingsModal').then((m) => m.SettingsModal))
+const AboutDialog = lazyBoundary(() => import('./onboarding/AboutDialog').then((m) => m.AboutDialog))
+const ReportProblemDialog = lazyBoundary(() => import('./onboarding/ReportProblemDialog').then((m) => m.ReportProblemDialog))
+const LanguageSettings = lazyBoundary(() => import('./settings/LanguageSettings').then((m) => m.LanguageSettings))
+const UsageMeterSettings = lazyBoundary(() => import('./settings/UsageMeterSettings').then((m) => m.UsageMeterSettings))
+const MarkdownThemeSettings = lazyBoundary(() => import('./settings/MarkdownThemeSettings').then((m) => m.MarkdownThemeSettings))
+const VaultRecoveryDialog = lazyBoundary(() => import('./vault/VaultRecoveryDialog').then((m) => m.VaultRecoveryDialog))
+const VaultBackupSettings = lazyBoundary(() => import('./vault/VaultDataTools').then((m) => m.VaultBackupSettings))
+const AutoBackupSettings = lazyBoundary(() => import('./settings/AutoBackupSettings').then((m) => m.AutoBackupSettings))
+const AiSettings = lazyBoundary(() => import('./settings/AiSettings').then((m) => m.AiSettings))
+const UpdateSettings = lazyBoundary(() => import('./settings/UpdateSettings').then((m) => m.UpdateSettings))
 
 const LazyNoteCanvas = lazy(async () => {
   const module = await import('./notes/NoteCanvas')
@@ -566,6 +574,16 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     openPdfAtPath,
     loadPdfById,
   } = vaultState
+  // 색인 기록을 id·경로로 바로 찾는다(그릴 때마다 목록을 훑지 않게). 같은 값이 여럿이면 앞의 것(find 와 같다)
+  const [searchRecordById, searchRecordByPath] = useMemo(() => {
+    const byId = new Map<string, (typeof searchRecords)[number]>()
+    const byPath = new Map<string, (typeof searchRecords)[number]>()
+    for (const record of searchRecords) {
+      if (!byId.has(record.id)) byId.set(record.id, record)
+      if (!byPath.has(record.path)) byPath.set(record.path, record)
+    }
+    return [byId, byPath] as const
+  }, [searchRecords])
   useThemeFolder(vault?.root ?? null)
   const injected = effectiveLibrary !== undefined && effectiveNotebooks !== undefined
   // 사이드바의 표시 이름이 파일 이름보다 앞선다(뒤에 오는 값이 이긴다).
@@ -624,7 +642,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       const fileName = pdfs[0]!.split(/[\\/]/u).at(-1) ?? ''
       // 왼쪽 바 제목은 표시 이름일 수 있어 파일 이름으로 비교한다
       const byFileName = shownLibrary.map((doc) => {
-        const path = searchRecords.find((record) => record.id === doc.docId)?.path
+        const path = searchRecordById.get(doc.docId)?.path
         return { ...doc, title: path === undefined ? doc.title : path.split(/[\\/]/u).at(-1) ?? doc.title }
       })
       const sibling = findVersionSibling({ docId: added, title: fileName, folderPath }, byFileName, versionGroups.groups)
@@ -857,7 +875,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const pane = paneOfTab(panes, tabId) ?? undefined
     const oldTab = pane === undefined ? undefined : tabsOf(panes, pane).tabs.find((tab) => tab.id === tabId)
     const oldDocId = oldTab === undefined ? null : tabDocId(oldTab)
-    const fromPage = pane !== undefined && docControllersRef.current[pane]?.docId === oldDocId ? docViews[pane]?.page ?? null : null
+    const fromPage = pane !== undefined && docControllersRef.current[pane]?.docId === oldDocId ? getDocView(pane)?.page ?? null : null
     const meta = await openAnyDocument(doc, false)
     // 새 판에서 같은 절(목차 제목)로, 없으면 같은 쪽으로
     if (fromPage !== null && oldDocId !== null && meta !== null && meta !== undefined) {
@@ -877,7 +895,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     if (doc === undefined || pane === undefined) return
     const oldTab = tabsOf(panes, pane).tabs.find((tab) => tab.id === tabId)
     const oldDocId = oldTab === undefined ? null : tabDocId(oldTab)
-    const fromPage = docControllersRef.current[pane]?.docId === oldDocId ? docViews[pane]?.page ?? null : null
+    const fromPage = docControllersRef.current[pane]?.docId === oldDocId ? getDocView(pane)?.page ?? null : null
     const meta = await openAnyDocument(doc, false)
     if (fromPage !== null && oldDocId !== null && meta !== null && meta !== undefined) {
       const [fromOutline, toOutline] = await Promise.all([pdfOutline(oldDocId).catch(() => []), pdfOutline(docId).catch(() => [])])
@@ -894,7 +912,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   /** PDF 파일 복사: Vault 안 파일은 Vault 위치를 붙여 실제 경로로, 참조 파일은 그 경로 그대로 */
   const copyPdfFile = async (docId: string) => {
     // PDF 는 docId, Markdown 탭은 경로로 온다
-    const record = searchRecords.find((item) => item.id === docId) ?? searchRecords.find((item) => item.path === docId)
+    const record = searchRecordById.get(docId) ?? searchRecordByPath.get(docId)
     if (record === undefined || vault === null) {
       announceAction(t('이 문서의 파일 위치를 모릅니다'))
       return
@@ -1431,19 +1449,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const pdfBookmarks = usePdfBookmarks(pdfBookmarkStorage)
   // 마지막으로 만진 패널. 사이드바 목차·축소판·주석과 Ctrl+F 가 이 패널의 문서를 따른다.
   const [activePaneId, setActivePaneId] = useState<PaneId>(() => leaves(layoutRoot)[0]!)
-  // 패널마다 지금 보이는 PDF 와 쪽. DocumentView 가 알려 준다.
-  const [docViews, setDocViews] = useState<Partial<Record<PaneId, DocumentViewState>>>({})
+  // 패널마다 지금 보이는 PDF 와 쪽. DocumentView 가 알려 주고, 쪽이 바뀔 때 App 이 다시 그려지지 않게 바깥 저장소(viewStateStore)에 둔다.
   const docControllersRef = useRef<Partial<Record<PaneId, DocumentViewController>>>({})
-  const handleDocViewChange = useCallback((pane: PaneId, view: DocumentViewState | null) => {
-    setDocViews((current) => {
-      const previous = current[pane]
-      if (view === null ? previous === undefined : previous?.docId === view.docId && previous.page === view.page) return current
-      const next = { ...current }
-      if (view === null) delete next[pane]
-      else next[pane] = view
-      return next
-    })
-  }, [])
+  const handleDocViewChange = useCallback((pane: PaneId, view: DocumentViewState | null) => publishDocView(pane, view), [])
   const isDocTab = (tab: Tab | null) => tab !== null && isDocumentKind(tab.kind)
   // 문서 기능(목차·검색·쪽 이동)이 향할 패널: 만진 패널이 문서면 그쪽, 아니면 반대편 문서.
   const docPaneId: PaneId | null = isDocTab(activeTab(tabsOf(panes, activePaneId)))
@@ -1453,22 +1461,13 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   // 창이 둘 넘게 있어도 보이는 캔버스를 찾는다(만진 창 → 같은 색 → 아무 캔버스)
   const notePaneId: PaneId | null = pickCanvasPane({ panes, channels, visible: paneOrder, active: activePaneId })
   const activeDocumentTab = docPaneId === null ? null : activeTab(tabsOf(panes, docPaneId))
-  // Markdown 탭마다 지금 절(왼쪽 바 「목차」에 지금 자리로 보인다)
-  const [markdownSectionState, setMarkdownSectionState] = useState<Readonly<Record<string, number>>>({})
-  useEffect(() => {
-    const onState = (event: Event) => {
-      const detail = (event as CustomEvent<{ path: string; current: number }>).detail
-      if (detail !== undefined) setMarkdownSectionState((current) => (current[detail.path] === detail.current ? current : { ...current, [detail.path]: detail.current }))
-    }
-    window.addEventListener('iwae:md-section-state', onState)
-    return () => window.removeEventListener('iwae:md-section-state', onState)
-  }, [])
   const activePdfDoc = activeDocumentTab?.kind === 'pdf'
     ? openedDocs.find((doc) => doc.docId === tabDocId(activeDocumentTab)) ?? null
     : null
   const activeMarkdownPath = activeDocumentTab?.kind === 'markdown' ? activeDocumentTab.id : null
   const activeNoteId = notePaneId === null ? null : activeTab(tabsOf(panes, notePaneId))?.id ?? null
-  const currentPdfPage = docPaneId === null ? 1 : docViews[docPaneId]?.page ?? 1
+  /** 지금 보는 쪽(1부터)은 이벤트에서 읽을 때만 쓴다 — 그리는 데 쓰면 쪽마다 App 이 다시 그려진다 */
+  const readCurrentPdfPage = () => getDocView(docPaneId)?.page ?? 1
   paneShortcutsRef.current = {
     cycleTab: (step) => {
       const state = tabsOf(panes, activePaneId)
@@ -1582,12 +1581,16 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       if (paths.length > 1) await openExternalPdfRef.current(paths[0]!)
     })()
   }
+  // 출처 표시는 쪽마다 다시 가려내야 하지만, 출처가 없으면 쪽이 무엇이어도 결과가 같다 — 그때는 쪽이 바뀌어도 App 을 깨우지 않는다
+  const workspaceSourceCountRef = useRef(0)
+  const workspaceSourcePage = useDocViewSelector(() => workspaceSourceCountRef.current === 0 ? 0 : (getDocView(docPaneId)?.page ?? 1) - 1)
   const workspaceSources = useWorkspaceSources({
     scopeId: activeNoteId,
     activeDocId: activePdfDoc?.docId ?? null,
     activeMarkdownPath,
-    currentPage: currentPdfPage - 1,
+    currentPage: workspaceSourcePage,
   })
+  workspaceSourceCountRef.current = workspaceSources.references.length
   // 다른 문서의 특정 쪽으로 점프할 때 그 쪽 번호를 여기 맡겨 둔다. 그 문서를 연 패널이
   // 꺼내 쓴다 — 없으면 다른 문서로의 출처 이동이 언제나 마지막으로 읽던 쪽에서 멈춘다.
   const pendingDocPageRef = useRef<NavLocation | null>(null)
@@ -1621,7 +1624,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   }, [activePaneId, openDocument, openInPane, openedDocs, paneOrder, paneRouteRef, panes, shownLibrary])
 
   const navigation = useNavigationHistory({
-    current: () => activePdfDoc === null ? null : { docId: activePdfDoc.docId, page: currentPdfPage },
+    current: () => activePdfDoc === null ? null : { docId: activePdfDoc.docId, page: readCurrentPdfPage() },
     navigate: navigateToPdfLocation,
     exists: (location) => openedDocs.some((doc) => doc.docId === location.docId)
       || shownLibrary.some((doc) => doc.docId === location.docId),
@@ -1666,9 +1669,10 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   /** 이 PDF 의 노트를 만든다(만든 경로). 열기는 부르는 쪽이 한다 */
   const createNoteForDoc = useCallback(async (docId: string) => {
     const owner = noteDocOwner(docId) ?? docId
-    const title = docNoteTitle(noteDocLabel(owner), memoNotes.entries.map((entry) => entry.title))
-    return memoNotes.createIn('', title, owner)
-  }, [memoNotes, noteDocLabel, noteDocOwner])
+    const latest = memoNotesRef.current
+    const title = docNoteTitle(noteDocLabel(owner), latest.entries.map((entry) => entry.title))
+    return latest.createIn('', title, owner)
+  }, [noteDocLabel, noteDocOwner])
 
   // ---------- 작업 공간: 색 채널·가리키기 신호 ----------
   // 같은 색 창끼리만 연동한다. 형광펜·카드·출처를 누르면 그 창이 신호(workspaceSignal)를 보내고,
@@ -2236,7 +2240,6 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     // 같은 색 노트 창이 문서 창 옆에 붙었다. 보던 문서 창이 계속 만진 창이다
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 실행 한 번(Vault 를 연 직후)만
   }, [vault, isMainWindow, initializing, memoNotesLoaded])
-  const memoNoteApi: MemoNoteApi = { ...memoNotes, openInTab: (path) => { openMemoNoteTab(path) }, docOwner: noteDocOwner, docLabel: noteDocLabel, createForDoc: createNoteForDoc, trashNote: async (path, source) => { await memoNotes.trash(path, source); forgetMemoPaths([path]) } }
   // 위 함수들은 렌더마다 새로 만들어지므로 ref 로 건넨다(workspaceLink 가 렌더마다 바뀌지 않게)
   const openNoteBesideRef = useRef(openNoteBeside)
   openNoteBesideRef.current = openNoteBeside
@@ -2428,6 +2431,21 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       }
     }
   }
+  // 컨텍스트 값은 노트 데이터가 바뀔 때만 새로 만든다(App 이 다시 그릴 때마다 모든 소비자를 깨우지 않게). 최신 함수는 ref 로 읽는다
+  const openMemoNoteTabRef = useRef(openMemoNoteTab)
+  openMemoNoteTabRef.current = openMemoNoteTab
+  const forgetMemoPathsRef = useRef(forgetMemoPaths)
+  forgetMemoPathsRef.current = forgetMemoPaths
+  const memoNoteApi = useMemo<MemoNoteApi>(() => ({
+    ...memoNotes,
+    openInTab: (path) => { openMemoNoteTabRef.current(path) },
+    docOwner: noteDocOwner,
+    docLabel: noteDocLabel,
+    createForDoc: createNoteForDoc,
+    trashNote: async (path, source) => { await memoNotesRef.current.trash(path, source); forgetMemoPathsRef.current([path]) },
+    // memoNotes 는 매번 새 객체라, 안의 값들을 하나씩 의존으로 건다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [...Object.values(memoNotes), noteDocOwner, noteDocLabel, createNoteForDoc])
   // MCP(바깥 AI) 연결: 형광펜·노트·화면·서재·번역·PDF 도구를 mcp/ 의 op 표에 이어 준다
   const mcpMemoNotesRef = useRef(memoNotes)
   mcpMemoNotesRef.current = memoNotes
@@ -2462,7 +2480,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       panes,
       screens,
       activeScreenId,
-      docViews,
+      docViews: liveDocViews(),
       shownLibrary,
       openedDocs,
       searchRecords,
@@ -2536,7 +2554,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         const draft = draftPdfHighlightRef.current
         if (draft !== null && draft.quote.trim() !== '') return { docId: draft.docId, page: draft.page + 1, text: draft.quote }
         const picked = (window.getSelection()?.toString() ?? '').trim()
-        return picked !== '' && activePdfDoc !== null ? { docId: activePdfDoc.docId, page: currentPdfPage, text: picked } : null
+        return picked !== '' && activePdfDoc !== null ? { docId: activePdfDoc.docId, page: readCurrentPdfPage(), text: picked } : null
       },
       setFileFavorite,
       toolCopy: (docId, op, suffix) => writeDocumentToolCopy(docId, op, suffix),
@@ -2608,7 +2626,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
    */
   const openAiLocation = useCallback((location: AiLocation) => {
     setAiLocations((current) => current.filter((item) => item.id !== location.id))
-    const record = searchRecords.find((candidate) => candidate.id === location.docId)
+    const record = searchRecordById.get(location.docId)
     if (record !== undefined && isFlowVaultEntry(record)) {
       void openMarkdown({
         id: `markdown:${record.id}`,
@@ -3142,9 +3160,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
           exportMarkdown: async () => {
             const pageCount = meta?.pageCount ?? 0
             const parts: string[] = [`# ${title}`, '']
+            const pageTexts = await pageTextOnly(docId, Array.from({ length: pageCount }, (_, page) => page)).catch(() => [] as string[])
             for (let page = 0; page < pageCount; page += 1) {
-              const index = await pageTextIndex(docId, page).catch(() => null)
-              const text = (index?.text ?? '').replace(/[ \t]+\n/gu, '\n').trim()
+              const text = (pageTexts[page] ?? '').replace(/[ \t]+\n/gu, '\n').trim()
               parts.push(`## p.${page + 1}`, '', text === '' ? t('(글자 없음)') : text, '')
             }
             const path = await writeDocumentMarkdown(docId, parts.join('\n'))
@@ -3154,9 +3172,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             const other = await toolDocumentMeta(otherDocId)
             if (meta === undefined || other === null) throw new Error(t('PDF를 열 수 없습니다'))
             const read = async (id: string, count: number) => {
-              const texts: string[] = []
-              for (let page = 0; page < count; page += 1) texts.push((await pageTextIndex(id, page).catch(() => null))?.text ?? '')
-              return texts
+              const texts = await pageTextOnly(id, Array.from({ length: count }, (_, page) => page)).catch(() => [] as string[])
+              return Array.from({ length: count }, (_, page) => texts[page] ?? '')
             }
             const [mine, theirs] = await Promise.all([read(docId, meta.pageCount), read(otherDocId, other.pageCount)])
             return diffLines(pageLines(mine), pageLines(theirs))
@@ -3216,7 +3233,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const viewOfDoc = (docId: string, tabId: string): { page: number; zoom: DocZoom | null } => {
     const pane = paneOfTab(panes, tabId) ?? undefined
     const controller = pane === undefined ? undefined : docControllersRef.current[pane]
-    const view = pane === undefined ? undefined : docViews[pane]
+    const view = getDocView(pane)
     return {
       page: view?.docId === docId ? view.page : readingPositions[docId] ?? 1,
       zoom: controller?.docId === docId ? controller.getZoom?.() ?? null : null,
@@ -3915,7 +3932,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     return () => setChannelDragHost(null)
   })
   const renderPaneTabs = (pane: PaneId, index: number | undefined) => (
-    <PaneTabsMenu
+    <PaneTabsWithPage
+      pane={pane}
+      pdfPane={activeTab(tabsOf(panes, pane))?.kind === 'pdf'}
       // 색 점과 칸 번호는 칸이 하나여도 보인다(모든 칸의 머리가 같다)
       channel={channelOf(channels, pane)}
       onCycleChannel={() => setChannels((current) => cyclePaneChannel(current, pane))}
@@ -3973,7 +3992,6 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const state = tabsOf(panes, pane)
     const tab = activeTab(state)
     if (tab === null) return null
-    if (tab.kind === 'pdf') { const page = docViews[pane]?.page; return page === undefined ? null : `p.${page}` }
     if (tab.kind === 'markdown') return tab.id
     if (tab.kind === 'memoNote') { const at = tab.id.lastIndexOf('/'); return at < 0 ? null : tab.id.slice(0, at) }
     return null
@@ -4022,7 +4040,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const documentHeading = (tab: Tab, meta: { title: string } | null) => {
     const docId = tabDocId(tab)
     const shown = docTitles[docId] ?? tab.title
-    const path = searchRecords.find((record) => record.id === docId)?.path ?? (tab.kind === 'markdown' ? tab.id : null)
+    const path = searchRecordById.get(docId)?.path ?? (tab.kind === 'markdown' ? tab.id : null)
     const fileName = path === null ? meta?.title : path.split(/[\\/]/u).at(-1)
     const formal = bibliography.entries[docId]?.title?.trim()
     const main = formal !== undefined && formal.length >= 8 ? formal : shown
@@ -4180,7 +4198,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         onNavigateBack={navigation.back}
         onNavigateForward={navigation.forward}
         markdownSource={tab.kind === 'markdown' ? markdownSources[tab.id] : undefined}
-        markdownSourceFileId={searchRecords.find((record) => record.path === tab.id)?.id ?? tab.id}
+        markdownSourceFileId={searchRecordByPath.get(tab.id)?.id ?? tab.id}
         vaultRoot={vault?.root}
         onMarkdownSaved={applyMarkdownSaved}
         onOpenMarkdownPath={openMarkdownPath}
@@ -4233,6 +4251,78 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     </div>
   )
 
+  // 사이드바 노트 목록에 넘기는 값. 데이터(목록·폴더·열린 노트)가 바뀔 때만 새 객체가 되고, 함수는 늘 최신 것을 부른다(App 이 다시 그려져도 사이드바가 따라 그려지지 않게)
+  const buildSidebarMemoNotes = (): MemoNotesSectionProps | undefined => vault === null ? undefined : {
+        docOwner: noteDocOwner,
+        onCreateForDoc: (docId) => {
+          void createNoteForDoc(docId).then((path) => {
+            if (path === null) return
+            openMemoNoteTab(path)
+            requestTitleEdit(path)
+          })
+        },
+        entries: orderMemoNoteEntries(memoNotes.entries, noteOrder),
+        openPath: memoNotes.openPath,
+        onReorder: setNoteOrder,
+        onOpen: (path) => { openMemoNoteTab(path) },
+        onCreate: () => {
+          void memoNotes.create().then((path) => { if (path !== null) openMemoNoteTab(path) })
+        },
+        onCreateIn: (folder) => {
+          void memoNotes.createIn(folder).then((path) => { if (path !== null) openMemoNoteTab(path) })
+        },
+        onRename: async (path, title) => {
+          const next = await memoNotes.rename(path, title)
+          remapMemoPaths(new Map([[path, next]]))
+        },
+        onTrash: async (path) => {
+          await memoNotes.trash(path)
+          forgetMemoPaths([path])
+        },
+        folders: memoNotes.folders,
+        onCreateFolder: async (parent, name) => { await memoNotes.createFolder(parent, name) },
+        onRenameFolder: async (path, name) => remapMemoPaths(await memoNotes.renameFolder(path, name)),
+        onMoveFolder: async (path, parent) => remapMemoPaths(await memoNotes.moveFolder(path, parent)),
+        onTrashFolder: async (path) => forgetMemoPaths([path, ...await memoNotes.trashFolder(path)]),
+        onMove: async (path, folder, place) => {
+          const next = await memoNotes.move(path, folder)
+          const order = orderMemoNoteEntries(memoNotes.entries, noteOrder).map((entry) => entry.path === path ? next : entry.path)
+          const rest = order.filter((candidate) => candidate !== next)
+          const at = place === undefined ? -1 : rest.indexOf(place.target)
+          if (at >= 0) rest.splice(place!.position === 'before' ? at : at + 1, 0, next)
+          else rest.push(next)
+          setNoteOrder(rest)
+          remapMemoPaths(new Map([[path, next]]), false)
+        },
+        onReveal: (path) => {
+          if (vault !== null) void revealMemoNote(vault, path).catch((cause: unknown) => announceAction(errorText(cause)))
+        },
+        onCopyPath: (path) => {
+          if (vault === null) return
+          void memoNoteAbsolutePath(vault, path)
+            .then((absolute) => navigator.clipboard.writeText(absolute))
+            .then(() => announceAction(t('경로를 복사했습니다.')))
+            .catch((cause: unknown) => announceAction(errorText(cause)))
+        },
+  }
+  const sidebarMemoNotesLatest = useRef<MemoNotesSectionProps | undefined>(undefined)
+  sidebarMemoNotesLatest.current = buildSidebarMemoNotes()
+  const sidebarMemoNotes = useMemo<MemoNotesSectionProps | undefined>(() => {
+    const draft = sidebarMemoNotesLatest.current
+    if (draft === undefined) return undefined
+    const stable: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(draft)) {
+      stable[key] = typeof value === 'function'
+        ? (...args: unknown[]) => (sidebarMemoNotesLatest.current as unknown as Record<string, (...rest: unknown[]) => unknown>)[key]!(...args)
+        : value
+    }
+    return stable as unknown as MemoNotesSectionProps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 데이터가 바뀔 때만(함수는 ref 로 최신을 부른다)
+  }, [vault === null, memoNotes.entries, noteOrder, memoNotes.openPath, memoNotes.folders, noteDocOwner])
+
+  // 설정 창은 처음 열 때 불러오고, 한 번 연 뒤에는 닫아도 붙여 둔다(보던 항목이 남도록)
+  const settingsEverOpened = useRef(false)
+  if (settingsOpen) settingsEverOpened.current = true
   if (initializing) {
     return <StartupShell><div className="vault-loading">{t('Vault를 여는 중…')}</div></StartupShell>
   }
@@ -4276,59 +4366,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             notebooks={shownNotebooks}
             showNotes={CANVAS_ENABLED}
             onOpenDoc={(doc) => { setLibraryExpanded(false); void openDocument(doc) }}
-            memoNotes={vault === null ? undefined : {
-              docOwner: noteDocOwner,
-              onCreateForDoc: (docId) => {
-                void createNoteForDoc(docId).then((path) => {
-                  if (path === null) return
-                  openMemoNoteTab(path)
-                  requestTitleEdit(path)
-                })
-              },
-              entries: orderMemoNoteEntries(memoNotes.entries, noteOrder),
-              openPath: memoNotes.openPath,
-              onReorder: setNoteOrder,
-              onOpen: (path) => { openMemoNoteTab(path) },
-              onCreate: () => {
-                void memoNotes.create().then((path) => { if (path !== null) openMemoNoteTab(path) })
-              },
-              onCreateIn: (folder) => {
-                void memoNotes.createIn(folder).then((path) => { if (path !== null) openMemoNoteTab(path) })
-              },
-              onRename: async (path, title) => {
-                const next = await memoNotes.rename(path, title)
-                remapMemoPaths(new Map([[path, next]]))
-              },
-              onTrash: async (path) => {
-                await memoNotes.trash(path)
-                forgetMemoPaths([path])
-              },
-              folders: memoNotes.folders,
-              onCreateFolder: async (parent, name) => { await memoNotes.createFolder(parent, name) },
-              onRenameFolder: async (path, name) => remapMemoPaths(await memoNotes.renameFolder(path, name)),
-              onMoveFolder: async (path, parent) => remapMemoPaths(await memoNotes.moveFolder(path, parent)),
-              onTrashFolder: async (path) => forgetMemoPaths([path, ...await memoNotes.trashFolder(path)]),
-              onMove: async (path, folder, place) => {
-                const next = await memoNotes.move(path, folder)
-                const order = orderMemoNoteEntries(memoNotes.entries, noteOrder).map((entry) => entry.path === path ? next : entry.path)
-                const rest = order.filter((candidate) => candidate !== next)
-                const at = place === undefined ? -1 : rest.indexOf(place.target)
-                if (at >= 0) rest.splice(place!.position === 'before' ? at : at + 1, 0, next)
-                else rest.push(next)
-                setNoteOrder(rest)
-                remapMemoPaths(new Map([[path, next]]), false)
-              },
-              onReveal: (path) => {
-                if (vault !== null) void revealMemoNote(vault, path).catch((cause: unknown) => announceAction(errorText(cause)))
-              },
-              onCopyPath: (path) => {
-                if (vault === null) return
-                void memoNoteAbsolutePath(vault, path)
-                  .then((absolute) => navigator.clipboard.writeText(absolute))
-                  .then(() => announceAction(t('경로를 복사했습니다.')))
-                  .catch((cause: unknown) => announceAction(errorText(cause)))
-              },
-            }}
+            memoNotes={sidebarMemoNotes}
             onOpenNote={(note) => openCanvasTab(note)}
             onOpenMarkdown={(markdown) => void openMarkdown(markdown)}
             onAddDoc={(policy) => void addDocument(policy)}
@@ -4380,8 +4418,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             onStackRequest={(docId) => setStackRequest({ baseDocId: docId, addedDocId: null })}
             onStartVersions={(docId) => {
               const folderName = docId.startsWith('folder:') ? docId.slice('folder:'.length).split('/').at(-1) ?? docId : null
-              const fileName = folderName ?? searchRecords.find((record) => record.id === docId)?.path.split(/[\\/]/u).at(-1) ?? docTitles[docId] ?? docId
-              const shownTitle = folderName ?? docTitles[docId] ?? searchRecords.find((record) => record.id === docId)?.displayName ?? docId
+              const fileName = folderName ?? searchRecordById.get(docId)?.path.split(/[\\/]/u).at(-1) ?? docTitles[docId] ?? docId
+              const shownTitle = folderName ?? docTitles[docId] ?? searchRecordById.get(docId)?.displayName ?? docId
               const label = guessVersionLabel(fileName, folderName ?? docTitles[docId])
               const ok = versionGroups.start({ docId, title: groupTitleFromDocTitle(shownTitle, label), label })
               announceAction(ok ? t('버전 묶음을 만들었습니다: {label}. 새 버전은 이 문서 위로 끌어 놓거나 우클릭 메뉴의 「이 묶음에 버전 추가…」로 추가합니다', { label }) : t('이미 버전 묶음에 있는 문서입니다'))
@@ -4468,37 +4506,53 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             renderTool={(tool) => (tool === 'pageEdit' ? null : renderPdfToolForm(pdfToolsDoc!.docId, tool))}
           />
         ) : sidebarMode === 'thumbnails' && activeDocumentTab?.kind === 'markdown' && markdownSources[activeDocumentTab.id] !== undefined ? (
-          <MarkdownSectionPreview
-            source={markdownSources[activeDocumentTab.id]!}
-            format={documentFormatOf(activeDocumentTab.id) ?? 'markdown'}
-            currentSection={markdownSectionState[activeDocumentTab.id] ?? 0}
-            onSelectSection={(index) => window.dispatchEvent(new CustomEvent('iwae:md-section-go', { detail: { path: activeDocumentTab.id, index } }))}
-          />
+          <WithMarkdownSection path={activeDocumentTab.id}>
+            {(currentSection) => (
+              <MarkdownSectionPreview
+                source={markdownSources[activeDocumentTab.id]!}
+                format={documentFormatOf(activeDocumentTab.id) ?? 'markdown'}
+                currentSection={currentSection}
+                onSelectSection={(index) => window.dispatchEvent(new CustomEvent('iwae:md-section-go', { detail: { path: activeDocumentTab.id, index } }))}
+              />
+            )}
+          </WithMarkdownSection>
         ) : sidebarMode === 'thumbnails' ? (
-          <ThumbnailPanel
-            viewportPane={docPaneId}
-            activeDoc={activePdfDoc}
-            currentPage={currentPdfPage - 1}
-            onSelectPage={(page) => jumpToPage(page + 1)}
-          />
+          <WithDocPage pane={docPaneId}>
+            {(currentPage) => (
+              <ThumbnailPanel
+                viewportPane={docPaneId}
+                activeDoc={activePdfDoc}
+                currentPage={currentPage}
+                onSelectPage={(page) => jumpToPage(page + 1)}
+              />
+            )}
+          </WithDocPage>
         ) : (
           activeDocumentTab?.kind === 'markdown' && markdownSources[activeDocumentTab.id] !== undefined ? (
-            <MarkdownOutline
-              source={markdownSources[activeDocumentTab.id]!}
-              format={documentFormatOf(activeDocumentTab.id) ?? 'markdown'}
-              currentSection={markdownSectionState[activeDocumentTab.id] ?? 0}
-              onSelectSection={(index) => window.dispatchEvent(new CustomEvent('iwae:md-section-go', { detail: { path: activeDocumentTab.id, index } }))}
-              bookmarks={pdfBookmarks.bookmarks.filter((bookmark) => bookmark.docId === activeDocumentTab.id)}
-              onSelectBookmark={(bookmark) => window.dispatchEvent(new CustomEvent('iwae:md-pin-go', { detail: { path: activeDocumentTab.id, y: bookmark.y ?? 0 } }))}
-              onRemoveBookmark={(bookmark) => pdfBookmarks.remove(bookmark.id)}
-            />
-          ) : <OutlinePanel
-            activeDoc={activePdfDoc}
-            currentPage={currentPdfPage - 1}
-            bookmarks={pdfBookmarks.bookmarks}
-            onSelectPage={(page) => jumpToPage(page + 1)}
-            onRemoveBookmark={(bookmark) => pdfBookmarks.remove(bookmark.id)}
-          />
+            <WithMarkdownSection path={activeDocumentTab.id}>
+              {(currentSection) => (
+                <MarkdownOutline
+                  source={markdownSources[activeDocumentTab.id]!}
+                  format={documentFormatOf(activeDocumentTab.id) ?? 'markdown'}
+                  currentSection={currentSection}
+                  onSelectSection={(index) => window.dispatchEvent(new CustomEvent('iwae:md-section-go', { detail: { path: activeDocumentTab.id, index } }))}
+                  bookmarks={pdfBookmarks.bookmarks.filter((bookmark) => bookmark.docId === activeDocumentTab.id)}
+                  onSelectBookmark={(bookmark) => window.dispatchEvent(new CustomEvent('iwae:md-pin-go', { detail: { path: activeDocumentTab.id, y: bookmark.y ?? 0 } }))}
+                  onRemoveBookmark={(bookmark) => pdfBookmarks.remove(bookmark.id)}
+                />
+              )}
+            </WithMarkdownSection>
+          ) : <WithDocPage pane={docPaneId}>
+            {(currentPage) => (
+              <OutlinePanel
+                activeDoc={activePdfDoc}
+                currentPage={currentPage}
+                bookmarks={pdfBookmarks.bookmarks}
+                onSelectPage={(page) => jumpToPage(page + 1)}
+                onRemoveBookmark={(bookmark) => pdfBookmarks.remove(bookmark.id)}
+              />
+            )}
+          </WithDocPage>
           )}
           {/* 바닥 줄(Vault·설정)은 탐색기와 같은 자리에 늘 있다 */}
           <SidebarFooter
@@ -4675,10 +4729,10 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     {stackRequest !== null ? (() => {
       const fileNameOf = (docId: string) => {
         if (docId.startsWith('folder:')) return docId.slice('folder:'.length).split('/').at(-1) ?? docId
-        const path = searchRecords.find((record) => record.id === docId)?.path
+        const path = searchRecordById.get(docId)?.path
         return path === undefined ? docTitles[docId] ?? docId : path.split(/[\\/]/u).at(-1) ?? path
       }
-      const toDoc = (docId: string): StackDoc => ({ docId, title: docId.startsWith('folder:') ? docId.slice('folder:'.length) : docTitles[docId] ?? searchRecords.find((record) => record.id === docId)?.displayName ?? docId, fileName: fileNameOf(docId) })
+      const toDoc = (docId: string): StackDoc => ({ docId, title: docId.startsWith('folder:') ? docId.slice('folder:'.length) : docTitles[docId] ?? searchRecordById.get(docId)?.displayName ?? docId, fileName: fileNameOf(docId) })
       const existing = groupOfDoc(versionGroups.groups, stackRequest.baseDocId)
       const baseDocId = existing?.anchorDocId ?? stackRequest.baseDocId
       const inGroup = new Set(Object.values(versionGroups.groups).flatMap((group) => group.versions.map((version) => version.docId)))
@@ -4865,7 +4919,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     {paletteOpen ? <CommandPalette commands={paletteCommands()} completion={{ screenNames: screens.map((screen) => screen.name), sessionNames, templateNames: availableScreenTemplates(CANVAS_ENABLED).map((template) => template.label) }} initialQuery={paletteInitial} onRunLine={(line) => { void runWorkspaceLine(line) }} onClose={() => { setPaletteOpen(false); setPaletteInitial('') }} /> : null}
     {shortcutsOpen ? <ShortcutOverlay onClose={() => setShortcutsOpen(false)} onOpenSettings={() => { setSettingsSection('input'); setSettingsOpen(true) }} /> : null}
     <ThemeIntakeHost resolvedTheme={theme.resolvedTheme} />
-    <SettingsModal
+    {settingsEverOpened.current ? <SettingsModal
       open={settingsOpen}
       initialSectionId={settingsSection}
       onClose={() => {
@@ -4974,7 +5028,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             ),
         },
       ]}
-    />
+    /> : null}
     </TopBarToolbarContext.Provider>
     </TranslatorContext.Provider>
     </TranslationCardSettingsContext.Provider>

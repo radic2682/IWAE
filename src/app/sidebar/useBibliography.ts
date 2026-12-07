@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bibliographyCodec, readBibliography, subscribeVaultFile, writeBibliography, type VaultHandle } from '../../bridge/vault'
-import { pageTextIndex, pdfMetadata } from '../../bridge/pdf'
+import { pageTextOnly, pdfMetadata } from '../../bridge/pdf'
 import { lookupDoi } from '../../bridge/bibliography'
 import { entryFromPdf, mergeEntry, parseCrossrefWork, type BibEntry } from '../../core/bibliography'
 
@@ -75,7 +75,7 @@ export function useBibliography(vault: VaultHandle | null) {
     try {
       const info = await pdfMetadata(docId)
       const pages = Array.from({ length: Math.min(IDENTIFIER_PAGES, pageCount) }, (_, page) => page)
-      const texts = await Promise.all(pages.map((page) => pageTextIndex(docId, page).then((index) => index.text).catch(() => '')))
+      const texts = await pageTextOnly(docId, pages).catch(() => pages.map(() => ''))
       const incoming = entryFromPdf(info, texts.join('\n'), new Date().toISOString())
       const merged = mergeEntry(entriesRef.current[docId], incoming)
       if (merged !== entriesRef.current[docId]) commit({ ...entriesRef.current, [docId]: merged })

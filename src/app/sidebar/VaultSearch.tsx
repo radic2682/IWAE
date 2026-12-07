@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Select } from '../../ui/Select'
 import { MagnifyingGlass, Star, X } from '@phosphor-icons/react'
 import { DocumentFormatIcon } from '../documents/DocumentFormatIcon'
@@ -32,7 +32,9 @@ export function VaultSearch({ records, onOpen, onFavoriteChange, indexingProgres
   const [activeIndex, setActiveIndex] = useState(-1)
   const folders = useMemo(() => [...new Set(records.map((record) => record.folder).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right)), [records])
-  const results = useMemo(() => searchVaultPages(records, query, {
+  // 글자를 칠 때마다 전체를 훑지 않게, 검색은 입력보다 한 박자 늦게 돌린다
+  const deferredQuery = useDeferredValue(query)
+  const results = useMemo(() => searchVaultPages(records, deferredQuery, {
     kind,
     flow: flow ? true : undefined,
     folder,
@@ -42,7 +44,7 @@ export function VaultSearch({ records, onOpen, onFavoriteChange, indexingProgres
     caseSensitive,
     wholeWord,
     limit: 12,
-  }), [caseSensitive, favorite, flow, folder, kind, missing, query, recent, records, wholeWord])
+  }), [caseSensitive, deferredQuery, favorite, flow, folder, kind, missing, recent, records, wholeWord])
 
   useEffect(() => {
     if (!open) return

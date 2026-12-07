@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import { PaneShell } from '../workspace/PaneShell'
 import { documentFormatOf } from '../../core/documentFormat'
 import { PaneToolbar, useOverlayToolShortcuts, type PdfToolMode } from '../workspace/PaneToolbar'
@@ -9,12 +9,10 @@ import { peekInitialZoom } from '../workspace/pendingViewState'
 import { usePdfSearch } from './usePdfSearch'
 import { PdfBottomBar } from './PdfBottomBar'
 import { PdfViewMenu } from './PdfViewMenu'
-import { PdfPrintDialog } from './PdfPrintDialog'
+import { publishMarkdownSection } from './viewStateStore'
 import { createPortal } from 'react-dom'
-import { printPdfPages, printMarkdown } from './pdfPrint'
 import { loadPdfImageUrl } from '../../bridge/pdfImages'
 import { MarkdownPane, type MarkdownSelectionTranslation } from './MarkdownPane'
-import { MarkdownEditPane } from './markdownEdit/MarkdownEditPane'
 import { hasMarkdownEditRequest, takeMarkdownEditRequest } from './markdownEdit/pendingEdit'
 import { useViewToggleKey } from './markdownEdit/useViewToggleKey'
 import { isEditableMarkdownPath, toggledMarkdownMode, type MarkdownViewMode } from '../../core/markdownEditMode'
@@ -95,6 +93,10 @@ function withView(state: SplitState, index: number, change: (view: SplitView) =>
 }
 
 /** 이 패널이 지금 보여 주는 PDF 와 쪽. App 이 사이드바·기록·출처 표시에 쓴다. */
+// 인쇄 창과 Markdown 편집기(Tiptap)는 열 때만 불러온다
+const PdfPrintDialog = lazy(() => import('./PdfPrintDialog').then((m) => ({ default: m.PdfPrintDialog })))
+const MarkdownEditPane = lazy(() => import('./markdownEdit/MarkdownEditPane').then((m) => ({ default: m.MarkdownEditPane })))
+
 export interface DocumentViewState {
   docId: string
   page: number
@@ -535,7 +537,7 @@ export function DocumentView(props: DocumentViewProps) {
   /** Markdown 은 보이는 본문을 그대로 인쇄한다 */
   const printMarkdownTab = () => {
     const html = rootRef.current?.querySelector('.markdown-pane')?.innerHTML
-    if (html !== undefined) printMarkdown(props.fullTitle, html)
+    if (html !== undefined) void import('./pdfPrint').then((m) => m.printMarkdown(props.fullTitle, html))
   }
   useEffect(() => {
     if (!props.shortcutTarget || !canPrint) return
@@ -607,6 +609,11 @@ export function DocumentView(props: DocumentViewProps) {
   const [markdownSections, setMarkdownSections] = useState({ current: 0, count: 1 })
   const onMarkdownSectionsChange = useCallback((current: number, count: number) => setMarkdownSections((value) => (value.current === current && value.count === count ? value : { current, count })), [])
   const [markdownSectionRequest, setMarkdownSectionRequest] = useState<{ index: number; nonce: number } | null>(null)
+  // PDF 창에는 Markdown 발췌 출처를 뺀 것만 — 매번 새 배열이면 PdfPane 이 쓸데없이 다시 그린다
+  const pdfSourceHighlights = useMemo(
+    () => props.sourceHighlights.filter((source): source is VisiblePdfSourceReference => source.relation !== 'markdown-excerpt'),
+    [props.sourceHighlights],
+  )
   // Markdown 검색(왼쪽 바 「검색」 보기)
   const [markdownHits, setMarkdownHits] = useState<readonly MarkdownSearchHit[]>([])
   const [markdownHitIndex, setMarkdownHitIndex] = useState(-1)
@@ -620,10 +627,10 @@ export function DocumentView(props: DocumentViewProps) {
     setMarkdownHitIndex(index)
     setMarkdownSearchJump({ index, nonce: Date.now() })
   }
-  // 왼쪽 바 「목차」(App)와 절을 주고받는다
+  // 왼쪽 바 「목차」(App)와 절을 주고받는다: 지금 절은 저장소로(App 을 다시 그리지 않는다), 가자는 요청은 이벤트로
   useEffect(() => {
     if (tab.kind !== 'markdown') return
-    window.dispatchEvent(new CustomEvent('iwae:md-section-state', { detail: { path: tab.id, current: markdownSections.current } }))
+    publishMarkdownSection(tab.id, markdownSections.current)
   }, [markdownSections, tab.id, tab.kind])
   useEffect(() => {
     if (tab.kind !== 'markdown') return
@@ -699,6 +706,7 @@ export function DocumentView(props: DocumentViewProps) {
   return (
     <div className="pane-doc" ref={rootRef}>
       {printOpen && meta !== null ? (
+        <Suspense fallback={null}>
         <PdfPrintDialog
           pageCount={meta.pageCount}
           page={page}
@@ -707,9 +715,10 @@ export function DocumentView(props: DocumentViewProps) {
           onClose={() => setPrintOpen(false)}
           onPrint={(pages, options) => {
             setPrintOpen(false)
-            void printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(props.vaultRoot === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root: props.vaultRoot! }, src) }) }).catch(() => undefined)
+            void import('./pdfPrint').then((m) => m.printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(props.vaultRoot === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root: props.vaultRoot! }, src) }) })).catch(() => undefined)
           }}
         />
+        </Suspense>
       ) : null}
       {hasTopBarSlot ? <TopBarToolbar>{toolbar}</TopBarToolbar> : null}
       <PaneShell
@@ -772,6 +781,7 @@ export function DocumentView(props: DocumentViewProps) {
             const source = props.markdownSource
             if (source !== undefined && viewMode !== 'read' && props.vaultRoot !== undefined) {
               return (
+                <Suspense fallback={null}>
                 <MarkdownEditPane
                   key={tab.id}
                   path={tab.id}
@@ -785,6 +795,7 @@ export function DocumentView(props: DocumentViewProps) {
                   onSaved={(path, text) => props.onMarkdownSaved?.(path, text)}
                   autoFocus={freshPath === tab.id}
                 />
+                </Suspense>
               )
             }
             return source === undefined ? null : (
@@ -917,9 +928,7 @@ export function DocumentView(props: DocumentViewProps) {
                     highlightAnchor={props.draftHighlight?.docId === meta.docId ? props.draftHighlight : null}
                     aiPointer={props.aiPointer?.docId === meta.docId ? props.aiPointer : null}
                     onAiPointerDismiss={props.onAiPointerDismiss}
-                    sourceHighlights={props.sourceHighlights.filter(
-                      (source): source is VisiblePdfSourceReference => source.relation !== 'markdown-excerpt',
-                    )}
+                    sourceHighlights={pdfSourceHighlights}
                     searchMatches={search.matches}
                     activeSearchMatchId={activeSearchMatch?.id ?? null}
                     interactionMode={toolMode}

@@ -934,6 +934,7 @@ function nextBlockSequence(document: CanvasDocumentV2, prefix: CanvasBlockPreset
 const NO_HIGHLIGHTS: readonly PointableHighlight[] = []
 /** 신호로 찾아간 블록이 표시되는 시간(ms) */
 const POINT_FLASH_MS = 1300
+const NO_EDGES: readonly NoteCanvasEdge[] = []
 
 function NoteFlow({
   noteId,
@@ -1081,18 +1082,33 @@ function NoteFlow({
   }), [edges, joinedEdges, nodes, highlightColors])
   // 형광펜에 선으로 이어진 글 블록은 노트 메모 카드로 그린다(원문 = 이어진 형광펜)
   const memoSourcesByNode = useMemo(() => canvasMemoSources(nodes, edges), [nodes, edges])
+  // 블록마다 닿는 선만 모아 둔다(순서는 edges 그대로) — 블록 수 × 선 수를 매 프레임 돌지 않게
+  const edgesByNode = useMemo(() => {
+    const index = new Map<string, NoteCanvasEdge[]>()
+    const add = (id: string, edge: NoteCanvasEdge) => {
+      const list = index.get(id)
+      if (list === undefined) index.set(id, [edge])
+      else list.push(edge)
+    }
+    for (const edge of edges) {
+      add(edge.source, edge)
+      if (edge.target !== edge.source) add(edge.target, edge)
+    }
+    return index
+  }, [edges])
   const displayedNodes = useMemo(() => nodes.map((node) => {
     const memoSources = memoSourcesByNode.get(node.id)
-    const linkedSides = edges.flatMap((edge) => edge.source === node.id && edge.sourceHandle
+    const nodeEdges = edgesByNode.get(node.id) ?? NO_EDGES
+    const linkedSides = nodeEdges.flatMap((edge) => edge.source === node.id && edge.sourceHandle
       ? [edge.sourceHandle]
       : edge.target === node.id && edge.targetHandle
         ? [edge.targetHandle]
         : []).filter((handle) => highlightIdFromHandle(handle) === null)
-    const linkedHighlights = new Set(edges.flatMap((edge) => [
+    const linkedHighlights = new Set(nodeEdges.flatMap((edge) => [
       edge.source === node.id ? highlightIdFromHandle(edge.sourceHandle) : null,
       edge.target === node.id ? highlightIdFromHandle(edge.targetHandle) : null,
     ].filter((value): value is string => value !== null)))
-    const joinedSides = edges.flatMap((edge) => {
+    const joinedSides = nodeEdges.flatMap((edge) => {
       const sides = joinedEdges.get(edge.id)
       return sides === undefined ? [] : edge.source === node.id ? [sides.source] : edge.target === node.id ? [sides.target] : []
     })
@@ -1125,7 +1141,7 @@ function NoteFlow({
       data: {
         ...node.data,
         // 맞닿은 쪽의 연결점은 숨기지만, 다른 블록과 이어진 선(맞닿아 숨긴 선이 아닌)의 연결점은 남긴다(없으면 선이 안 그려진다)
-        touchingSides: withoutSides(touchingSidesByNode.get(node.id), edges.flatMap((edge) => {
+        touchingSides: withoutSides(touchingSidesByNode.get(node.id), nodeEdges.flatMap((edge) => {
           if (joinedEdges.has(edge.id)) return []
           if (edge.source === node.id && edge.sourceHandle) return [edge.sourceHandle]
           if (edge.target === node.id && edge.targetHandle) return [edge.targetHandle]
@@ -1135,7 +1151,7 @@ function NoteFlow({
         ...(node.type === 'textBlock' && memoSources !== undefined ? { memoSources } : {}),
       },
     } as NoteCanvasNode
-  }), [nodes, edges, joinedEdges, magnetContact, touchingSidesByNode, pointedBlockId, memoSourcesByNode])
+  }), [nodes, edgesByNode, joinedEdges, magnetContact, touchingSidesByNode, pointedBlockId, memoSourcesByNode])
   const edgeGeometryNodeIds = useMemo(() => nodes.map(({ id }) => id), [nodes])
   const derivedNodeState = useMemo(
     () => deriveCanvasNodeState(nodes as unknown as readonly CanvasNode[]),
@@ -1868,7 +1884,7 @@ function NoteFlow({
     }
     return registerPaneLinks({ pane: workspacePane, role: 'canvas', channel: workspaceChannel }, measure)
   }, [workspacePane, workspaceChannel])
-  // 블록·형광펜이 바뀌었을 수 있다: 그릴 때마다 층을 다시 맞춘다. 크기 변화도 따른다
+  // 블록·형광펜이 바뀌었을 수 있다: 바뀐 뒤에 층을 다시 맞춘다. 크기 변화도 따른다
   useLayoutEffect(() => { requestPaneLinks() })
   useEffect(() => {
     const root = flowRef.current

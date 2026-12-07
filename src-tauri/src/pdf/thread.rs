@@ -116,7 +116,21 @@ enum Command {
         page: i32,
         width: u32,
         tile: Option<TileRect>,
+        /// 웹뷰가 붙인 요청 번호. 있으면 [`Command::CancelRender`] 로 줄에서 뺄 수 있다.
+        request_id: Option<u64>,
+        /// 지금 보이지 않는 쪽의 미리 그리기(보이는 쪽보다 뒤로 민다).
+        background: bool,
         reply: Sender<Result<RawImage, PdfRenderError>>,
+    },
+    /// 아직 그리지 않고 줄에 서 있는 화면 렌더를 취소한다. 이미 그렸거나 없으면 아무 일도 없다.
+    CancelRender {
+        request_id: u64,
+    },
+    /// 쪽 여러 개의 글자만(상자 없이). 못 읽는 쪽은 빈 글자열.
+    PageTextOnly {
+        doc_id: String,
+        pages: Vec<i32>,
+        reply: Sender<Result<Vec<String>, PdfRenderError>>,
     },
     Render {
         doc_id: String,
@@ -242,6 +256,21 @@ struct ScreenJob {
     tile: Option<TileRect>,
     reply: Sender<Result<RawImage, PdfRenderError>>,
     seq: u64,
+    request_id: Option<u64>,
+    background: bool,
+}
+
+/// 취소된 화면 렌더가 웹뷰로 돌려주는 오류 문장. 웹뷰(sharedPage.ts)가 이 낱말로 알아본다.
+pub const RENDER_CANCELLED: &str = "IWAE_PDF_RENDER_CANCELLED";
+
+/// 줄에 서 있는 화면 렌더 중 `request_id` 인 것을 빼고 취소 답을 보낸다. 뺐으면 true.
+fn cancel_screen_job(jobs: &mut Vec<ScreenJob>, request_id: u64) -> bool {
+    let Some(index) = jobs.iter().position(|job| job.request_id == Some(request_id)) else {
+        return false;
+    };
+    let job = jobs.swap_remove(index);
+    let _ = job.reply.send(Err(PdfRenderError::Failed(RENDER_CANCELLED.to_string())));
+    true
 }
 
 /// 이 폭 이하의 쪽 전체 렌더는 미리보기로 보고 먼저 그린다(수 ms 라 화면이 비지 않게).
@@ -250,14 +279,15 @@ const PREVIEW_MAX_WIDTH: u32 = 720;
 /// 다음에 그릴 화면 렌더를 고른다.
 ///
 /// 1. 미리보기(작은 쪽 전체)가 먼저 — 빈 자리를 가장 빨리 채운다.
-/// 2. 그다음은 **최근에 온 것부터** — 스크롤하면 지금 보이는 쪽이 마지막에 요청된다. 예전
+/// 2. 보이는 쪽(foreground)이 미리 그리기(background)보다 먼저.
+/// 3. 그다음은 **최근에 온 것부터** — 스크롤하면 지금 보이는 쪽이 마지막에 요청된다. 예전
 ///    FIFO 에서는 이미 지나간 쪽들이 앞을 막았다.
 fn next_screen_job(jobs: &mut Vec<ScreenJob>) -> Option<ScreenJob> {
     let is_preview = |job: &ScreenJob| job.tile.is_none() && job.width <= PREVIEW_MAX_WIDTH;
     let index = jobs
         .iter()
         .enumerate()
-        .max_by_key(|(_, job)| (is_preview(job), job.seq))
+        .max_by_key(|(_, job)| (is_preview(job), !job.background, job.seq))
         .map(|(index, _)| index)?;
     Some(jobs.swap_remove(index))
 }
@@ -333,7 +363,7 @@ impl PdfThread {
                             }
                         }
                     };
-                    if !matches!(command, Command::RenderRaw { .. }) {
+                    if !matches!(command, Command::RenderRaw { .. } | Command::CancelRender { .. }) {
                         ran_other = true;
                     }
                     crate::crash_probe::note(command_label(&command), 0);
@@ -346,9 +376,23 @@ impl PdfThread {
                             known.replace(entries);
                             let _ = reply.send(());
                         }
-                        Command::RenderRaw { doc_id, page, width, tile, reply } => {
-                            screen.push(ScreenJob { doc_id, page, width, tile, reply, seq: next_seq });
+                        Command::RenderRaw { doc_id, page, width, tile, request_id, background, reply } => {
+                            screen.push(ScreenJob { doc_id, page, width, tile, reply, seq: next_seq, request_id, background });
                             next_seq += 1;
+                        }
+                        Command::CancelRender { request_id } => {
+                            cancel_screen_job(&mut screen, request_id);
+                        }
+                        Command::PageTextOnly { doc_id, pages, reply } => {
+                            let result = caught(&tr!("페이지 글자 읽기", "page text-only read"), || match cache.get(&doc_id) {
+                                Some(document) => Ok(pages
+                                    .iter()
+                                    .map(|&page| document.page_text_only(page).unwrap_or_default())
+                                    .collect::<Vec<String>>()),
+                                None => Err(PdfRenderError::UnknownDocument),
+                            })
+                            .unwrap_or_else(|message| Err(PdfRenderError::Failed(message)));
+                            let _ = reply.send(result);
                         }
                         Command::CharStyle { doc_id, page, index, reply } => {
                             let result = caught(&tr!("글자 서식 읽기", "character style read"), || match cache.get(&doc_id) {
@@ -781,9 +825,39 @@ impl PdfThread {
         width: u32,
         tile: Option<TileRect>,
     ) -> Result<RawImage, PdfRenderError> {
+        self.render_raw_tracked_blocking(None, false, doc_id, page, width, tile)
+    }
+
+    /// [`Self::render_raw_blocking`] 에 요청 번호·우선순위를 더한 것. 번호가 있으면
+    /// [`Self::cancel_render`] 로 줄에서 뺄 수 있고, 빠지면 [`RENDER_CANCELLED`] 오류로 돌아온다.
+    pub fn render_raw_tracked_blocking(
+        &self,
+        request_id: Option<u64>,
+        background: bool,
+        doc_id: String,
+        page: i32,
+        width: u32,
+        tile: Option<TileRect>,
+    ) -> Result<RawImage, PdfRenderError> {
         let (reply, answer) = channel();
         self.tx
-            .send(Command::RenderRaw { doc_id, page, width, tile, reply })
+            .send(Command::RenderRaw { doc_id, page, width, tile, request_id, background, reply })
+            .map_err(|_| PdfRenderError::Failed(tr!("PDF 스레드가 죽었습니다.", "The PDF thread has stopped.")))?;
+        answer
+            .recv()
+            .map_err(|_| PdfRenderError::Failed(tr!("PDF 스레드가 답하지 못했습니다.", "The PDF thread did not respond.")))?
+    }
+
+    /// 줄에 서 있는 화면 렌더를 취소한다. 답을 기다리지 않는다.
+    pub fn cancel_render(&self, request_id: u64) {
+        let _ = self.tx.send(Command::CancelRender { request_id });
+    }
+
+    /// 열려 있는 문서의 쪽 여러 개에서 글자만 받는다(상자 없음). 못 읽는 쪽은 빈 글자열.
+    pub fn page_text_only_blocking(&self, doc_id: String, pages: Vec<i32>) -> Result<Vec<String>, PdfRenderError> {
+        let (reply, answer) = channel();
+        self.tx
+            .send(Command::PageTextOnly { doc_id, pages, reply })
             .map_err(|_| PdfRenderError::Failed(tr!("PDF 스레드가 죽었습니다.", "The PDF thread has stopped.")))?;
         answer
             .recv()
@@ -1075,6 +1149,7 @@ fn command_doc_id(command: &Command) -> Option<&str> {
         | Command::Render { doc_id, .. }
         | Command::Crop { doc_id, .. }
         | Command::PageText { doc_id, .. }
+        | Command::PageTextOnly { doc_id, .. }
         | Command::Outline { doc_id, .. }
         | Command::Links { doc_id, .. }
         | Command::Metadata { doc_id, .. }
@@ -1161,6 +1236,42 @@ fn open_with_password(
 mod tests {
     use super::*;
 
+    fn job(page: i32, width: u32, seq: u64, request_id: Option<u64>, background: bool) -> ScreenJob {
+        let (reply, _answer) = channel();
+        ScreenJob { doc_id: "doc".to_string(), page, width, tile: None, reply, seq, request_id, background }
+    }
+
+    /// 미리보기 → 보이는 쪽 → 미리 그리기 순이고, 같은 등급에서는 최근 것이 먼저다.
+    #[test]
+    fn screen_queue_orders_preview_foreground_background_then_newest() {
+        let mut jobs = vec![
+            job(0, 1600, 0, None, false),
+            job(1, 1600, 1, None, true),
+            job(2, 1600, 2, None, false),
+            job(3, 480, 3, None, true),
+        ];
+        let order: Vec<i32> = std::iter::from_fn(|| next_screen_job(&mut jobs)).map(|job| job.page).collect();
+        assert_eq!(order, vec![3, 2, 0, 1]);
+    }
+
+    /// 취소는 줄에 선 렌더만 빼고, 취소 답을 보낸다.
+    #[test]
+    fn cancel_removes_only_the_queued_job_and_replies_cancelled() {
+        let (reply, answer) = channel();
+        let mut jobs = vec![
+            job(0, 1600, 0, Some(10), false),
+            ScreenJob { doc_id: "doc".to_string(), page: 1, width: 1600, tile: None, reply, seq: 1, request_id: Some(11), background: false },
+        ];
+        assert!(cancel_screen_job(&mut jobs, 11));
+        assert!(!cancel_screen_job(&mut jobs, 11));
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request_id, Some(10));
+        match answer.recv().expect("취소 답") {
+            Err(PdfRenderError::Failed(message)) => assert_eq!(message, RENDER_CANCELLED),
+            _ => panic!("취소 오류여야 한다"),
+        }
+    }
+
     /// 명령 하나가 패닉해도 그 요청만 실패하고 스레드는 계속 답해야 한다.
     ///
     /// 이 테스트가 지키는 것은 폭발 반경이다. 스레드가 `OnceLock` 뒤에 있어 다시 뜨지
@@ -1208,6 +1319,8 @@ fn command_label(command: &Command) -> &'static str {
         Command::BlankPages { .. } => "BlankPages",
         Command::ExportImages { .. } => "ExportImages",
         Command::RenderRaw { .. } => "RenderRaw(queue)",
+        Command::CancelRender { .. } => "CancelRender",
+        Command::PageTextOnly { .. } => "PageTextOnly",
         Command::Render { .. } => "Render",
         Command::Crop { .. } => "Crop",
         Command::PageText { .. } => "PageText",

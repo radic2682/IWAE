@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Anchor } from '../../core/anchor'
 import { canUndo, clearUndo } from '../undoStack'
+import { flushAllWriteBehind } from '../../core/writeBehind'
 import { createPersistentPdfHighlight } from '../../pdf/persistentHighlight'
 import {
   createBrowserPdfHighlightStorage,
@@ -67,6 +68,7 @@ describe('usePdfHighlights', () => {
     await act(async () => resolveLoad([existing]))
 
     await waitFor(() => expect(result.current.highlights).toEqual([existing, added]))
+    await act(async () => { await flushAllWriteBehind() })
     expect(storage.save).toHaveBeenCalledWith([existing, added])
   })
 
@@ -102,6 +104,7 @@ describe('usePdfHighlights', () => {
     await act(async () => resolveLoad([existing]))
 
     await waitFor(() => expect(result.current.highlights).toEqual([]))
+    await act(async () => { await flushAllWriteBehind() })
     expect(storage.save).toHaveBeenCalledWith([])
   })
 
@@ -135,6 +138,7 @@ describe('usePdfHighlights', () => {
     act(() => { added = result.current.addMany([existing, second]) })
     expect(added).toBe(1)
     expect(result.current.highlights).toEqual([existing, second])
+    await act(async () => { await flushAllWriteBehind() })
     expect(storage.save).toHaveBeenCalledTimes(1)
   })
 

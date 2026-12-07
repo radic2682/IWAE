@@ -22,6 +22,7 @@ import {
   samplePageTextIndex,
 } from '../pdf/samplePage'
 import type { PageTextIndex } from '../core/textIndex'
+import { forgetSearchCache } from '../app/documents/searchCache'
 
 /**
  * 쪽 글자(글자마다 상자) 캐시에 들고 있는 쪽 수. 한 쪽이 수백 KB 라, 다 들고 있으면 3000쪽 PDF 를
@@ -374,6 +375,7 @@ function forgetDocumentCaches(docId: string): void {
   for (const key of [...textIndexCache.keys()]) if (key.startsWith(`${docId}:`)) textIndexCache.delete(key)
   for (const key of [...linkCache.keys()]) if (key.startsWith(`${docId}:`)) linkCache.delete(key)
   outlineCache.delete(docId)
+  forgetSearchCache(docId)
 }
 
 /** 굽는 덮개(화면 좌표, points). Rust 의 FlatOverlay */
@@ -475,6 +477,18 @@ export function pageTextIndex(docId: string, page: number): Promise<PageTextInde
   return request
 }
 
+/**
+ * 쪽 여러 개의 글자만(글자 상자 없이) — 서지·색인처럼 글자만 필요한 큰 일괄 읽기용.
+ * 결과는 pages 와 같은 순서이고 못 읽는 쪽은 빈 글자열이다. 글자 상자 캐시(pageTextIndex)는 건드리지 않는다.
+ */
+export async function pageTextOnly(docId: string, pages: readonly number[]): Promise<string[]> {
+  if (pages.length === 0) return []
+  if (docId === SAMPLE_DOC_ID && !isDesktop()) return pages.map((page) => { try { return samplePageTextIndex(page).text } catch { return '' } })
+  if (!isDesktop()) throw new Error(t('PDF 텍스트 선택은 데스크톱 앱에서만 쓸 수 있습니다.'))
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<string[]>('pdf_pages_text_only', { docId, pages: [...pages] })
+}
+
 /** 글자 하나의 글꼴 서식(PDFium). 서식 가져오기에서 쓴다 */
 export interface PdfCharStyle {
   /** 글꼴 크기(pt) */
@@ -554,6 +568,8 @@ export interface ExportPdfHighlight {
   note: string | null
 }
 
+/** 링크 캐시에 들고 있는 쪽 수 상한(오래된 것부터 버린다) */
+const LINK_CACHE_PAGES = 300
 const linkCache = new Map<string, Promise<readonly PdfLink[]>>()
 
 /** 페이지 하나의 링크. 문서·페이지마다 세션 동안 한 번만 읽는다. */
@@ -570,6 +586,7 @@ export function pdfPageLinks(docId: string, page: number): Promise<readonly PdfL
   })()
 
   linkCache.set(key, request)
+  while (linkCache.size > LINK_CACHE_PAGES) linkCache.delete(linkCache.keys().next().value!)
   void request.catch(() => {
     if (linkCache.get(key) === request) linkCache.delete(key)
   })

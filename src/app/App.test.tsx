@@ -461,7 +461,7 @@ describe('App — bridge 로부터의 읽기', () => {
     // 기본은 웨일 어두운 테마
     expect((screen.getByRole('radio', { name: '다크' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(within(dialog).getByRole('button', { name: '번역' }))
-    expect(screen.getByRole('heading', { name: '로컬 번역' })).toBeDefined()
+    expect(await screen.findByRole('heading', { name: '로컬 번역' })).toBeDefined()
     expect(view.container.querySelector('.sidebar')?.contains(dialog)).toBe(false)
 
     fireEvent.keyDown(dialog, { key: 'Escape' })
@@ -533,7 +533,8 @@ describe('App — bridge 로부터의 읽기', () => {
     fireEvent.click(screen.getByRole('button', { name: '테스트 형광펜' }))
 
     await waitFor(() => expect(screen.getByLabelText('영구 형광펜 수').textContent).toBe('1'))
-    expect(localStorage.getItem('iwae:pdf-highlights:v1')).toContain('mark')
+    // 저장은 잠깐 모았다가 한다
+    await waitFor(() => expect(localStorage.getItem('iwae:pdf-highlights:v1')).toContain('mark'))
   })
 
   it.skipIf(!CANVAS_ENABLED)('발췌 블록의 출처를 누르면 원본 PDF 페이지와 anchor를 연다', async () => {
@@ -1211,7 +1212,7 @@ describe('App — 화면 탭 · 알림(아래 상태 줄은 없다)', () => {
     // 「?」 단추가 없어졌으므로 키 목록은 명령 팔레트(「키와 명령 보기」)와 접두키 ? 로 연다
     expect(screen.queryByRole('button', { name: '키와 명령 보기' })).toBeNull()
     act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'k', code: 'KeyK', ctrlKey: true })) })
-    const palette = screen.getByRole('dialog', { name: '명령 팔레트' })
+    const palette = await screen.findByRole('dialog', { name: '명령 팔레트' })
     fireEvent.change(within(palette).getByRole('combobox', { name: '명령 찾기' }), { target: { value: '키와 명령' } })
     fireEvent.click(within(palette).getByRole('option', { name: /키와 명령 보기/u }))
     const sheet = await screen.findByRole('dialog', { name: '키와 명령' })
@@ -1228,7 +1229,7 @@ describe('App — 화면 탭 · 알림(아래 상태 줄은 없다)', () => {
     const palette = screen.getByRole('menuitem', { name: /^명령 팔레트/u })
     expect(palette.textContent).toContain('Ctrl+K')
     fireEvent.click(palette)
-    expect(screen.getByRole('dialog', { name: '명령 팔레트' })).toBeDefined()
+    expect(await screen.findByRole('dialog', { name: '명령 팔레트' })).toBeDefined()
     fireEvent.keyDown(screen.getByRole('combobox', { name: '명령 찾기' }), { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: 'IWAE 메뉴' }))
     const help = screen.getByRole('menuitem', { name: /^키와 명령 보기/u })
@@ -1492,16 +1493,16 @@ describe('App — 접두키 · 명령줄 · 명령 팔레트', () => {
     await waitFor(() => expect(screenTabs()).toHaveLength(1))
   })
 
-  it('Ctrl+K · Ctrl+Shift+P 가 명령 팔레트를 연다. 맨 위 줄의 「⌘ 명령」 단추는 없다', () => {
+  it('Ctrl+K · Ctrl+Shift+P 가 명령 팔레트를 연다. 맨 위 줄의 「⌘ 명령」 단추는 없다', async () => {
     render(<App developmentPreview />)
     expect(screen.queryByRole('button', { name: /명령 팔레트/u })).toBeNull()
     expect(document.querySelector('.topbar')?.textContent).not.toContain('명령')
     press({ key: 'k', code: 'KeyK', ctrlKey: true })
-    expect(screen.getByRole('dialog', { name: '명령 팔레트' })).toBeDefined()
+    expect(await screen.findByRole('dialog', { name: '명령 팔레트' })).toBeDefined()
     press({ key: 'Escape', code: 'Escape' })
     cleanupPalette()
     press({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
-    expect(screen.getByRole('dialog', { name: '명령 팔레트' })).toBeDefined()
+    expect(await screen.findByRole('dialog', { name: '명령 팔레트' })).toBeDefined()
   })
 
   const cleanupPalette = () => { const field = screen.queryByRole('combobox', { name: '명령 찾기' }); if (field !== null) fireEvent.keyDown(field, { key: 'Escape' }) }

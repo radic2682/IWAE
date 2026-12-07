@@ -30,6 +30,7 @@ import {
   readSessionNamed,
   relinkDocument,
   registerUnlistedVaultPdfs,
+  type UnlistedPdfSnapshot,
   updateLibraryPageCount,
   writeSession,
   writeLibrary,
@@ -1169,6 +1170,24 @@ describe('registerUnlistedVaultPdfs with PDFs moved inside the Vault', () => {
     rootFiles = ['copy of spec.pdf']
     await expect(registerUnlistedVaultPdfs(vault)).resolves.toEqual([])
     expect(fsMocks.writeTextFile).not.toHaveBeenCalled()
+  })
+
+  it('등록할 것이 없으면 살펴본 목록·문서 목록·색인을 돌려줘 다시 읽지 않게 한다', async () => {
+    specInFolder = true
+    const snapshot: UnlistedPdfSnapshot = {}
+    await expect(registerUnlistedVaultPdfs(vault, snapshot)).resolves.toEqual([])
+    expect(snapshot.tree?.map((entry) => entry.path)).toEqual(['01_Spec', '01_Spec/spec.pdf'])
+    expect(snapshot.library?.map((entry) => entry.docId)).toEqual([registered.docId])
+    expect(snapshot.index?.entries.map((entry) => entry.id)).toEqual([registered.docId])
+    // Vault 폴더는 한 번만 훑는다
+    expect(fsMocks.readDir.mock.calls.filter(([path]) => path === 'C:/Vault')).toHaveLength(1)
+  })
+
+  it('옮김을 이은 때는 디스크가 달라졌으니 살펴본 모습을 주지 않는다', async () => {
+    rootFiles = ['spec-moved.pdf']
+    const snapshot: UnlistedPdfSnapshot = {}
+    await registerUnlistedVaultPdfs(vault, snapshot)
+    expect(snapshot).toEqual({})
   })
 
   it('이전에 사본이라 건너뛴 파일도 원본이 사라지면 다음 새로고침에서 그 문서를 이어받는다', async () => {

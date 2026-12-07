@@ -4,11 +4,11 @@ import { useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBibliography } from './useBibliography'
 import { readBibliography, writeBibliography, type VaultHandle } from '../../bridge/vault'
-import { pageTextIndex, pdfMetadata } from '../../bridge/pdf'
+import { pageTextOnly, pdfMetadata } from '../../bridge/pdf'
 import { lookupDoi } from '../../bridge/bibliography'
 
 vi.mock('../../bridge/vault', () => ({ readBibliography: vi.fn(), writeBibliography: vi.fn(), subscribeVaultFile: vi.fn(() => () => undefined), bibliographyCodec: {} }))
-vi.mock('../../bridge/pdf', () => ({ pdfMetadata: vi.fn(), pageTextIndex: vi.fn() }))
+vi.mock('../../bridge/pdf', () => ({ pdfMetadata: vi.fn(), pageTextOnly: vi.fn() }))
 vi.mock('../../bridge/bibliography', () => ({ lookupDoi: vi.fn() }))
 
 const vault = { root: 'C:/Vault' } as VaultHandle
@@ -18,7 +18,7 @@ describe('useBibliography', () => {
     vi.mocked(readBibliography).mockResolvedValue({ version: 1, entries: {} })
     vi.mocked(writeBibliography).mockResolvedValue(undefined)
     vi.mocked(pdfMetadata).mockResolvedValue({ title: 'Linked Paper', author: 'Kim, Lee', creationDate: 'D:20230115' })
-    vi.mocked(pageTextIndex).mockResolvedValue({ text: 'doi:10.1000/xyz123', chars: [] })
+    vi.mocked(pageTextOnly).mockImplementation(async (_doc, pages) => pages.map(() => 'doi:10.1000/xyz123'))
   })
 
   it('extracts an entry from an opened PDF once and saves it', async () => {

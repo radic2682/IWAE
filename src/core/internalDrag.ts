@@ -92,6 +92,22 @@ export function startInternalDrag(
     over = next
   }
 
+  // 이동 알림은 프레임마다 한 번, 그 프레임의 마지막 위치로 보낸다
+  let frame = 0
+  let pending: { x: number; y: number } | null = null
+  const flush = () => {
+    if (frame !== 0) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+    const point = pending
+    pending = null
+    if (point === null) return
+    const target = targetAt(point.x, point.y)
+    setOver(target)
+    options.onOver?.(target, point.x, point.y)
+  }
+
   const onMove = (event: PointerEvent) => {
     if (event.pointerId !== start.pointerId) return
     if (!started) {
@@ -100,9 +116,8 @@ export function startInternalDrag(
     }
     event.preventDefault()
     place(event.clientX, event.clientY)
-    const target = targetAt(event.clientX, event.clientY)
-    setOver(target)
-    options.onOver?.(target, event.clientX, event.clientY)
+    pending = { x: event.clientX, y: event.clientY }
+    if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; flush() })
   }
 
   const finish = (dropAt: { x: number; y: number } | null) => {
@@ -111,6 +126,13 @@ export function startInternalDrag(
     window.removeEventListener('pointercancel', onCancel, true)
     window.removeEventListener('keydown', onKey, true)
     if (!started) return
+    // 놓을 때는 밀린 프레임을 먼저 비운다(취소면 버린다)
+    if (dropAt !== null) flush()
+    else {
+      pending = null
+      if (frame !== 0) cancelAnimationFrame(frame)
+      frame = 0
+    }
     let dropped = false
     const target = dropAt === null ? null : targetAt(dropAt.x, dropAt.y)
     setOver(null)

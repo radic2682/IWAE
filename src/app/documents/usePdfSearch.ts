@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { pageTextIndex } from '../../bridge/pdf'
+import { getCompletedSearch, putCompletedSearch, searchCacheGeneration } from './searchCache'
 import {
   addRecentPdfSearch,
   MAX_RECENT_SEARCHES,
@@ -14,8 +15,6 @@ const MAX_CONCURRENT_PAGE_REQUESTS = 4
 /** 찾는 동안 화면(결과 목록·진행률)을 고치는 간격. 쪽마다 고치면 큰 문서에서 결과가 쌓일수록 멈춘다 */
 const SEARCH_FLUSH_MS = 120
 const SEARCH_HISTORY_KEY = 'iwae:pdf-search-history:v1'
-
-const completedSearchCache = new Map<string, readonly PdfSearchMatch[]>()
 
 export type PdfSearchStatus = 'idle' | 'searching' | 'complete' | 'error'
 
@@ -139,7 +138,9 @@ export function usePdfSearch({
     searchStartRef.current = startPageRef.current
     userMovedRef.current = false
     const cacheKey = pdfSearchCacheKey(docId, query, options)
-    const cached = completedSearchCache.get(cacheKey)
+    // 찾는 사이 문서가 바뀌면(쪽 편집) 결과를 캐시에 넣지 않는다
+    const cacheGeneration = searchCacheGeneration(docId)
+    const cached = getCompletedSearch(cacheKey)
     if (cached !== undefined) {
       setStatus('complete')
       setMatches(cached)
@@ -219,7 +220,7 @@ export function usePdfSearch({
         flushTimer = undefined
         if (cancelled || failed) return
         const completeMatches = orderedMatches(pageMatches)
-        completedSearchCache.set(cacheKey, completeMatches)
+        putCompletedSearch(cacheKey, docId, completeMatches, cacheGeneration)
         setMatches(completeMatches)
         setActiveIndex((current) => (completeMatches.length === 0 ? -1 : userMovedRef.current ? Math.min(Math.max(current, 0), completeMatches.length - 1) : firstMatchFrom(completeMatches, searchStartRef.current)))
         setProgress({ completed: totalPages, total: totalPages })

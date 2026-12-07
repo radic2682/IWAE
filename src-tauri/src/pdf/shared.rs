@@ -13,6 +13,12 @@ use tauri::{State, WebviewWindow};
 
 use super::{PdfThread, TileRect};
 
+/// 줄에 서 있는 `pdf_render_shared` 요청을 취소한다(스크롤로 지나간 쪽). 이미 그리고 있거나 끝났으면 아무 일도 없다.
+#[tauri::command]
+pub fn pdf_cancel_render(state: State<'_, PdfThread>, request_id: u64) {
+    state.inner().cancel_render(request_id);
+}
+
 /// 쪽(또는 타일) 하나를 그려 공유 메모리로 보낸다. 그림은 `sharedbufferreceived` 로 따로 온다.
 /// 공유 메모리를 쓸 수 없는 환경이면 오류를 돌려주고, 화면은 PNG 길로 돌아간다.
 #[tauri::command]
@@ -25,10 +31,15 @@ pub async fn pdf_render_shared(
     page: i32,
     width: u32,
     tile: Option<[u32; 4]>,
+    background: Option<bool>,
 ) -> Result<(), String> {
     let pdf = state.inner().clone();
     let tile = tile.map(|[x, y, w, h]| TileRect { x, y, width: w, height: h });
-    let image = tauri::async_runtime::spawn_blocking(move || pdf.render_raw_blocking(doc_id, page, width, tile))
+    let background = background.unwrap_or(false);
+    // 줄에서 취소되면 RENDER_CANCELLED 문장이 그대로 오류로 간다(웹뷰가 알아보고 조용히 넘긴다)
+    let image = tauri::async_runtime::spawn_blocking(move || {
+        pdf.render_raw_tracked_blocking(Some(request_id), background, doc_id, page, width, tile)
+    })
         .await
         .map_err(|err| tr!("쪽 그리기 작업이 중단되었습니다: {err}", "Page rendering task was interrupted: {err}"))?
         .map_err(|err| err.to_string())?;

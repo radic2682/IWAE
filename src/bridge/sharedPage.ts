@@ -73,47 +73,105 @@ export interface SharedTile {
   readonly height: number
 }
 
+/** 취소된 그리기. 오류 화면도 PNG 길도 아니고, 그냥 버려지는 요청이다 */
+export class SharedRenderCancelled extends Error {
+  constructor() {
+    super('shared page render cancelled')
+    this.name = 'SharedRenderCancelled'
+  }
+}
+
+/** Rust 가 줄에서 뺀 렌더에 돌려주는 오류 문장(thread.rs 의 RENDER_CANCELLED) */
+const RUST_CANCELLED = 'IWAE_PDF_RENDER_CANCELLED'
+
+export interface SharedRenderOptions {
+  /** 지금 보이지 않는 쪽의 미리 그리기(보이는 쪽보다 뒤로 밀린다) */
+  readonly background?: boolean
+}
+
+export interface SharedRenderHandle {
+  /** 이 길을 쓸 수 없으면 null. 취소되면 SharedRenderCancelled 로 거부된다 */
+  readonly promise: Promise<ImageBitmap | null>
+  /** 아직 그리지 않았으면 Rust 줄에서 뺀다. 여러 번 불러도 된다 */
+  cancel(): void
+}
+
 /**
- * 쪽(또는 타일)을 그려 ImageBitmap 으로 받는다. 이 길을 쓸 수 없으면 null.
- * 그리기 자체가 실패하면(쪽 범위 밖 등) 오류를 던진다.
+ * 쪽(또는 타일)을 그려 ImageBitmap 으로 받는다. 취소할 수 있다.
+ * 그리기 자체가 실패하면(쪽 범위 밖 등) promise 가 오류로 거부된다.
  */
-export async function renderSharedPage(
+export function startSharedPage(
+  docId: string,
+  page: number,
+  width: number,
+  tile?: SharedTile,
+  options?: SharedRenderOptions,
+): SharedRenderHandle {
+  const webview = bridge()
+  if (webview === null || unavailable) return { promise: Promise.resolve(null), cancel: () => undefined }
+  listen(webview)
+  const requestId = nextRequestId++
+  let cancelled = false
+  let sent = false
+  const arrived = new Promise<{ buffer: ArrayBuffer; width: number; height: number }>((resolve, reject) => {
+    pending.set(requestId, { resolve, reject })
+  })
+  const run = async (): Promise<ImageBitmap | null> => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    if (cancelled) {
+      pending.delete(requestId)
+      throw new SharedRenderCancelled()
+    }
+    sent = true
+    try {
+      await invoke('pdf_render_shared', {
+        requestId,
+        docId,
+        page,
+        width,
+        tile: tile === undefined ? null : [tile.x, tile.y, tile.width, tile.height],
+        background: options?.background === true,
+      })
+    } catch (err) {
+      pending.delete(requestId)
+      const message = String(err)
+      if (message.includes(RUST_CANCELLED)) throw new SharedRenderCancelled()
+      // 공유 메모리 자체를 못 쓰는 환경이면 PNG 길로 영영 돌린다
+      if (/공유 메모리|WebView2|웹뷰/u.test(message)) {
+        unavailable = true
+        return null
+      }
+      throw err
+    }
+    const image = await arrived
+    try {
+      // 그리는 중에 취소됐으면 이미 온 그림은 버린다(버퍼는 아래에서 놓는다)
+      if (cancelled) throw new SharedRenderCancelled()
+      const data = new ImageData(new Uint8ClampedArray(image.buffer), image.width, image.height)
+      return await createImageBitmap(data)
+    } finally {
+      webview.releaseBuffer(image.buffer)
+    }
+  }
+  return {
+    promise: run(),
+    cancel: () => {
+      if (cancelled) return
+      cancelled = true
+      if (!sent) return
+      void import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke('pdf_cancel_render', { requestId }))
+        .catch(() => undefined)
+    },
+  }
+}
+
+/** 취소 없이 한 번 받는 길(기존 호출부용). 이 길을 쓸 수 없으면 null */
+export function renderSharedPage(
   docId: string,
   page: number,
   width: number,
   tile?: SharedTile,
 ): Promise<ImageBitmap | null> {
-  const webview = bridge()
-  if (webview === null || unavailable) return null
-  listen(webview)
-  const requestId = nextRequestId++
-  const arrived = new Promise<{ buffer: ArrayBuffer; width: number; height: number }>((resolve, reject) => {
-    pending.set(requestId, { resolve, reject })
-  })
-  const { invoke } = await import('@tauri-apps/api/core')
-  try {
-    await invoke('pdf_render_shared', {
-      requestId,
-      docId,
-      page,
-      width,
-      tile: tile === undefined ? null : [tile.x, tile.y, tile.width, tile.height],
-    })
-  } catch (err) {
-    pending.delete(requestId)
-    const message = String(err)
-    // 공유 메모리 자체를 못 쓰는 환경이면 PNG 길로 영영 돌린다
-    if (/공유 메모리|WebView2|웹뷰/u.test(message)) {
-      unavailable = true
-      return null
-    }
-    throw err
-  }
-  const image = await arrived
-  try {
-    const data = new ImageData(new Uint8ClampedArray(image.buffer), image.width, image.height)
-    return await createImageBitmap(data)
-  } finally {
-    webview.releaseBuffer(image.buffer)
-  }
+  return startSharedPage(docId, page, width, tile).promise
 }
