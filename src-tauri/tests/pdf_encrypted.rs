@@ -40,7 +40,7 @@ fn open_user(pdf: &PdfThread, path: &Path, id: &str) {
 }
 
 fn swap_pages() -> Vec<PageEditOp> {
-    vec![PageEditOp { source: None, page: 1, rotate: 0 }, PageEditOp { source: None, page: 0, rotate: 0 }]
+    vec![PageEditOp { source: None, page: 1, rotate: 0, blank: None }, PageEditOp { source: None, page: 0, rotate: 0, blank: None }]
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn page_edit_of_an_owner_password_pdf_saves_it_without_the_restrictions() {
     let path = copy_fixture("owner-only.pdf", "enc-edit-owner.pdf");
     let id = doc_id("edit-owner");
     pdf.open_with_password_blocking(path.clone(), Some(id.clone()), None).expect("열기");
-    let plan = vec![PageEditOp { source: None, page: 0, rotate: 90 }, PageEditOp { source: None, page: 1, rotate: 0 }];
+    let plan = vec![PageEditOp { source: None, page: 0, rotate: 90, blank: None }, PageEditOp { source: None, page: 1, rotate: 0, blank: None }];
 
     let meta = pdf.edit_pages_blocking(id, path.clone(), fresh("enc-edit-owner.backup.pdf"), plan).expect("회전");
     assert!(!meta.encrypted);
@@ -151,8 +151,8 @@ fn inserting_pages_from_a_pdf_the_user_already_unlocked_works() {
     pdf.open_with_password_blocking(host.clone(), Some(id.clone()), None).expect("열기");
 
     let plan = vec![
-        PageEditOp { source: None, page: 0, rotate: 0 },
-        PageEditOp { source: Some(other.to_string_lossy().into_owned()), page: 0, rotate: 0 },
+        PageEditOp { source: None, page: 0, rotate: 0, blank: None },
+        PageEditOp { source: Some(other.to_string_lossy().into_owned()), page: 0, rotate: 0, blank: None },
     ];
     let meta = pdf.edit_pages_blocking(id, host, fresh("enc-insert-host.backup.pdf"), plan).expect("암호를 푼 PDF 의 쪽을 끼운다");
     assert_eq!(meta.page_count, 2);
@@ -169,7 +169,7 @@ fn inserting_pages_from_a_still_locked_pdf_asks_for_the_password() {
     let other = copy_fixture("user-pw.pdf", "enc-insert-locked-other.pdf");
     let id = doc_id("insert-locked-host");
     pdf.open_with_password_blocking(host.clone(), Some(id.clone()), None).expect("열기");
-    let plan = vec![PageEditOp { source: Some(other.to_string_lossy().into_owned()), page: 0, rotate: 0 }];
+    let plan = vec![PageEditOp { source: Some(other.to_string_lossy().into_owned()), page: 0, rotate: 0, blank: None }];
 
     let error = pdf.edit_pages_blocking(id, host, fresh("enc-insert-locked.backup.pdf"), plan).expect_err("암호를 모른다");
     assert!(error.starts_with(PASSWORD_REQUIRED), "웹뷰가 암호를 물을 수 있는 오류여야 한다: {error}");

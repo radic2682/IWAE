@@ -31,8 +31,16 @@ export function countMarks(docId: string, highlights: readonly PersistentPdfHigh
   }
 }
 
-function overlayToFlat(overlay: PdfOverlay): PdfFlatOverlay | null {
+/** 이 Vault 기준 그림 경로를 절대 경로로 풀어 준다(안전하지 않은 경로는 null) */
+export type ImagePathResolver = (src: string) => string | null
+
+function overlayToFlat(overlay: PdfOverlay, imagePath: ImagePathResolver | undefined): PdfFlatOverlay | null {
   switch (overlay.kind) {
+    case 'image': {
+      // 그림 파일을 찾을 수 없으면(Vault 를 모르면) 굽지 않는다
+      const path = imagePath?.(overlay.src) ?? null
+      return path === null ? null : { kind: 'image', page: overlay.page, x: overlay.x, y: overlay.y, w: overlay.w, h: overlay.h, path }
+    }
     case 'text':
       return overlay.text.trim() === '' ? null : { kind: 'text', page: overlay.page, x: overlay.x, y: overlay.y, w: overlay.w, text: overlay.text, size: overlay.size, color: overlay.color, bold: overlay.bold === true, fill: overlay.fill ?? null, border: overlay.border === true, ...(overlay.border === true && overlay.borderColor !== undefined ? { borderColor: overlay.borderColor } : {}), ...(overlay.font === undefined ? {} : { font: overlay.font }) }
     case 'line':
@@ -54,6 +62,8 @@ export function buildFlattenOp(
   overlays: readonly PdfOverlay[],
   choice: FlattenChoice,
   colors: readonly HighlightColorDef[] = DEFAULT_HIGHLIGHT_COLORS,
+  /** 그림 상자의 그림 경로를 컴퓨터의 절대 경로로 풀어 주는 함수(Vault 를 알 때) */
+  imagePath?: ImagePathResolver,
 ): Extract<PdfToolOp, { kind: 'flatten' }> {
   const mine = highlights.filter((highlight) => highlight.anchor.docId === docId)
   const textMarks: ExportPdfHighlight[] = choice.highlights
@@ -80,7 +90,7 @@ export function buildFlattenOp(
     kind: 'flatten',
     highlights: textMarks,
     overlays: choice.overlays ? overlays.flatMap((overlay) => {
-      const flat = overlayToFlat(overlay)
+      const flat = overlayToFlat(overlay, imagePath)
       return flat === null ? [] : [flat]
     }) : [],
     notes,

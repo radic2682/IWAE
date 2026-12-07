@@ -27,6 +27,8 @@ import { PdfToolForm, type PdfToolId, type PdfToolViewId } from './documents/Pdf
 import { PdfToolsPanel } from './documents/PdfToolsPanel'
 import { PdfPasswordDialog } from './documents/PdfPasswordDialog'
 import { buildFlattenOp, countMarks } from '../core/pdfToolOps'
+import { pdfImageAbsolutePath } from '../bridge/pdfImages'
+import { routeImageDrop } from '../pdf/pdfImageInput'
 import { getHighlightColors } from './documents/highlightColorStyle'
 import { setHighlightColorUsage } from './documents/highlightColorUsage'
 import { countByHighlightColor } from '../core/highlightColors'
@@ -81,7 +83,7 @@ import { DocumentView, type DocumentViewController, type DocumentViewState } fro
 import { DocumentSearchPanel, SearchScopeSwitch, useDocumentSearch } from './sidebar/DocumentSearchPanel'
 import { PageEditDialog } from './documents/PageEditDialog'
 import { forgetPageEditDraft, setPageDragHost } from './documents/pageDrag'
-import { pageMoves, remapAnchor, remapDocumentReferences, type PageEditItem, type PageRotation } from '../core/pdfPageEdit'
+import { initialPageItems, pageMoves, planOf, remapAnchor, remapDocumentReferences, type PageEditItem, type PageRotation } from '../core/pdfPageEdit'
 import type { CanvasTranslationResult, ReaderExcerptInsertRequest } from './notes/NoteCanvas'
 import { createInitialCanvasDocument } from '../core/initialCanvasDocument'
 import {
@@ -435,6 +437,11 @@ function notifyPaneResizeSoon(): void {
  * 패널 상태를 두 개로 나눠 둔 것이 스펙 §6.1 의 "역할 고정"을 코드로
  * 강제한다. 문서는 pdfTabs 로만, 노트는 noteTabs 로만 들어간다.
  */
+/** PDF 도구를 열 때 먼저 펼칠 도구: 스캔본이면 OCR, 아니면(빈 PDF 포함) 주석 포함 저장 */
+function defaultPdfTool(meta: { readonly hasText?: boolean; readonly blank?: boolean } | null | undefined): 'ocr' | 'flatten' {
+  return meta?.hasText === false && meta.blank !== true ? 'ocr' : 'flatten'
+}
+
 export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   // 창의 역할: 메인 · 떼어 낸 창(PDF 하나) · 새 창. 같은 화면을 쓰고 몇 가지만 다르다
   const windowMode = currentWindowMode()
@@ -525,6 +532,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     addDocument,
     importDroppedDocuments,
     importPdfsAt,
+    createBlankPdfAt,
     refreshVault,
     recentPdfs,
     openExternalPdf,
@@ -661,8 +669,10 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     void listenForDocumentDrop(
       (paths, point) => {
         // 테마 파일은 문서로 가져오지 않고 「추가할까요?」 를 묻는다(.json 은 설정의 테마 구역 위에서만)
-        const { themePaths, rest } = partitionThemeDrop(paths, isOverThemeSection(point))
+        const { themePaths, rest: unrouted } = partitionThemeDrop(paths, isOverThemeSection(point))
         if (themePaths.length > 0) void offerThemePaths(themePaths)
+        // 그림 파일을 PDF 쪽 위에 놓았으면 그 자리에 그림 상자로 넣는다(문서로 가져오지 않는다)
+        const rest = routeImageDrop(unrouted, point)
         if (rest.length === 0) return
         const target = resolveExternalDrop(point)
         paintExternalPaneHover(null)
@@ -1266,7 +1276,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const open = (tool: PdfToolId) => () => openPdfToolsView(docId, tool)
     const meta = openedDocs.find((doc) => doc.docId === docId)
     return [
-      { id: 'pdf-tools', kind: 'action', label: t('PDF 도구…'), keywords: 'pdf tools stirling', run: open(meta?.hasText === false ? 'ocr' : 'flatten') },
+      { id: 'pdf-tools', kind: 'action', label: t('PDF 도구…'), keywords: 'pdf tools stirling', run: open(defaultPdfTool(meta)) },
       { id: 'pdf-ocr', kind: 'action', label: t('PDF: OCR (스캔 글자 인식)'), keywords: 'ocr scan text recognize 스캔 글자 인식', run: () => { void ocrDocumentRef.current(docId).catch((cause: unknown) => announceAction(errorText(cause))) } },
       { id: 'pdf-flatten', kind: 'action', label: t('PDF: 주석 포함 PDF 저장'), keywords: 'flatten annotate export share 주석 저장 공유', run: open('flatten') },
       { id: 'pdf-redact', kind: 'action', label: t('PDF: 민감 정보를 가려서 저장'), keywords: 'redact hide privacy 가리기 민감 정보', run: open('redact') },
@@ -2967,7 +2977,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const moves = pageMoves(items)
     await editDocumentPages(
       docId,
-      items.map((item) => ({ ...(item.source === undefined ? {} : { source: item.source }), page: item.page, rotate: item.rotate })),
+      items.map(planOf),
       (document) => remapDocumentReferences(document, docId, moves, sizes),
     )
     // 쪽 편집 저장은 되돌리기에 남지 않는다: 그것을 따라가는 옮기기도 되돌리기에 남기지 않는다(Ctrl+Z 가 PDF 는 그대로 두고 형광펜만 옛 쪽으로 돌리지 않게)
@@ -2994,6 +3004,22 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         : t('쪽 편집을 저장했습니다. 원본은 앱 기록 폴더에 남아 있습니다'))
     }
   }
+  /** PDF 보기 맨 아래 「쪽 추가」: 마지막 쪽과 같은 크기(보이는 방향 그대로)의 빈 쪽 하나를 덧붙여 쪽 편집 저장과 같은 길로 저장한다 */
+  const appendBlankPage = async (docId: string) => {
+    const meta = openedDocs.find((doc) => doc.docId === docId)
+    const last = meta?.pageSizes[(meta?.pageSizes.length ?? 0) - 1]
+    if (meta === undefined || last === undefined) return
+    try {
+      const items: PageEditItem[] = [
+        ...initialPageItems(meta.pageCount),
+        { key: 'blank:append', page: 0, rotate: 0, blank: { width: last[0], height: last[1] } },
+      ]
+      await savePageEdit(docId, meta.pageSizes, items)
+      navigation.jump({ docId, page: meta.pageCount + 1 })
+    } catch (cause) {
+      announceAction(t('쪽을 추가하지 못했습니다: {error}', { error: errorText(cause) }))
+    }
+  }
   /** 쪽 편집 화면: 큰 편집기라 PDF 창 자리를 대신한다 */
   const renderPageEdit = (target: { docId: string; tool?: PdfToolViewId }) => {
     const docId = target.docId
@@ -3006,6 +3032,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         docId={docId}
         title={title}
         pageCount={meta.pageCount}
+        pageSizes={meta.pageSizes}
         sourcePath={vaultPdfs.find((pdf) => pdf.docId === docId)?.path ?? outsidePdfPath(docId)}
         backupInVault={outsidePdfPath(docId) === undefined}
         onCancel={() => setPdfToolsTarget(null)}
@@ -3038,7 +3065,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         outline={pdfToolsOutline[docId] ?? []}
         otherPdfs={others}
         marks={countMarks(docId, pdfHighlights.highlights, docOverlays)}
-        buildFlatten={(choice) => buildFlattenOp(docId, pdfHighlights.highlights, docOverlays, choice, getHighlightColors())}
+        buildFlatten={(choice) => buildFlattenOp(docId, pdfHighlights.highlights, docOverlays, choice, getHighlightColors(), vault === null ? undefined : (src) => pdfImageAbsolutePath(vault.root, src))}
         onToolChange={(next) => setPdfToolsTarget({ docId, tool: next })}
         actions={{
           ocr: () => ocrDocument(docId),
@@ -4110,6 +4137,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         onUpdatePin={pdfBookmarks.updatePin}
         onMovePin={pdfBookmarks.movePin}
         onRemovePin={pdfBookmarks.remove}
+        // 「쪽 추가」는 쪽 편집·쪽 끌기와 같은 기준으로 저장할 수 있는 PDF(Vault 목록의 PDF 또는 탐색기로 연 Vault 밖 PDF)에만 보인다
+        canAddPdfPage={(docId) => vaultPdfs.some((pdf) => pdf.docId === docId) || outsidePdfPath(docId) !== undefined}
+        onAddPdfPage={appendBlankPage}
         pdfViewPrefs={pdfViewPrefs}
         onPdfViewPrefsChange={updatePdfViewPrefs}
         rotations={pdfRotations}
@@ -4299,6 +4329,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             onOpenNote={(note) => openCanvasTab(note)}
             onOpenMarkdown={(markdown) => void openMarkdown(markdown)}
             onAddDoc={(policy) => void addDocument(policy)}
+            onCreateBlankPdf={createBlankPdfAt}
             onCreateNote={addNote}
             onCreateFolder={createFolder}
             onMoveEntry={moveEntry}
@@ -4398,7 +4429,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             bibliography={bibliography.entries}
             onEditBibliography={setBibliographyDocId}
             onCopyBibtex={copyBibtex}
-            onOpenPdfTools={(docId) => openPdfToolsView(docId, openedDocs.find((doc) => doc.docId === docId)?.hasText === false ? 'ocr' : 'flatten')}
+            onOpenPdfTools={(docId) => openPdfToolsView(docId, defaultPdfTool(openedDocs.find((doc) => doc.docId === docId)))}
           />
         ) : (
           <div className="side-doc-target-wrap">
@@ -4423,11 +4454,11 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         ) : sidebarMode === 'tools' ? (
           <PdfToolsPanel
             docTitle={pdfToolsDoc === null ? null : docTitles[pdfToolsDoc.docId] ?? pdfToolsDoc.title}
-            activeTool={pdfToolsTarget === null || pdfToolsDoc === null || pdfToolsTarget.docId !== pdfToolsDoc.docId ? null : pdfToolsTarget.tool ?? (pdfToolsDoc.hasText === false ? 'ocr' : 'flatten')}
+            activeTool={pdfToolsTarget === null || pdfToolsDoc === null || pdfToolsTarget.docId !== pdfToolsDoc.docId ? null : pdfToolsTarget.tool ?? defaultPdfTool(pdfToolsDoc)}
             onPick={(tool) => {
               if (pdfToolsDoc === null) return
               // 펼친 도구를 다시 누르면 접는다
-              if (pdfToolsTarget?.docId === pdfToolsDoc.docId && (pdfToolsTarget.tool ?? (pdfToolsDoc.hasText === false ? 'ocr' : 'flatten')) === tool) setPdfToolsTarget(null)
+              if (pdfToolsTarget?.docId === pdfToolsDoc.docId && (pdfToolsTarget.tool ?? defaultPdfTool(pdfToolsDoc)) === tool) setPdfToolsTarget(null)
               else setPdfToolsTarget({ docId: pdfToolsDoc.docId, tool })
             }}
             renderTool={(tool) => (tool === 'pageEdit' ? null : renderPdfToolForm(pdfToolsDoc!.docId, tool))}

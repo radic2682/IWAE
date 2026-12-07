@@ -279,7 +279,7 @@ function ToolPane({ tool, props, busy, run, setTool }: { readonly tool: PdfToolI
       const counts = props.marks
       const rows: readonly [keyof FlattenChoice, string, number][] = [
         ['highlights', '형광펜 (메모는 PDF 주석으로)', counts.highlights],
-        ['overlays', '글 상자 · 펜 · 선 · 도형', counts.overlays],
+        ['overlays', '글 상자 · 그림 · 펜 · 선 · 도형', counts.overlays],
         ['notes', '영역 · 박스 메모 (붙임 쪽지로)', counts.notes],
         ['redactions', '가리기 (그 자리 글자를 정말 지움)', counts.redactions],
       ]

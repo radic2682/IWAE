@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { openPdf, pageTextIndex, pickDocumentFile } from '../../bridge/pdf'
+import { openPdf, pageTextIndex, pickDocumentFile, registerKnownPdfs } from '../../bridge/pdf'
 import {
   createMarkdownFile,
   createNote,
@@ -53,6 +53,7 @@ vi.mock('../../bridge/pdf', () => ({
   openPdf: vi.fn(),
   pageTextIndex: vi.fn(),
   pickDocumentFile: vi.fn(),
+  registerKnownPdfs: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../bridge/vault', () => ({
@@ -333,6 +334,20 @@ describe('useVault — 시작 복원', () => {
     await waitFor(() => expect(result.current.initializing).toBe(false))
     expect(paneTabs(result, 0).tabs.map((tab) => [tab.id, tab.kind])).toEqual([['HTTP/OPTIONS.canvas', 'canvas']])
     expect(paneTabs(result, 1).tabs.map((tab) => [tab.id, tab.kind])).toEqual([[goodEntry.docId, 'pdf']])
+  })
+
+  it('열린 Vault 의 PDF 목록(문서 id·절대 경로)을 PDF 스레드에 알리고, 닫으면 비운다', async () => {
+    vi.mocked(registerKnownPdfs).mockClear()
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    await waitFor(() =>
+      expect(registerKnownPdfs).toHaveBeenCalledWith([
+        { docId: goodEntry.docId, path: goodEntry.path },
+        { docId: missingEntry.docId, path: missingEntry.path },
+      ]),
+    )
+    act(() => result.current.closeVault())
+    await waitFor(() => expect(vi.mocked(registerKnownPdfs).mock.calls.at(-1)).toEqual([[]]))
   })
 
   it('새 캔버스: createCanvasNote 는 만들기만 하고, addNote 는 openCanvas 가 있으면 그 길로(없으면 캔버스 패널에) 연다', async () => {

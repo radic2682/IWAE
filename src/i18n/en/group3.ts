@@ -262,6 +262,31 @@ export const GROUP_3: Readonly<Record<string, string>> = {
   '열 수 없는 링크입니다': "Can't open this link",
   '열 수 없는 주소입니다: {url}': "Can't open this address: {url}",
 
+  // 빈 PDF 만들기 · 쪽 추가 (BlankPdfDialog, PdfPane, PageEditDialog)
+  '빈 PDF 만들기…': 'New blank PDF…',
+  '이 폴더에 빈 PDF 만들기…': 'New blank PDF in this folder…',
+  '빈 PDF 만들기': 'New blank PDF',
+  '제목 없는 PDF': 'Untitled PDF',
+  '크기': 'Size',
+  '쪽 수': 'Pages',
+  '화면 16:9': 'Screen 16:9',
+  '정사각': 'Square',
+  '직접 입력': 'Custom',
+  '폭 (mm)': 'Width (mm)',
+  '높이 (mm)': 'Height (mm)',
+  '직접 입력한 크기는 {min}에서 {max} mm 사이여야 합니다': 'A custom size must be between {min} and {max} mm',
+  '쪽 수는 {min}에서 {max} 사이의 정수여야 합니다': 'The page count must be a whole number from {min} to {max}',
+  '같은 이름의 PDF가 이미 있습니다. 다른 이름을 쓰세요.': 'A PDF with this name already exists. Use another name.',
+  '빈 PDF를 만들지 못했습니다.': "Couldn't create the blank PDF.",
+  '쪽 추가': 'Add page',
+  '쪽을 추가하지 못했습니다: {error}': "Couldn't add the page: {error}",
+  '빈 쪽 넣기': 'Insert blank page',
+  '고른 쪽 뒤에 빈 쪽 넣기': 'Insert a blank page after the selection',
+  '이 뒤에 빈 쪽 넣기': 'Insert a blank page after this',
+  '빈 쪽': 'blank',
+  '새 쪽': 'New page',
+  '빈 쪽을 넣었습니다. 저장해야 이 PDF에 들어가고, 취소하면 사라집니다.': 'Inserted a blank page. It only goes into this PDF when you press Save, and Cancel discards it.',
+
   // PDF 검색 묶음 (pdfSearchGroups)
   '목차·색인': 'Contents & index',
 }

@@ -666,3 +666,38 @@ describe('PdfPane — 박스 메모를 쓰는 보기에는 서식 줄 자리가 
     await waitFor(() => expect(view.container.querySelector('.pdf-box-format-slot')).not.toBeNull())
   })
 })
+
+describe('PdfPane 쪽 추가 단추', () => {
+  it('onAddPage 가 없으면 단추가 없고, 있으면 마지막 쪽 아래에 한 번 놓이며, 저장하는 동안 눌리지 않는다', async () => {
+    setViewport(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+    const without = render(<PdfPane docId="0123456789ab" pageSizes={uniformSizes(2)} hasText />)
+    expect(without.container.querySelector('.pdf-add-page')).toBeNull()
+    without.unmount()
+
+    let finish: () => void = () => undefined
+    const onAddPage = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    const view = render(<PdfPane docId="0123456789ab" pageSizes={uniformSizes(2)} hasText onAddPage={onAddPage} />)
+    const button = view.container.querySelector<HTMLButtonElement>('.pdf-add-page')!
+    expect(button).not.toBeNull()
+    expect(button.textContent).toBe('쪽 추가')
+    // 마지막 쪽의 아래에 놓인다
+    const pane = view.container.querySelector<HTMLElement>('.pdf-spacer')!
+    const lastSlot = view.container.querySelector<HTMLElement>('[data-page="1"]')!
+    expect(parseFloat(button.style.top)).toBeGreaterThan(parseFloat(lastSlot.style.top) + parseFloat(lastSlot.style.height))
+    expect(parseFloat(pane.style.height)).toBeGreaterThan(parseFloat(button.style.top) + parseFloat(button.style.height))
+    expect(button.style.width).toBe(lastSlot.style.width)
+    fireEvent.click(button)
+    expect(onAddPage).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(button.disabled).toBe(true))
+    fireEvent.click(button)
+    expect(onAddPage).toHaveBeenCalledTimes(1)
+    await act(async () => { finish() })
+    await waitFor(() => expect(button.disabled).toBe(false))
+  })
+
+  it('화면에서 돌린 보기에서는 놓지 않는다', () => {
+    setViewport(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+    const view = render(<PdfPane docId="0123456789ab" pageSizes={uniformSizes(2)} hasText rotation={90} onAddPage={vi.fn()} />)
+    expect(view.container.querySelector('.pdf-add-page')).toBeNull()
+  })
+})

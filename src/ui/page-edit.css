@@ -254,3 +254,37 @@ body.page-dragging[data-page-drop='no'] * { cursor: not-allowed !important; }
   outline-offset: -2px;
   transition: background var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
 }
+
+/* 새 빈 쪽: 흰 쪽(크기 비율만 맞춤) */
+.page-edit-blank-thumb {
+  box-sizing: border-box;
+  background: var(--page-white);
+  box-shadow: var(--shadow-page);
+  transition: transform 140ms ease;
+}
+
+/* 카드 오른쪽 가장자리의 작은 「+」: 이 뒤에 빈 쪽 넣기. 카드 위에 올렸을 때만 보인다 */
+.page-edit-card-add {
+  position: absolute;
+  top: 50%;
+  right: -11px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--divider-strong);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--text-strong);
+  opacity: 0;
+  transform: translateY(-50%) scale(.85);
+  transition: opacity 120ms ease, transform 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  cursor: pointer;
+}
+.page-edit-card:hover .page-edit-card-add,
+.page-edit-card-add:focus-visible { opacity: 1; transform: translateY(-50%) scale(1); }
+.page-edit-card-add:hover { border-color: var(--accent); background: var(--accent); color: var(--on-solid); }
+.page-edit-card-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .page-edit-card-add, .page-edit-blank-thumb { transition: none; } }

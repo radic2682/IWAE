@@ -4,6 +4,7 @@ import {
   isUnchanged,
   moveItems,
   pageMoves,
+  planOf,
   remapAnchor,
   remapDocumentReferences,
   rotateItem,
@@ -73,5 +74,27 @@ describe('출처 옮기기', () => {
     expect(next.blocks[0]!.source.page).toBe(0)
     expect(next.blocks[1]!.source.page).toBe(2)
     expect(remapDocumentReferences({ a: 1 }, 'doc', moves, [])).toBeNull()
+  })
+})
+
+describe('빈 쪽', () => {
+  const blank = { key: 'blank:1', page: 0, rotate: 0 as const, blank: { width: 300, height: 400 } }
+
+  it('빈 쪽이 끼면 바뀐 것이다', () => {
+    expect(isUnchanged([...initialPageItems(2), blank], 3)).toBe(false)
+  })
+
+  it('빈 쪽은 원본 쪽의 옮김에 끼지 않고, 뒤 쪽은 밀린다', () => {
+    const [first, second] = initialPageItems(2)
+    const moves = pageMoves([first!, blank, second!])
+    expect(moves.get(0)?.to).toBe(0)
+    expect(moves.get(1)?.to).toBe(2)
+    expect(moves.size).toBe(2)
+  })
+
+  it('저장 계획에는 크기가 실리고 원본 쪽 번호는 실리지 않는다', () => {
+    expect(planOf(blank)).toEqual({ page: 0, rotate: 0, blank: { width: 300, height: 400 } })
+    expect(planOf({ key: 'x', page: 2, rotate: 90 })).toEqual({ page: 2, rotate: 90 })
+    expect(planOf({ key: 'y', source: 'C:/a.pdf', page: 1, rotate: 0 })).toEqual({ source: 'C:/a.pdf', page: 1, rotate: 0 })
   })
 })

@@ -111,9 +111,57 @@ export interface PdfShape {
   readonly dotted?: boolean
 }
 
-export type PdfOverlay = PdfTextBox | PdfLine | PdfInk | PdfShape
+/**
+ * 그림 상자(스크린샷·사진). x, y 는 왼쪽 위, w, h 는 크기(쪽 좌표). 그림 파일은 Vault 의 `.iwae/pdf-images/` 에 따로 두고 `src` 로 가리킨다.
+ * 원본 PDF 는 바꾸지 않으며, 「내 표시 굽기」에서만 PDF 안으로 들어간다.
+ */
+export interface PdfImageBox {
+  readonly id: string
+  readonly kind: 'image'
+  readonly page: number
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  /** Vault 기준 경로: `.iwae/pdf-images/<sha256>.<png|jpg|webp|gif>` */
+  readonly src: string
+  /** 그림 설명(읽어 주는 글) */
+  readonly alt?: string
+}
+
+export type PdfOverlay = PdfTextBox | PdfLine | PdfInk | PdfShape | PdfImageBox
 /** 덮개 하나를 고칠 때 넘기는 값 */
-export type OverlayPatch = Partial<PdfTextBox> | Partial<PdfLine> | Partial<PdfInk> | Partial<PdfShape>
+export type OverlayPatch = Partial<PdfTextBox> | Partial<PdfLine> | Partial<PdfInk> | Partial<PdfShape> | Partial<PdfImageBox>
+
+/** 그림 파일을 두는 Vault 안 폴더 */
+export const PDF_IMAGE_DIR = '.iwae/pdf-images'
+/** 그림 상자에 넣을 수 있는 확장자 */
+export const PDF_IMAGE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'webp', 'gif']
+/** 그림 상자 한 변의 가장 작은 크기(points) */
+export const IMAGE_BOX_MIN_SIZE = 12
+
+/**
+ * 안전한 그림 경로인가: `.iwae/pdf-images/` 바로 아래 파일 하나이고, `..`·역슬래시·절대 경로가 없고, 확장자가 허용된 것(png·jpg·jpeg·webp·gif).
+ * 더 새 버전이나 남이 쓴 파일이 Vault 밖 파일을 가리키지 못하게 읽을 때와 읽기 전에 모두 이 검사를 한다.
+ */
+export function isSafeImageSrc(value: unknown): value is string {
+  return typeof value === 'string' && !value.includes('..') && /^\.iwae\/pdf-images\/[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif)$/iu.test(value)
+}
+
+/** 그림 상자를 만든다. 크기는 쪽 좌표 */
+export function createImageBox(page: number, x: number, y: number, w: number, h: number, src: string, alt?: string): PdfImageBox {
+  return {
+    id: newOverlayId(),
+    kind: 'image',
+    page,
+    x,
+    y,
+    w,
+    h,
+    src,
+    ...(alt === undefined || alt === '' ? {} : { alt: alt.slice(0, 500) }),
+  }
+}
 
 /** 도형이 이보다 작으면(그냥 눌렀을 뿐이면) 만들지 않는다 */
 export const SHAPE_MIN_SIZE = 4
@@ -316,6 +364,7 @@ const KNOWN_KEYS: Readonly<Record<PdfOverlay['kind'], ReadonlySet<string>>> = {
   line: new Set(['id', 'kind', 'page', 'x1', 'y1', 'x2', 'y2', 'color', 'width', 'arrow', 'arrowStart', 'dashed', 'dotted']),
   ink: new Set(['id', 'kind', 'page', 'points', 'color', 'width']),
   shape: new Set(['id', 'kind', 'shape', 'page', 'x', 'y', 'w', 'h', 'color', 'width', 'fill', 'dashed', 'dotted']),
+  image: new Set(['id', 'kind', 'page', 'x', 'y', 'w', 'h', 'src', 'alt']),
 }
 
 /** 더 새 버전이 덧붙인 항목 안의 값: 모르는 열쇠는 그대로 들고 있다가 다시 쓸 때 돌려준다 */
@@ -383,6 +432,20 @@ export function parsePdfOverlays(value: unknown): PdfOverlaysFile {
           ...(item.fill === true ? { fill: true } : {}),
           ...(item.dotted === true ? { dotted: true } : item.dashed === true ? { dashed: true } : {}),
         } as PdfShape]
+      }
+      if (item.kind === 'image') {
+        const x = num(item.x)
+        const y = num(item.y)
+        const w = num(item.w)
+        const h = num(item.h)
+        // 모양이나 경로가 맞지 않으면 버리지 않고 따로 들고 있다가 되돌려 쓴다(더 새 버전이 쓴 것일 수 있다)
+        if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0 || !isSafeImageSrc(item.src)) return keep(entry)
+        seen.add(id)
+        return [{
+          ...unknownFields(item, 'image'),
+          id, kind: 'image', page, x, y, w, h, src: item.src,
+          ...(typeof item.alt === 'string' && item.alt !== '' ? { alt: item.alt.slice(0, 500) } : {}),
+        } as PdfImageBox]
       }
       if (item.kind === 'ink') {
         const width = num(item.width)

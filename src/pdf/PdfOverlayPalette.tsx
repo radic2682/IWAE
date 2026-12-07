@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, ArrowUpRight, ArrowsHorizontal, BoundingBox, Circle, Eraser, Eyedropper, LineSegment, PaintBucket, PencilSimple, Rectangle, Square, TextAa, Trash, X } from '@phosphor-icons/react'
+import { ArrowRight, ArrowUpRight, ArrowsHorizontal, BoundingBox, Circle, Eraser, Eyedropper, ImageSquare, LineSegment, PaintBucket, PencilSimple, Rectangle, Square, TextAa, Trash, X } from '@phosphor-icons/react'
 import { dashOf, dashPatch, isOverlayColor, isTextFill, LINE_WIDTHS, normalizeTextSize, OVERLAY_COLORS, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_SIZE_STEP, TEXT_SIZES, type OverlayColor, type OverlayDash, type OverlayPatch, type PdfOverlay } from '../core/pdfOverlays'
 import type { OverlayStyle, OverlayTool } from './PdfOverlayLayer'
 import { OVERLAY_FONTS, overlayFontLabel } from '../core/overlayFonts'
@@ -215,7 +215,7 @@ export const OVERLAY_TOOLS: readonly { id: OverlayTool; label: string; shortcut:
 ]
 export const overlayToolInfo = (id: OverlayTool) => OVERLAY_TOOLS.find((item) => item.id === id) ?? OVERLAY_TOOLS[0]!
 
-const KIND_LABEL: Record<PdfOverlay['kind'], string> = { text: '고른 글 상자', line: '고른 선', ink: '고른 펜 획', shape: '고른 도형' }
+const KIND_LABEL: Record<PdfOverlay['kind'], string> = { text: '고른 글 상자', line: '고른 선', ink: '고른 펜 획', shape: '고른 도형', image: '고른 그림 상자' }
 const REDACT_LABEL = '고른 가리기 상자'
 const TOOL_HINT: Partial<Record<OverlayTool, string>> = {
   text: '끌면 그 너비로 · 누르면 바로 쓰기',
@@ -259,13 +259,14 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
   const info = overlayToolInfo(tool)
   // 서식 대상: 고른 덮개, 없으면 지금 도구로 새로 만들 것
   const redactSelected = selected?.kind === 'shape' && selected.shape === 'redact'
+  // 그림 상자에는 서식이 없다(위치·크기만 있다)
   // 가리기 상자에는 서식이 없다(늘 검게 덮는다)
-  const target: 'text' | 'pen' | 'line' | 'shape' | null = redactSelected ? null : selected !== null
+  const target: 'text' | 'pen' | 'line' | 'shape' | null = redactSelected || selected?.kind === 'image' ? null : selected !== null
     ? selected.kind === 'text' ? 'text' : selected.kind === 'line' ? 'line' : selected.kind === 'shape' ? 'shape' : 'pen'
     : tool === 'text' ? 'text' : tool === 'line' || tool === 'arrow' ? 'line' : tool === 'rect' || tool === 'ellipse' ? 'shape' : tool === 'pen' ? 'pen' : null
   const set = (stylePatch: Partial<ToolStyle>, selectedPatch: OverlayPatch) => (selected !== null ? onUpdateSelected?.(selectedPatch) : onStyleChange(stylePatch))
-  const color = selected?.color ?? style.color
-  const lineWidth = selected !== null && selected.kind !== 'text' ? selected.width : style.lineWidth
+  const color = selected !== null && selected.kind !== 'image' ? selected.color : style.color
+  const lineWidth = selected !== null && selected.kind !== 'text' && selected.kind !== 'image' ? selected.width : style.lineWidth
   const textSize = selected?.kind === 'text' ? selected.size : style.textSize
   const bold = selected?.kind === 'text' ? selected.bold === true : style.bold
   const textFill: string = selected?.kind === 'text' ? selected.fill ?? 'none' : style.textFill
@@ -301,7 +302,7 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
 
   return (
     <DocFormatStrip
-      icon={info.icon(15, false)}
+      icon={selected?.kind === 'image' ? <ImageSquare size={15} aria-hidden="true" /> : info.icon(15, false)}
       label={label}
       onClose={onDone}
       hint={sampling && target === 'text' ? t('서식을 가져올 글 상자나 PDF 글자를 누르세요. Esc로 취소') : selected === null && TOOL_HINT[tool] !== undefined ? t(TOOL_HINT[tool]!) : undefined}

@@ -315,6 +315,9 @@
   cursor: pointer;
 }
 .side-dialog-link:hover { opacity: 1; color: var(--accent); }
+.side-dialog-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; margin-right: auto; }
+.side-dialog-links > .side-dialog-link { margin-right: 0; white-space: nowrap; }
+.side-add-foot > :is(.side-dialog-primary, .side-dialog-secondary) { flex: none; white-space: nowrap; }
 .side-dialog-primary { display: inline-flex; align-items: center; gap: 6px; }
 /* PDF 추가 창은 폴더 목록이 넓어야 해서 조금 넓히고, 목록·아랫줄을 창 양옆에 같은 여백으로 맞춘다 */
 .side-dialog:has(.side-folder-picker) { width: min(460px, calc(100vw - 32px)); }

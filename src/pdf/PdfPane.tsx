@@ -1,5 +1,5 @@
 import { createPinPressTracker } from './pinGesture'
-import { ChatTeardropText } from '@phosphor-icons/react'
+import { ChatTeardropText, Plus } from '@phosphor-icons/react'
 import { otherNoteTipBody } from './otherNoteTip'
 import { useHighlightTool } from './highlightToolStore'
 import { patchToolStyle, useFormatSampling, useOverlayTool, useToolStyle } from './overlayToolStore'
@@ -34,6 +34,9 @@ import { PdfBoxMemos } from './PdfBoxMemos'
 import { PdfOverlayLayer, type OverlayStyle, type OverlayTool } from './PdfOverlayLayer'
 import { PdfFloatPalette, PdfOverlayPalette } from './PdfOverlayPalette'
 import type { OverlayPatch, PdfOverlay } from '../core/pdfOverlays'
+import { loadPdfImageUrl, PdfImageError, readImageSize, storePdfImage } from '../bridge/pdfImages'
+import { MAX_PDF_IMAGE_BYTES } from '../core/pdfImages'
+import { buildImageBoxes, imageFilesOf, imageProblemMessage, pageHitAtPoint, PDF_IMAGE_DROP_EVENT, useImagePaste, type ImagePlacement, type PdfImageDropDetail, type StoredImage } from './pdfImageInput'
 import { announceAction } from '../app/actionFeedback'
 import { BOX_DEFAULT_WIDTH, placeBoxMemo } from '../core/boxMemo'
 import { useMemoNoteApi } from './memoNoteContext'
@@ -64,6 +67,10 @@ import { shortcutText } from '../core/shortcutRegistry'
 /** 쪽 사이 · 위아래 틈(칸 사이 틈 --pane-gap 과 같은 6px) */
 const PAGE_GAP = 6
 const PAGE_GUTTER = 6
+/** 마지막 쪽 아래 「쪽 추가」 단추 자리의 높이와, 쪽과의 간격·단추 높이 */
+const ADD_PAGE_BAR = 62
+const ADD_PAGE_GAP = 12
+const ADD_PAGE_HEIGHT = 36
 /** 폭 맞춤일 때 쪽 좌우 틈: 0 — 쪽이 본문 폭을 꽉 채운다(스크롤 막대는 위에 떠 있다) */
 const PAGE_SIDE_GUTTER = 0
 
@@ -129,6 +136,8 @@ interface PdfPaneProps {
   pageSizes: readonly (readonly [number, number])[]
   /** false 면 스캔본 */
   hasText: boolean
+  /** 아무것도 없는 빈 쪽뿐인 문서(빈 PDF). 글자가 없어도 스캔본 표시·OCR 준비를 하지 않는다 */
+  blank?: boolean
   title?: string
   zoomPercent?: number
   /** zoomPercent(폭 맞춤 = 100) 1 이 화면에 보이는 실제 크기 배율로 얼마인가. Ctrl+휠이 실제 배율 단계를 밟게 한다 */
@@ -213,6 +222,14 @@ interface PdfPaneProps {
   /** 핀을 꾹 눌러 끌어 옮겼다(쪽, 쪽 안의 높이 0–1). 새 id 를 돌려준다 */
   onMovePin?: (id: string, page: number, y: number) => string
   onRemovePin?: (id: string) => void
+  /** 마지막 쪽 아래에 「쪽 추가」를 보인다(PDF 를 저장할 수 있을 때만 준다). 끝나면 부르는 쪽이 새로 그리게 한다 */
+  onAddPage?: () => Promise<void>
+  /** Vault 폴더: 그림 상자의 그림 파일을 두고 읽는 곳. 없으면(Vault 가 없으면) 그림을 넣을 수 없다 */
+  vaultRoot?: string
+  /** 붙여 넣은 그림을 받는가(이 칸이 마지막으로 만진 문서 칸일 때) */
+  imagePasteActive?: boolean
+  /** 도구줄의 「그림 넣기」가 부를 함수를 등록한다(주 칸만). 칸이 사라지면 null */
+  onImageInserterChange?: (insert: ((files: File[]) => void) | null) => void
 }
 
 /** 메모 열 닫기·열기 단추: 오른쪽 반을 칠한 네모(오른쪽 패널) */
@@ -246,12 +263,12 @@ export function pageHeightFitZoom(pageSize: readonly [number, number], viewport:
   return Math.max(10, Math.round((viewport.height / widthFitHeight) * 100))
 }
 
-export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent = 100, zoomScale = 0, onPageChange, onVisibleRegions, pageRequest, onViewportChange, onZoomChange, onAnchorCreated, onPersistentHighlightCreated, onPersistentHighlightRemoved, persistentHighlights = [], highlightAnchor = null, aiPointer = null, onAiPointerDismiss, sourceHighlights = [], searchMatches = [], activeSearchMatchId = null, interactionMode = 'text', highlightColor, onInteractionModeChange, onHighlightColorChange, onSendToCanvas, onCopyWithSource, onSearchDocuments, onTranslateSelection, onSendTranslatedSelection, onLinkNavigate, onExternalLink, onPersistentHighlightUpdated, onPersistentHighlightsPatched, flashHighlightId = null, viewKey, onMovePin, overlays = [], onOverlayAdd, onOverlayUpdate, onOverlayRemove, searchJumpNonce = 0, spread = 'single', continuous = true, tone = 'none', rotation = 0, invert = false, primary = true, clean = false, onlyOpenNotes = false, pins = [], onAddPin, onUpdatePin, onRemovePin }: PdfPaneProps) {
+export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF', zoomPercent = 100, zoomScale = 0, onPageChange, onVisibleRegions, pageRequest, onViewportChange, onZoomChange, onAnchorCreated, onPersistentHighlightCreated, onPersistentHighlightRemoved, persistentHighlights = [], highlightAnchor = null, aiPointer = null, onAiPointerDismiss, sourceHighlights = [], searchMatches = [], activeSearchMatchId = null, interactionMode = 'text', highlightColor, onInteractionModeChange, onHighlightColorChange, onSendToCanvas, onCopyWithSource, onSearchDocuments, onTranslateSelection, onSendTranslatedSelection, onLinkNavigate, onExternalLink, onPersistentHighlightUpdated, onPersistentHighlightsPatched, flashHighlightId = null, viewKey, onMovePin, overlays = [], onOverlayAdd, onOverlayUpdate, onOverlayRemove, searchJumpNonce = 0, spread = 'single', continuous = true, tone = 'none', rotation = 0, invert = false, primary = true, clean = false, onlyOpenNotes = false, pins = [], onAddPin, onUpdatePin, onRemovePin, onAddPage, vaultRoot, imagePasteActive = false, onImageInserterChange }: PdfPaneProps) {
   useAiPointerDismiss(aiPointer !== null, onAiPointerDismiss)
   useEffect(() => {
     // OCR 엔진(수십 MB)은 스캔 쪽을 열었고 OCR 이 켜져 있을 때만, 화면이 한가할 때 미리 띄운다.
     // 꺼 두면 영역을 처음 잡을 때 그제야 띄운다.
-    if (hasText || !getAppPrefs().ocr) return
+    if (hasText || blank || !getAppPrefs().ocr) return
     const warm = () => { void prewarmPdfTextDetector() }
     if (typeof window.requestIdleCallback === 'function') {
       const handle = window.requestIdleCallback(warm, { timeout: 4000 })
@@ -259,7 +276,7 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
     }
     const handle = window.setTimeout(warm, 1500)
     return () => window.clearTimeout(handle)
-  }, [docId, hasText])
+  }, [docId, hasText, blank])
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const [measured, setMeasured] = useState<Measured>({ width: 0, height: 0 })
   const [scrollTop, setScrollTop] = useState(0)
@@ -523,7 +540,11 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
     () => (spread !== 'single' ? spreadHeight(rawBoxes) : totalHeight(rawBoxes, PAGE_GAP)) + PAGE_GUTTER,
     [rawBoxes, spread],
   )
-  const docHeight = unit === null ? continuousHeight : unit.height + PAGE_GUTTER * 2
+  // 「쪽 추가」: 끝 쪽이 보일 때(넘겨 보기는 마지막 쪽 화면) 맨 아래에. 화면에서 돌린 보기에서는 놓지 않는다
+  const showAddPage = onAddPage !== undefined && rotation === 0 && pageSizes.length > 0 && (unit === null || unit.last >= pageSizes.length - 1)
+  const [addingPage, setAddingPage] = useState(false)
+  const contentHeight = unit === null ? continuousHeight : unit.height + PAGE_GUTTER * 2
+  const docHeight = contentHeight + (showAddPage ? ADD_PAGE_BAR : 0)
   // 넘긴 뒤 새 화면에서 어디를 보일까(위·아래 끝 또는 그 좌표)
   const pagedScrollRef = useRef<'top' | 'bottom' | number | null>(null)
   const goPaged = (index: number, where: 'top' | 'bottom' | number) => {
@@ -771,6 +792,86 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
   const currentPage = unit !== null ? unit.first : dominantPage(boxes, scrollTop, measured.height)
   const visibleStartRef = useRef(currentPage)
   visibleStartRef.current = currentPage
+
+  // ---------- 그림 상자: 붙여 넣기 · 끌어 놓기 · 도구줄 「그림 넣기」 ----------
+  const imageVault = useMemo(() => (vaultRoot === undefined ? null : { root: vaultRoot }), [vaultRoot])
+  const loadImage = useMemo(() => (imageVault === null ? undefined : (src: string) => loadPdfImageUrl(imageVault, src)), [imageVault])
+  /** 그림 파일들을 저장하고 그림 상자로 쪽에 놓는다. at 이 있으면 그 화면 점(끌어 놓기), 없으면 지금 보는 쪽의 보이는 부분 가운데 */
+  const insertImages = async (files: readonly File[], at?: { readonly clientX: number; readonly clientY: number }) => {
+    if (files.length === 0 || onOverlayAdd === undefined) return
+    if (imageVault === null) {
+      announceAction(t('그림을 붙여 넣으려면 Vault 안의 PDF를 여세요.'))
+      return
+    }
+    if (rotation !== 0) {
+      announceAction(t('돌려 본 화면에서는 그림을 넣을 수 없습니다. 회전을 되돌려 주세요.'))
+      return
+    }
+    const stored: StoredImage[] = []
+    let problem: 'too-large' | 'unsupported' | null = null
+    let failure: string | null = null
+    for (const file of files) {
+      try {
+        if (file.size > MAX_PDF_IMAGE_BYTES) throw new PdfImageError('too-large')
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        const saved = await storePdfImage(imageVault, bytes)
+        const natural = await readImageSize(bytes, saved.type)
+        // 크기를 못 읽는 그림(드문 경우)은 쪽 폭의 절반쯤 되는 네모로 놓는다
+        stored.push({ src: saved.src, type: saved.type, natural: natural ?? { w: 640, h: 480 } })
+      } catch (error) {
+        if (error instanceof PdfImageError) problem ??= error.problem
+        else failure ??= error instanceof Error ? error.message : String(error)
+      }
+    }
+    if (problem !== null) announceAction(imageProblemMessage(problem))
+    else if (failure !== null) announceAction(t('그림을 저장하지 못했습니다: {error}', { error: failure }))
+    if (stored.length === 0) return
+    // 놓을 쪽: 끌어 놓은 점 아래의 쪽, 아니면 지금 보는 쪽
+    const spacer = scrollerRef.current?.querySelector('.pdf-spacer')?.getBoundingClientRect()
+    const hit = at === undefined || spacer === undefined ? null : pageHitAtPoint(boxes, contentLeft, pageSizes, at.clientX - spacer.left, at.clientY - spacer.top)
+    const page = hit?.page ?? Math.min(visibleStartRef.current, pageSizes.length - 1)
+    const size = pageSizes[page]
+    const box = boxes[page]
+    if (size === undefined || box === undefined || size[0] <= 0) return
+    const scale = box.width / size[0]
+    const scrollNow = scrollerRef.current?.scrollTop ?? scrollTop
+    const placement: ImagePlacement = hit !== null
+      ? { kind: 'point', page, point: hit.point }
+      : { kind: 'view', page, visible: { top: (scrollNow - box.top) / scale, bottom: (scrollNow + measured.height - box.top) / scale } }
+    const made = buildImageBoxes(stored, placement, { width: size[0], height: size[1] })
+    for (const item of made) onOverlayAdd(item)
+    // 만든 그림을 고른 채로 둔다: 글 도구(옮기기·크기 바꾸기)로 편집 모드를 켠다
+    setOverlayTool('text')
+    onInteractionModeChange?.('edit')
+    setOverlaySelectedId(made[made.length - 1]!.id)
+  }
+  const insertImagesRef = useRef(insertImages)
+  insertImagesRef.current = insertImages
+  useImagePaste(imagePasteActive && primary, (files) => { void insertImagesRef.current(files) })
+  useEffect(() => {
+    if (!primary || onImageInserterChange === undefined) return undefined
+    onImageInserterChange((files) => { void insertImagesRef.current(files) })
+    return () => onImageInserterChange(null)
+  }, [primary, onImageInserterChange])
+  // 탐색기에서 끌어 놓은 그림 파일(앱이 놓은 점 아래의 이 칸에 알려 준다)
+  useEffect(() => {
+    const element = scrollerRef.current
+    if (element === null) return undefined
+    const onDropPaths = (event: Event) => {
+      const detail = (event as CustomEvent<PdfImageDropDetail>).detail
+      void (async () => {
+        try {
+          const { readFile } = await import('@tauri-apps/plugin-fs')
+          const files = await Promise.all(detail.paths.map(async (path) => new File([await readFile(path) as BlobPart], path.split(/[\\/]/u).pop() ?? 'image')))
+          await insertImagesRef.current(files, { clientX: detail.point.x, clientY: detail.point.y })
+        } catch (error) {
+          announceAction(t('그림을 저장하지 못했습니다: {error}', { error: error instanceof Error ? error.message : String(error) }))
+        }
+      })()
+    }
+    element.addEventListener(PDF_IMAGE_DROP_EVENT, onDropPaths)
+    return () => element.removeEventListener(PDF_IMAGE_DROP_EVENT, onDropPaths)
+  }, [])
 
   // ---------- 연결선: 보이는 형광펜의 사각형을 작업 공간 층에 내놓는다(workspaceLinks) ----------
   // 읽기만 하는 measure 를 등록해 두고, 그릴 때마다 층을 깨운다. 층은 프레임마다 한 번 모두 읽고 짝을 맞춘다.
@@ -1445,6 +1546,14 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
         
         data-pdf-pane={docId}
         ref={scrollerRef}
+        onDragOver={(event) => { if (onOverlayAdd !== undefined && Array.from(event.dataTransfer.types).includes('Files')) event.preventDefault() }}
+        onDrop={(event) => {
+          // 브라우저·다른 창에서 끌어 온 그림(탐색기 파일은 앱이 따로 받는다)
+          const files = imageFilesOf(event.dataTransfer)
+          if (files.length === 0 || onOverlayAdd === undefined) return
+          event.preventDefault()
+          void insertImages(files, { clientX: event.clientX, clientY: event.clientY })
+        }}
         onScroll={handleScroll}
         onWheel={handleWheel}
         onPointerDown={handlePanPointerDown}
@@ -1467,6 +1576,27 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
           style={{ height: `${docHeight}px`, width: `${spacerWidth}px` }}
         >
           {pages}
+          {showAddPage && boxes[pageSizes.length - 1] !== undefined ? (
+            <button
+              type="button"
+              className="pdf-add-page"
+              disabled={addingPage}
+              style={{
+                top: `${contentHeight + ADD_PAGE_GAP}px`,
+                left: `${contentLeft + boxes[pageSizes.length - 1]!.left}px`,
+                width: `${boxes[pageSizes.length - 1]!.width}px`,
+                height: `${ADD_PAGE_HEIGHT}px`,
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => {
+                setAddingPage(true)
+                void onAddPage!().finally(() => setAddingPage(false))
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>{t('쪽 추가')}</span>
+            </button>
+          ) : null}
           {rotation === 0 ? (() => {
             const boxMemos = [...shownHighlights.filter((item) => item.anchor.docId === docId && item.box !== undefined), ...(draftBox === null ? [] : [draftBox])]
             if (boxMemos.length === 0) return null
@@ -1531,6 +1661,7 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
               }}
               selectedId={overlaySelectedId}
               onSelect={setOverlaySelectedId}
+              loadImage={loadImage}
               sampling={formatSampling && primary}
               onSamplePick={(pick) => {
                 setFormatSampling(false)
@@ -1660,7 +1791,7 @@ export function PdfPane({ docId, pageSizes, hasText, title = 'PDF', zoomPercent 
       {/* 스캔본 표시. 화면 구석에 조용히 둔다 — 사용자가 고칠 수 있는 일이
           아니라 경고할 것이 아니고, M5 에서 텍스트 발췌 메뉴가 잠길 때
           "왜 잠겼는지"를 미리 알려 두는 몫이다. */}
-      {hasText ? null : <ScanBadge docId={docId} />}
+      {hasText || blank ? null : <ScanBadge docId={docId} />}
       {(() => {
         if (openHighlight === null || onPersistentHighlightUpdated === undefined) return null
         const highlight = persistentHighlights.find(({ id }) => id === openHighlight.id)

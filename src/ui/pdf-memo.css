@@ -557,6 +557,7 @@
   .iwae-print-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .iwae-print-text { position: absolute; box-sizing: border-box; padding: 0.2em 0.3em; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
   .iwae-print-text-border { border: 0.2mm solid currentColor; }
+  .iwae-print-sheet img.iwae-print-image { position: absolute; max-width: none; max-height: none; object-fit: fill; }
   .iwae-print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 

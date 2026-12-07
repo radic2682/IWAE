@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildFlattenOp, chapterRanges, compactPageList, countMarks, parsePageRanges, safeFileStem, toolCopyStem } from './pdfToolOps'
 import type { PersistentPdfHighlight } from '../pdf/persistentHighlight'
 import type { PdfOverlay } from './pdfOverlays'
+import { pdfImageAbsolutePath } from '../bridge/pdfImages'
 
 const anchor = (page: number, docId = 'doc') => ({ docId, page, rects: [{ x: 10, y: 20, w: 30, h: 12 }], quote: 'q', charStart: 0, charEnd: 1 })
 const highlights = [
@@ -95,5 +96,30 @@ describe('파일 이름 만들기', () => {
     const stem = toolCopyStem('긴제목'.repeat(100), `(p.${compactPageList([...Array(50).keys()].map((i) => i * 2))})`)
     expect(new TextEncoder().encode(`${stem} (99).pdf`).length).toBeLessThanOrEqual(255)
     expect(toolCopyStem('Paper', '')).toBe('Paper')
+  })
+})
+
+describe('그림 상자 굽기', () => {
+  const image: PdfOverlay = { id: 'img', kind: 'image', page: 2, x: 10, y: 20, w: 200, h: 100, src: `.iwae/pdf-images/${'c'.repeat(64)}.png` }
+  const withImage = [...overlays, image]
+  const resolver = (src: string) => `C:/Vault/${src}`
+
+  it('그림 상자는 덮개로 세고 굽는 목록에 절대 경로와 함께 들어간다', () => {
+    expect(countMarks('doc', highlights, withImage)).toEqual({ highlights: 1, notes: 2, overlays: 4, redactions: 1 })
+    const op = buildFlattenOp('doc', highlights, withImage, { highlights: false, overlays: true, notes: false, redactions: false }, undefined, resolver)
+    expect(op.overlays.at(-1)).toEqual({ kind: 'image', page: 2, x: 10, y: 20, w: 200, h: 100, path: `C:/Vault/${image.kind === 'image' ? image.src : ''}` })
+  })
+
+  it('Vault 를 모르거나 안전하지 않은 경로면 굽지 않는다(나머지는 그대로)', () => {
+    const without = buildFlattenOp('doc', highlights, withImage, { highlights: false, overlays: true, notes: false, redactions: false })
+    expect(without.overlays.map((overlay) => overlay.kind)).toEqual(['text', 'line'])
+    const refused = buildFlattenOp('doc', highlights, withImage, { highlights: false, overlays: true, notes: false, redactions: false }, undefined, () => null)
+    expect(refused.overlays.map((overlay) => overlay.kind)).toEqual(['text', 'line'])
+  })
+
+  it('실제 경로 풀이는 안전한 Vault 기준 경로만 절대 경로로 바꾼다', () => {
+    expect(pdfImageAbsolutePath('C:\\Vault\\', '.iwae/pdf-images/a.png')).toBe('C:\\Vault/.iwae/pdf-images/a.png')
+    expect(pdfImageAbsolutePath('C:/Vault', '.iwae/pdf-images/../a.png')).toBeNull()
+    expect(pdfImageAbsolutePath('C:/Vault', 'notes/a.png')).toBeNull()
   })
 })

@@ -11,7 +11,7 @@ mod tools;
 
 pub use engine::file_identity;
 pub use engine::{
-    find_unicode_font, PageEditOp, pdf_space_rect, sanitize_uri, CharBox, CharStyle, CropRect, ExportHighlight,
+    find_unicode_font, BlankPage, PageEditOp, pdf_space_rect, sanitize_uri, CharBox, CharStyle, CropRect, ExportHighlight,
     ImportedAnnotation, LayoutChar, LayoutRect, LayoutSegment, LinkRect, PageLayout, PageTextIndex, PdfDocMeta, PdfLink, PdfLinkTarget, PdfMetadata,
     PdfOutlineEntry, PdfRenderError, SearchableLine, SearchablePage, SearchableReport,
     CROP_PIXELS_PER_POINT, MAX_RENDER_PIXELS, MAX_RENDER_WIDTH, MAX_TILE_PAGE_WIDTH, MAX_TILE_SIDE, MIN_RENDER_WIDTH,
@@ -55,6 +55,30 @@ pub async fn pdf_open(
     tauri::async_runtime::spawn_blocking(move || pdf.open_with_password_blocking(PathBuf::from(path), doc_id, password.filter(|p| !p.is_empty())))
         .await
         .map_err(|err| tr!("PDF 열기 작업이 중단되었습니다: {err}", "PDF open task was interrupted: {err}"))?
+}
+
+/// 라이브러리(Vault)에 등록된 PDF 의 doc_id → 경로 목록을 PDF 스레드에 알린다(통째로 바꾼다. 빈 목록이면 비운다).
+/// 열려 있지 않은 등록 문서는 렌더·텍스트 요청 때 저절로 열려, 노트만 열어도 발췌 이미지가 그려진다.
+/// 경로는 `pdf_open` 과 같은 범위(fs_scope) 안의 것만 받고, 나머지는 조용히 뺀다.
+#[tauri::command]
+pub async fn pdf_register_known(app: tauri::AppHandle, state: State<'_, PdfThread>, entries: Vec<KnownDoc>) -> Result<(), String> {
+    let pdf = state.inner().clone();
+    let entries: Vec<(String, PathBuf)> = entries
+        .into_iter()
+        .filter(|entry| crate::fs_scope::ensure_allowed(&app, &entry.path).is_ok())
+        .map(|entry| (entry.doc_id, PathBuf::from(entry.path)))
+        .collect();
+
+    tauri::async_runtime::spawn_blocking(move || pdf.register_known_blocking(entries))
+        .await
+        .map_err(|err| tr!("PDF 목록 등록이 중단되었습니다: {err}", "PDF registration was interrupted: {err}"))?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownDoc {
+    pub doc_id: String,
+    pub path: String,
 }
 
 /// 파일의 내용 해시(doc_id·sha256·크기)만 잰다. PDFium 으로 열지 않는다 — 열면 열린 문서 캐시(8개)에서
@@ -332,6 +356,23 @@ mod tests {
             );
         }
     }
+}
+
+/// 빈 쪽만 있는 새 PDF 를 만든다. 크기는 포인트. 이미 있는 파일은 덮어쓰지 않는다.
+#[tauri::command]
+pub async fn create_blank_pdf(
+    app: tauri::AppHandle,
+    state: State<'_, PdfThread>,
+    path: String,
+    width_pt: f32,
+    height_pt: f32,
+    pages: i32,
+) -> Result<(), String> {
+    crate::fs_scope::ensure_allowed(&app, &path)?;
+    let pdf = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || pdf.create_blank_blocking(PathBuf::from(path), width_pt, height_pt, pages))
+        .await
+        .map_err(|err| tr!("빈 PDF 만들기가 중단되었습니다: {err}", "Creating the blank PDF was interrupted: {err}"))?
 }
 
 /// 쪽 순서·회전·끼워 넣기를 적용해 원본을 덮어쓴다. 덮기 전 원본은 `backup` 에 남긴다.

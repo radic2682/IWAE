@@ -124,6 +124,7 @@ fn a_full_page_image_without_text_is_a_scan() {
         .open_blocking(write_scanned_page_pdf("scan-only.pdf", None, true))
         .expect("열기");
     assert!(!meta.has_text);
+    assert!(!meta.blank, "그림이 있는 스캔본은 빈 문서가 아니다");
 }
 
 /// /Count 가 실제 쪽 수보다 크다 — 크기를 못 읽는 쪽이 있어도 문서는 열린다

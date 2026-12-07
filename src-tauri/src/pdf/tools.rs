@@ -135,6 +135,8 @@ pub enum FlatOverlay {
         #[serde(default)]
         dotted: bool,
     },
+    /// 그림 상자. `path` 는 Vault 의 `.iwae/pdf-images/` 안 그림 파일(웹뷰가 절대 경로로 풀어 보낸다).
+    Image { page: i32, x: f32, y: f32, w: f32, h: f32, path: String },
 }
 
 /// 쪽 위 메모(박스 메모·핀). PDF 의 붙임 쪽지 주석으로 넣는다.
@@ -551,6 +553,8 @@ fn flatten(
     }
     let page_count = document.pages().len();
     let mut touched: Vec<i32> = Vec::new();
+    // 같은 그림을 여러 쪽에 넣어도 한 번만 읽는다(못 읽은 그림은 None)
+    let mut decoded: HashMap<String, Option<DynamicImage>> = HashMap::new();
     for overlay in overlays {
         let page_index = overlay_page(overlay);
         if page_index < 0 || page_index >= page_count {
@@ -558,6 +562,21 @@ fn flatten(
         }
         let mut page = document.pages().get(page_index).map_err(tool_err("page"))?;
         let geometry = geometry_of(&page);
+        if let FlatOverlay::Image { x, y, w, h, path, .. } = overlay {
+            let image = decoded.entry(path.clone()).or_insert_with(|| load_overlay_image(path).ok());
+            match image {
+                Some(image) if *w > 0.0 && *h > 0.0 => {
+                    draw_image(document, &mut page, &geometry, image, LinkRect { x: *x, y: *y, w: *w, h: *h })?;
+                    report.written += 1;
+                    if !touched.contains(&page_index) {
+                        touched.push(page_index);
+                    }
+                }
+                // 지워졌거나 열 수 없는 그림은 건너뛴다(나머지 표시는 그대로 굽는다)
+                _ => report.skipped += 1,
+            }
+            continue;
+        }
         draw_overlay(document, &mut page, &geometry, overlay, unicode_font, fallback, fallback_bold, &chosen)?;
         report.written += 1;
         if !touched.contains(&page_index) {
@@ -588,8 +607,50 @@ fn overlaps(a: LinkRect, b: LinkRect) -> bool {
 
 fn overlay_page(overlay: &FlatOverlay) -> i32 {
     match overlay {
-        FlatOverlay::Text { page, .. } | FlatOverlay::Line { page, .. } | FlatOverlay::Ink { page, .. } | FlatOverlay::Shape { page, .. } => *page,
+        FlatOverlay::Text { page, .. } | FlatOverlay::Line { page, .. } | FlatOverlay::Ink { page, .. } | FlatOverlay::Shape { page, .. } | FlatOverlay::Image { page, .. } => *page,
     }
+}
+
+/// 굽는 그림 한 장의 크기 한도(웹뷰가 넣을 때 정한 한도와 같다)
+const MAX_OVERLAY_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
+
+/// 그림 파일이 `.iwae/pdf-images/<이름>.<png|jpg|jpeg|webp|gif>` 인지 확인하고 읽는다.
+/// 웹뷰가 보낸 경로를 그대로 믿지 않는다: `..` 가 있거나 그 폴더 밖이면 거절한다.
+fn load_overlay_image(path: &str) -> Result<DynamicImage, String> {
+    let path = Path::new(path);
+    if path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
+        return Err(tr!("그림 경로가 올바르지 않습니다", "Invalid image path"));
+    }
+    let folder = path.parent();
+    let in_images = folder.and_then(|dir| dir.file_name()).is_some_and(|name| name == "pdf-images")
+        && folder.and_then(|dir| dir.parent()).and_then(|dir| dir.file_name()).is_some_and(|name| name == ".iwae");
+    let extension = path.extension().and_then(|value| value.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    if !in_images || !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+        return Err(tr!("그림 경로가 올바르지 않습니다", "Invalid image path"));
+    }
+    let size = std::fs::metadata(path).map_err(|err| format!("{err}"))?.len();
+    if size > MAX_OVERLAY_IMAGE_BYTES {
+        return Err(tr!("그림이 너무 큽니다", "Image is too large"));
+    }
+    let bytes = std::fs::read(path).map_err(|err| format!("{err}"))?;
+    // GIF 는 첫 장면만 쓴다(디코더가 첫 프레임을 돌려준다)
+    image::load_from_memory(&bytes).map_err(|err| format!("{err}"))
+}
+
+/// 그림 한 장을 쪽의 화면 좌표 `rect` 자리에 넣는다. 쪽이 돌아가 있으면 그림도 그만큼 거꾸로 돌려 넣어서 화면에서는 똑바로 보인다.
+fn draw_image<'a>(document: &PdfDocument<'a>, page: &mut PdfPage<'a>, geometry: &PageGeometry, image: &DynamicImage, rect: LinkRect) -> Result<(), String> {
+    let upright = match geometry.turns % 4 {
+        1 => image.rotate270(),
+        2 => image.rotate180(),
+        3 => image.rotate90(),
+        _ => image.clone(),
+    };
+    let target = to_pdf_rect(rect, geometry);
+    let mut object = PdfPageImageObject::new(document, &upright).map_err(tool_err("image"))?;
+    object.scale(target.width().value, target.height().value).map_err(tool_err("image scale"))?;
+    object.translate(target.left(), target.bottom()).map_err(tool_err("image move"))?;
+    page.objects_mut().add_image_object(object).map_err(tool_err("add image"))?;
+    Ok(())
 }
 
 /// 쪽 하나를 그림으로 바꾸고 가릴 곳을 검게 칠한다. 쪽의 글자·그림·주석·링크는 모두 사라진다.
@@ -656,6 +717,8 @@ fn draw_overlay<'a>(
     chosen: &HashMap<String, OverlayFont>,
 ) -> Result<(), String> {
     match overlay {
+        // 그림은 flatten 이 따로 넣는다(draw_image)
+        FlatOverlay::Image { .. } => {}
         FlatOverlay::Line { x1, y1, x2, y2, color, width, arrow, arrow_start, dashed, dotted, .. } => {
             let stroke = parse_color(color, 255);
             let width = width.max(0.3);

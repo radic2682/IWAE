@@ -5,7 +5,7 @@ mod common;
 use app_lib::pdf::{
     ExportHighlight, FlatOverlay, LinkRect, NumberPosition, PdfThread, Redaction, SearchableLine, SearchablePage, ToolOp, ToolTarget,
 };
-use common::{fixture_dir, pdfium_present, write_photo_pdf, write_single_page_pdf, write_text_index_pdf, write_two_page_pdf};
+use common::{fixture_dir, pdfium_present, write_photo_pdf, write_single_page_pdf, write_text_index_pdf, write_text_index_pdf_rotated, write_two_page_pdf};
 
 fn new_file(name: &str) -> ToolTarget {
     let path = fixture_dir().join(name);
@@ -304,4 +304,102 @@ fn a_failed_in_place_write_keeps_the_document_open_and_leaves_no_temporary_file(
     // 문서가 닫히지 않았다 — 같은 doc_id 로 계속 그릴 수 있다
     let image = pdf.render_raw_blocking(meta.doc_id.clone(), 0, 200, None).expect("실패한 뒤에도 문서가 열려 있어야 한다");
     assert!(image.width > 0);
+}
+
+/// `.iwae/pdf-images/` 아래에 단색 PNG 한 장을 쓴다(굽기가 받는 경로 모양 그대로).
+fn write_overlay_png(name: &str, color: [u8; 3], width: u32, height: u32) -> std::path::PathBuf {
+    let dir = fixture_dir().join("vault-image").join(".iwae").join("pdf-images");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    image::RgbImage::from_pixel(width, height, image::Rgb(color)).save(&path).unwrap();
+    path
+}
+
+/// 구운 PDF 한 쪽을 쪽 크기 그대로(1 px = 1 pt) 그려 (r, g, b) 를 읽는 함수를 돌려준다.
+fn rendered_pixels(pdf: &PdfThread, doc_id: String, page: i32, size: (f32, f32)) -> impl Fn(u32, u32) -> [u8; 3] {
+    let png = pdf.render_blocking(doc_id, page, size.0.round() as u32).expect("그리기");
+    let image = image::load_from_memory(&png).expect("PNG").into_rgb8();
+    assert_eq!((image.width(), image.height()), (size.0.round() as u32, size.1.round() as u32));
+    move |x, y| image.get_pixel(x, y).0
+}
+
+#[test]
+fn flatten_puts_an_image_box_where_it_was_shown() {
+    if !pdfium_present() {
+        return;
+    }
+    let pdf = PdfThread::shared();
+    let source = fixture_dir().join("tool-image-blank.pdf");
+    let _ = std::fs::remove_file(&source);
+    pdf.create_blank_blocking(source.clone(), 612.0, 792.0, 1).expect("빈 PDF");
+    let meta = pdf.open_blocking(source).expect("열기");
+    let png = write_overlay_png("red.png", [220, 30, 30], 40, 20);
+
+    let target = new_file("tool-image-out.pdf");
+    let ToolTarget::NewFile { path } = &target else { unreachable!() };
+    let path = path.clone();
+    let overlay = FlatOverlay::Image { page: 0, x: 100.0, y: 200.0, w: 200.0, h: 100.0, path: png.to_string_lossy().into_owned() };
+    let result = pdf.tool_blocking(meta.doc_id, ToolOp::Flatten { highlights: vec![], overlays: vec![overlay], notes: vec![], redactions: vec![] }, target).expect("굽기");
+    assert_eq!(result.report.written, 1);
+    assert_eq!(result.report.skipped, 0);
+
+    let baked = pdf.open_blocking(path).expect("구운 PDF");
+    let pixel = rendered_pixels(&pdf, baked.doc_id, 0, baked.page_sizes[0]);
+    let is_red = |p: [u8; 3]| p[0] > 180 && p[1] < 80 && p[2] < 80;
+    let is_white = |p: [u8; 3]| p.iter().all(|c| *c > 245);
+    // 상자 안(왼쪽 위·가운데·오른쪽 아래 모서리 가까이)은 그림 색
+    assert!(is_red(pixel(200, 250)), "가운데: {:?}", pixel(200, 250));
+    assert!(is_red(pixel(103, 203)), "왼쪽 위: {:?}", pixel(103, 203));
+    assert!(is_red(pixel(297, 297)), "오른쪽 아래: {:?}", pixel(297, 297));
+    // 상자 바깥은 빈 쪽 그대로
+    for (x, y) in [(95, 250), (305, 250), (200, 195), (200, 305), (10, 10)] {
+        assert!(is_white(pixel(x, y)), "({x}, {y}): {:?}", pixel(x, y));
+    }
+}
+
+#[test]
+fn flatten_keeps_an_image_box_upright_on_a_rotated_page_and_skips_unsafe_paths() {
+    if !pdfium_present() {
+        return;
+    }
+    let pdf = PdfThread::shared();
+    let meta = pdf.open_blocking(write_text_index_pdf_rotated("tool-image-rotated.pdf", 90)).expect("열기");
+    let (view_w, view_h) = meta.page_sizes[0];
+    assert!(view_w > view_h, "90도 돌아간 쪽은 가로로 길다: {view_w}x{view_h}");
+    // 위쪽 절반은 파랑, 아래쪽 절반은 초록: 똑바로 놓였는지 본다
+    let dir = fixture_dir().join("vault-image").join(".iwae").join("pdf-images");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut two = image::RgbImage::from_pixel(40, 40, image::Rgb([20, 40, 220]));
+    for y in 20..40 {
+        for x in 0..40 {
+            two.put_pixel(x, y, image::Rgb([20, 180, 40]));
+        }
+    }
+    let good = dir.join("two.png");
+    two.save(&good).unwrap();
+    // 폴더 밖 그림과 .. 경로는 건너뛴다
+    let outside = fixture_dir().join("outside.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([0, 0, 0])).save(&outside).unwrap();
+    let sneaky = format!("{}/../pdf-images/two.png", dir.to_string_lossy());
+
+    let target = new_file("tool-image-rotated-out.pdf");
+    let ToolTarget::NewFile { path } = &target else { unreachable!() };
+    let path = path.clone();
+    let overlays = vec![
+        FlatOverlay::Image { page: 0, x: 100.0, y: 100.0, w: 100.0, h: 100.0, path: good.to_string_lossy().into_owned() },
+        FlatOverlay::Image { page: 0, x: 300.0, y: 100.0, w: 50.0, h: 50.0, path: outside.to_string_lossy().into_owned() },
+        FlatOverlay::Image { page: 0, x: 400.0, y: 100.0, w: 50.0, h: 50.0, path: sneaky },
+    ];
+    let result = pdf.tool_blocking(meta.doc_id, ToolOp::Flatten { highlights: vec![], overlays, notes: vec![], redactions: vec![] }, target).expect("굽기");
+    assert_eq!(result.report.written, 1);
+    assert_eq!(result.report.skipped, 2);
+
+    let baked = pdf.open_blocking(path).expect("구운 PDF");
+    let pixel = rendered_pixels(&pdf, baked.doc_id, 0, baked.page_sizes[0]);
+    let blue = |p: [u8; 3]| p[2] > 180 && p[0] < 80;
+    let green = |p: [u8; 3]| p[1] > 140 && p[0] < 80 && p[2] < 90;
+    assert!(blue(pixel(150, 120)), "위쪽 절반은 파랑: {:?}", pixel(150, 120));
+    assert!(green(pixel(150, 180)), "아래쪽 절반은 초록: {:?}", pixel(150, 180));
+    assert!(pixel(325, 125).iter().all(|c| *c > 245), "폴더 밖 그림은 굽지 않는다");
+    assert!(pixel(425, 125).iter().all(|c| *c > 245), ".. 경로는 굽지 않는다");
 }

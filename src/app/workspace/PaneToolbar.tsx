@@ -1,7 +1,7 @@
 import { floatingExtraWidth } from '../../ui/format/floatingToolbar'
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, LinkSimple, StackSimple, CaretDown, Copy, DotsThree, SquaresFour, GithubLogo, ArrowsClockwise, DownloadSimple, ClockCounterClockwise, ArrowSquareOut } from '@phosphor-icons/react'
+import { Printer, LinkSimple, StackSimple, CaretDown, Copy, DotsThree, SquaresFour, GithubLogo, ArrowsClockwise, DownloadSimple, ClockCounterClockwise, ArrowSquareOut, ImageSquare } from '@phosphor-icons/react'
 import { OVERLAY_TOOLS, overlayToolInfo } from '../../pdf/PdfOverlayPalette'
 import { DRAW_TOOLS, isDrawTool, setLastDrawTool, setOverlayTool, useLastDrawTool, useOverlayTool } from '../../pdf/overlayToolStore'
 import type { OverlayTool } from '../../pdf/PdfOverlayLayer'
@@ -59,6 +59,8 @@ interface PaneToolbarProps {
   readonly onSplitLayoutChange?: (id: PdfSplitLayoutId) => void
   /** 쪽 편집(쪽 미리보기로 순서 바꾸기·끼워 넣기·빼기). 주면 쪽 편집 단추가 나온다 */
   readonly onEditPages?: () => void
+  /** 그림 넣기(PDF). 주면 편집 도구 옆에 「그림 넣기」 단추가 나오고, 고른 그림 파일들을 이 함수에 넘긴다 */
+  readonly onInsertImages?: (files: File[]) => void
 }
 
 /**
@@ -113,7 +115,9 @@ export function PaneToolbar({
   splitLayout,
   onSplitLayoutChange,
   onEditPages,
+  onInsertImages,
 }: PaneToolbarProps) {
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
   const [overlayTool, setOverlayTool] = useOverlayTool()
   const lastDraw = useLastDrawTool()
   const drawActive = mode === 'edit' && isDrawTool(overlayTool)
@@ -270,6 +274,37 @@ export function PaneToolbar({
           </button>
         </div>
         {toolButton('eraser')}
+        {onInsertImages === undefined ? null : (
+          <>
+            <button
+              type="button"
+              className="toolbar-tool-btn pdf-compact-tool pane-insert-image"
+              aria-label={t('그림 넣기')}
+              title={t('그림 넣기')}
+              onClick={(event) => {
+                event.currentTarget.blur()
+                imageInputRef.current?.click()
+              }}
+            >
+              <ImageSquare size={17} aria-hidden="true" />
+            </button>
+            <input
+              ref={imageInputRef}
+              type="file"
+              hidden
+              multiple
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? [])
+                // 같은 파일을 다시 골라도 알아차리도록 비운다
+                event.currentTarget.value = ''
+                if (files.length > 0) onInsertImages(files)
+              }}
+            />
+          </>
+        )}
       </div>
       {drawMenu === null ? null : (
         <ContextMenu

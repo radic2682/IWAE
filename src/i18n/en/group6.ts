@@ -276,4 +276,15 @@ export const GROUP_6: Readonly<Record<string, string>> = {
   'PDF 형광펜 저장 형식이 잘못되었습니다.': 'Invalid PDF highlight storage format.',
   'PDF 형광펜 항목이 잘못되었습니다.': 'Invalid PDF highlight entry.',
   'PDF 형광펜 색상이 잘못되었습니다.': 'Invalid PDF highlight color.',
+  // PDF image boxes (PdfOverlayLayer · PdfPane · PaneToolbar)
+  '그림 넣기': 'Insert image',
+  '그림 상자': 'Image box',
+  '그림 크기 조절': 'Resize image',
+  '원래 크기': 'Original size',
+  '고른 그림 상자': 'Selected image box',
+  '그림을 붙여 넣으려면 Vault 안의 PDF를 여세요.': 'To paste images, open a PDF inside the vault.',
+  '돌려 본 화면에서는 그림을 넣을 수 없습니다. 회전을 되돌려 주세요.': 'Images cannot be added while the view is rotated. Reset the rotation first.',
+  '그림을 저장하지 못했습니다: {error}': 'Could not save the image: {error}',
+  '그림이 너무 큽니다. 25MB 이하만 넣을 수 있습니다.': 'The image is too large. Only images up to 25 MB can be added.',
+  '이 그림 형식은 넣을 수 없습니다.': 'This image format cannot be added.',
 }

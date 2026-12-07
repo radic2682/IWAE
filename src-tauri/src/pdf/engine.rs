@@ -148,6 +148,8 @@ pub struct PdfDocMeta {
     pub page_sizes: Vec<(f32, f32)>,
     /// 스캔본 판별. false 면 텍스트 발췌가 원천적으로 불가능하다.
     pub has_text: bool,
+    /// 앞쪽들이 아무것도 그려지지 않은 빈 쪽뿐이다(빈 PDF 만들기로 만든 문서). 글자가 없어도 스캔본이 아니므로 OCR 을 권하지 않는다.
+    pub blank: bool,
     /// 암호(열기 암호든 권한만 막는 소유자 암호든)가 걸린 PDF. PDFium 은 암호를 다시 쓰지 못하므로
     /// 이런 문서를 편집하거나 도구로 다시 쓰면 결과에는 암호·권한 제한이 없다.
     pub encrypted: bool,
@@ -573,6 +575,7 @@ pub struct OpenDocument {
     page_count: i32,
     page_sizes: Vec<(f32, f32)>,
     has_text: bool,
+    blank: bool,
     encrypted: bool,
 }
 
@@ -588,6 +591,32 @@ pub struct PageEditOp {
     /// 지금 회전에 더할 각도(0·90·180·270).
     #[serde(default)]
     pub rotate: i32,
+    /// 있으면 어느 문서의 쪽도 옮기지 않고 이 크기(포인트)의 빈 쪽을 이 자리에 만든다(`source`·`page` 는 무시한다).
+    #[serde(default)]
+    pub blank: Option<BlankPage>,
+}
+
+/// 새로 만들 빈 쪽의 크기. 단위는 PDF 포인트(1/72 인치).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlankPage {
+    pub width: f32,
+    pub height: f32,
+}
+
+/// 빈 쪽 한 변의 허용 범위(포인트). 14400 은 PDF MediaBox 의 법적 최대치다.
+const BLANK_PAGE_MIN_PT: f32 = 10.0;
+const BLANK_PAGE_MAX_PT: f32 = 14400.0;
+/// 새 빈 PDF 의 쪽 수 상한.
+pub const BLANK_PDF_MAX_PAGES: i32 = 500;
+
+fn check_blank_size(blank: BlankPage) -> Result<(), String> {
+    let ok = |value: f32| value.is_finite() && (BLANK_PAGE_MIN_PT..=BLANK_PAGE_MAX_PT).contains(&value);
+    if ok(blank.width) && ok(blank.height) {
+        Ok(())
+    } else {
+        Err(tr!("빈 쪽의 크기가 올바르지 않습니다", "The blank page size is not valid"))
+    }
 }
 
 fn rotation_degrees(rotation: PdfPageRenderRotation) -> i32 {
@@ -624,6 +653,7 @@ impl OpenDocument {
             page_count: self.page_count,
             page_sizes: self.page_sizes.clone(),
             has_text: self.has_text,
+            blank: self.blank,
             encrypted: self.encrypted,
         }
     }
@@ -1548,6 +1578,18 @@ impl PdfEngine {
         let mut others: HashMap<String, PdfDocument<'static>> = HashMap::new();
         for (index, op) in plan.iter().enumerate() {
             let destination = index as PdfPageIndex;
+            if let Some(blank) = op.blank {
+                check_blank_size(blank)?;
+                let size = PdfPagePaperSize::new_custom(PdfPoints::new(blank.width), PdfPoints::new(blank.height));
+                let mut page = output
+                    .pages_mut()
+                    .create_page_at_index(size, destination)
+                    .map_err(|err| tr!("빈 쪽을 만들지 못했습니다: {err}", "Could not create a blank page: {err}"))?;
+                if op.rotate.rem_euclid(360) != 0 {
+                    page.set_rotation(rotation_from_degrees(op.rotate));
+                }
+                continue;
+            }
             let result = match &op.source {
                 None => output.pages_mut().copy_page_from_document(source, op.page, destination),
                 Some(path) => {
@@ -1572,6 +1614,51 @@ impl PdfEngine {
         output
             .save_to_bytes()
             .map_err(|err| tr!("편집한 PDF 를 저장하지 못했습니다: {err}", "Could not save the edited PDF: {err}"))
+    }
+
+    /// 빈 쪽만 있는 새 PDF 를 `path` 에 쓴다. 이미 있는 파일은 덮어쓰지 않는다.
+    /// 같은 크기·쪽 수여도 파일마다 달라야 한다(라이브러리가 SHA-256 으로 같은 PDF 를 합친다): 끝에 만든 때와 무작위 id 를 주석으로 붙인다.
+    pub fn create_blank_pdf(&self, path: &Path, width_pt: f32, height_pt: f32, pages: i32) -> Result<(), String> {
+        let blank = BlankPage { width: width_pt, height: height_pt };
+        check_blank_size(blank)?;
+        if !(1..=BLANK_PDF_MAX_PAGES).contains(&pages) {
+            return Err(tr!("쪽 수는 1쪽에서 {max}쪽까지입니다", "The page count must be 1 to {max}", max = BLANK_PDF_MAX_PAGES));
+        }
+        let mut output = self
+            .pdfium
+            .create_new_pdf()
+            .map_err(|err| tr!("새 PDF 를 만들지 못했습니다: {err}", "Could not create a new PDF: {err}"))?;
+        for index in 0..pages {
+            let size = PdfPagePaperSize::new_custom(PdfPoints::new(width_pt), PdfPoints::new(height_pt));
+            output
+                .pages_mut()
+                .create_page_at_index(size, index as PdfPageIndex)
+                .map_err(|err| tr!("빈 쪽을 만들지 못했습니다: {err}", "Could not create a blank page: {err}"))?;
+        }
+        let mut bytes = output
+            .save_to_bytes()
+            .map_err(|err| tr!("PDF 를 저장하지 못했습니다: {err}", "Could not save the PDF: {err}"))?;
+        let mut id = [0u8; 16];
+        getrandom::fill(&mut id).map_err(|err| tr!("난수를 얻지 못했습니다: {err}", "Could not get random bytes: {err}"))?;
+        let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or(0);
+        // %%EOF 뒤의 주석 줄은 읽는 쪽이 건너뛴다(증분 저장도 이 뒤에 덧붙인다)
+        bytes.extend_from_slice(format!("\n%IWAE-blank {stamp} {id}\n").as_bytes());
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::AlreadyExists {
+                tr!("같은 이름의 파일이 이미 있습니다", "A file with that name already exists")
+            } else {
+                tr!("파일을 만들지 못했습니다: {err}", "Could not create the file: {err}")
+            }
+        })?;
+        std::io::Write::write_all(&mut file, &bytes).map_err(|err| {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            tr!("파일을 쓰지 못했습니다: {err}", "Could not write the file: {err}")
+        })
     }
 
     /// `pdfium.dll` 을 찾아 바인딩한다. 실패하면 사람이 읽을 수 있는 오류를 돌려준다 —
@@ -1797,6 +1884,7 @@ impl PdfEngine {
         }
 
         let has_text = probe_has_text(pages);
+        let blank = !has_text && probe_is_blank(pages);
         let encrypted = is_encrypted(&document);
 
         Ok(OpenDocument {
@@ -1807,6 +1895,7 @@ impl PdfEngine {
             page_count,
             page_sizes,
             has_text,
+            blank,
             encrypted,
         })
     }
@@ -1863,6 +1952,12 @@ fn probe_has_text(pages: &PdfPages) -> bool {
     image_pages * 2 <= probed
 }
 
+/// 앞쪽들([`TEXT_PROBE_PAGES`])에 그려진 것이 하나도 없는가. 쪽을 못 읽으면 빈 쪽으로 치지 않는다.
+fn probe_is_blank(pages: &PdfPages) -> bool {
+    let probe = TEXT_PROBE_PAGES.min(pages.len());
+    probe > 0 && (0..probe).all(|index| pages.get(index).map(|page| page.objects().is_empty()).unwrap_or(false))
+}
+
 /// 쪽 넓이의 [`IMAGE_DOMINATED_COVERAGE`] 이상을 덮는 그림이 있는가
 fn page_is_image_dominated(page: &PdfPage) -> bool {
     let area = page.width().value * page.height().value;
@@ -1892,6 +1987,7 @@ pub fn title_for_file(path: &Path) -> String {
 ///
 /// 경로가 아니라 내용으로 문서를 식별한다 — 같은 스펙 PDF 를 다른 폴더에 복사해 두어도
 /// 노트가 가리키는 출처는 하나여야 하기 때문이다.
+#[derive(Clone)]
 pub struct FileIdentity {
     pub doc_id: String,
     pub sha256: String,

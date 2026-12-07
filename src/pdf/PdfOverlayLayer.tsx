@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   createInk, createLine, createShape, createTextBox, dashArray, dashOf, dashPatch, inkPath, isMeaningfulLine, shapeBox, snapLineEnd, textFillColor, SHAPE_MIN_SIZE, TEXT_BOX_MIN_WIDTH,
-  type OverlayColor, type OverlayPatch, type PdfInk, type PdfLine, type PdfOverlay, type PdfShape, type PdfTextBox,
+  type OverlayColor, type OverlayPatch, type PdfImageBox, type PdfInk, type PdfLine, type PdfOverlay, type PdfShape, type PdfTextBox,
 } from '../core/pdfOverlays'
+import { naturalImageBox, resizeImageBox, type Size } from '../core/pdfImages'
 import { overlayFontCss } from '../core/overlayFonts'
 import type { BoxPageLayout } from './PdfBoxMemos'
 import type { ToolStyle } from './overlayToolStore'
-import { TextB, Trash, PaintBucket, BoundingBox, ArrowRight, ArrowsHorizontal } from '@phosphor-icons/react'
+import { TextB, Trash, PaintBucket, BoundingBox, ArrowRight, ArrowsHorizontal, CornersOut } from '@phosphor-icons/react'
 import '../ui/pdf-overlay.css'
 import { t } from '../i18n'
 
@@ -46,6 +47,8 @@ interface PdfOverlayLayerProps {
   /** 서식 가져오기(스포이트) 중인가: 켜져 있으면 누른 곳을 onSamplePick 에 넘기고 다른 동작은 하지 않는다 */
   readonly sampling?: boolean
   readonly onSamplePick?: (pick: SamplePick) => void
+  /** 그림 상자의 그림 파일(Vault 기준 경로) → 화면에 보일 주소. 없으면 그림 상자는 빈 틀로 보인다 */
+  readonly loadImage?: (src: string) => Promise<string | null>
 }
 
 type Point = { x: number; y: number }
@@ -67,8 +70,12 @@ function arrowHead(line: PdfLine, start = false): [Point, Point] {
  * PDF 위에 직접 쓰는 글 상자와 선(덮개 층). 편집 모드에서 글 상자 도구는 누른 자리에, 선·화살표 도구는 끌어서 그린다(Shift 면 수평·수직·45°).
  * 만든 것은 눌러 고르고 끌어 옮기며, 고르면 위에 속성 막대(색·크기·굵기·화살표·지우기)가 뜬다. Delete 로도 지운다.
  */
-export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, editMode, tool, style, onAdd, onUpdate, onRemove, onErasePoint, selectedId: controlledSelected, onSelect, sampling = false, onSamplePick }: PdfOverlayLayerProps) {
+export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, editMode, tool, style, onAdd, onUpdate, onRemove, onErasePoint, selectedId: controlledSelected, onSelect, sampling = false, onSamplePick, loadImage }: PdfOverlayLayerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
+  // 그림 상자 그림의 원래 픽셀 크기(「원래 크기」 단추가 쓴다). 그림을 읽을 때 채운다
+  const naturalSizes = useRef(new Map<string, Size>())
+  // 크기를 처음 알게 되면 다시 그려 「원래 크기」 단추를 켠다(ref 만 바꾸면 단추가 꺼진 채 남는다)
+  const [, bumpNatural] = useState(0)
   const [ownSelected, setOwnSelected] = useState<string | null>(null)
   const selectedId = controlledSelected === undefined ? ownSelected : controlledSelected
   const setSelectedId = (id: string | null) => {
@@ -183,6 +190,9 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
     return true
   }
 
+  /** 새 글 상자의 서식(지금 글 상자 도구에 기억된 것) */
+  const newTextInit = () => ({ color: style.color, size: style.textSize, ...(style.bold ? { bold: true } : {}), ...(style.textFill === 'none' ? {} : { fill: style.textFill }), ...(style.border ? { border: true, ...(style.textBorderColor === '' ? {} : { borderColor: style.textBorderColor }) } : {}), ...(style.textFont === '' ? {} : { font: style.textFont }) })
+
   // 빈 곳을 누르면: 글 상자는 그 자리에 만들고, 선은 끌어서 그린다. 만든 것이 없는 자리면 고른 것을 푼다
   const handleSurfaceDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!editMode || event.button !== 0 || event.target !== event.currentTarget) return
@@ -204,7 +214,7 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
       const from = hit.point
       const target = event.currentTarget
       target.setPointerCapture?.(event.pointerId)
-      const textInit = { color: style.color, size: style.textSize, ...(style.bold ? { bold: true } : {}), ...(style.textFill === 'none' ? {} : { fill: style.textFill }), ...(style.border ? { border: true, ...(style.textBorderColor === '' ? {} : { borderColor: style.textBorderColor }) } : {}), ...(style.textFont === '' ? {} : { font: style.textFont }) }
+      const textInit = newTextInit()
       setDrawing({ page, from, to: from, textBox: true })
       const onTextMove = (moveEvent: PointerEvent) => {
         const at = pageAt(moveEvent.clientX, moveEvent.clientY)
@@ -322,6 +332,13 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
       if (overlay.kind === 'ink') {
         return { points: overlay.points.map(([x, y]) => [x + dx, y + dy] as const) }
       }
+      if (overlay.kind === 'image') {
+        // 네 모서리 손잡이: 맞은편 모서리를 붙든 채 비율을 지키며 크기를 바꾼다(Shift 면 자유롭게). 몸통: 옮기기(쪽 안에서만)
+        if (mode === 'nw' || mode === 'ne' || mode === 'sw' || mode === 'se') {
+          return pageSize === undefined ? {} : resizeImageBox(overlay, mode, dx, dy, !shift, { width: pageSize[0], height: pageSize[1] })
+        }
+        return pageSize === undefined ? { x: overlay.x + dx, y: overlay.y + dy } : { x: Math.min(Math.max(overlay.x + dx, 0), Math.max(pageSize[0] - overlay.w, 0)), y: Math.min(Math.max(overlay.y + dy, 0), Math.max(pageSize[1] - overlay.h, 0)) }
+      }
       if (overlay.kind === 'shape') {
         // 네 모서리 손잡이: 맞은편 모서리를 붙든 채 크기를 바꾼다(Shift 면 정사각형·원). 몸통: 옮기기
         if (mode === 'nw' || mode === 'ne' || mode === 'sw' || mode === 'se' || mode === 'resize') {
@@ -363,6 +380,14 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
 
   const shown = [...overlays, ...(draft === null ? [] : [draft])].map((item) => moving?.id === item.id ? { ...item, ...moving.patch } as PdfOverlay : item)
 
+  /** 글 도구로 이미 고른 그림을 한 번 눌렀을 때: 그 자리에 새 글 상자를 만든다(그림 위에 글을 적을 수 있게) */
+  const startTextAt = (page: number, point: Point) => {
+    const box = createTextBox(page, point.x, point.y, newTextInit())
+    setDraft(box)
+    setSelectedId(box.id)
+    setEditingId(box.id)
+  }
+
   return (
     <div
       ref={rootRef}
@@ -372,6 +397,57 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
       onPointerDown={handleSurfaceDown}
       onPointerDownCapture={(event) => { if (!handleSamplingDown(event)) handleEraserDown(event) }}
     >
+      {shown.filter((item): item is PdfImageBox => item.kind === 'image').map((box) => {
+        const layout = layoutOf(box.page)
+        const size = pageSizes[box.page]
+        if (layout === undefined || size === undefined || size[0] <= 0) return null
+        const scale = layout.width / size[0]
+        const selected = editMode && selectedId === box.id
+        return (
+          <div
+            key={box.id}
+            className={`pdf-overlay-image${selected ? ' pdf-overlay-image-selected' : ''}`}
+            data-overlay-id={box.id}
+            role="img"
+            aria-label={box.alt === undefined || box.alt === '' ? t('그림 상자') : box.alt}
+            style={{ left: layout.left + box.x * scale, top: layout.top + box.y * scale, width: box.w * scale, height: box.h * scale }}
+            onPointerDown={(event) => {
+              if (!editMode || tool === 'eraser') return
+              const wasSelected = selectedId === box.id
+              const at = pageAt(event.clientX, event.clientY)
+              startMove(event, box, scale)
+              // 글 도구로 이미 고른 그림을 끌지 않고 눌렀다 떼면 그 자리에 글 상자를 만든다
+              if (tool === 'text' && wasSelected && at !== null) {
+                const origin = { x: event.clientX, y: event.clientY }
+                const onUp = (upEvent: PointerEvent) => {
+                  window.removeEventListener('pointerup', onUp)
+                  window.removeEventListener('pointercancel', onUp)
+                  if (upEvent.type === 'pointerup' && Math.hypot(upEvent.clientX - origin.x, upEvent.clientY - origin.y) < 4) startTextAt(at.page, at.point)
+                }
+                window.addEventListener('pointerup', onUp)
+                window.addEventListener('pointercancel', onUp)
+              }
+            }}
+          >
+            <PdfImageView src={box.src} loadImage={loadImage} onNatural={(natural) => {
+              const known = naturalSizes.current.get(box.src)
+              if (known?.w === natural.w && known.h === natural.h) return
+              naturalSizes.current.set(box.src, natural)
+              bumpNatural((count) => count + 1)
+            }} />
+            {selected ? (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+              <span
+                key={corner}
+                className={`pdf-overlay-image-corner pdf-overlay-image-corner-${corner}`}
+                role="separator"
+                aria-label={t('그림 크기 조절')}
+                onPointerDown={(event) => startMove(event, box, scale, corner)}
+              />
+            )) : null}
+          </div>
+        )
+      })}
+
       <svg className="pdf-overlay-lines" width={width} height={height} aria-hidden="true">
         {shown.filter((item): item is PdfShape => item.kind === 'shape').map((shape) => {
           const layout = layoutOf(shape.page)
@@ -609,6 +685,7 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
         if (layout === undefined || size === undefined || size[0] <= 0) return null
         const scale = layout.width / size[0]
         const left = layout.left + (item.kind === 'line' ? Math.min(item.x1, item.x2) : item.x) * scale
+        const pageSize = size
         const top = layout.top + (item.kind === 'line' ? Math.min(item.y1, item.y2) : item.y) * scale
         const update = (patch: OverlayPatch) => onUpdate(item.id, patch)
         return (
@@ -618,6 +695,20 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
                 <button type="button" className={`pdf-overlay-mini-btn${item.bold === true ? ' pdf-overlay-mini-on' : ''}`} aria-label={t('굵게')} aria-pressed={item.bold === true} title={t('굵게')} onClick={() => update({ bold: item.bold !== true })}><TextB size={14} weight="bold" /></button>
                 <button type="button" className={`pdf-overlay-mini-btn${item.fill !== undefined ? ' pdf-overlay-mini-on' : ''}`} aria-label={t('바탕')} title={t('바탕: 없음 → 흰색 → 노랑')} onClick={() => update({ fill: item.fill === undefined ? 'white' : item.fill === 'white' ? 'yellow' : undefined })}><span className="pdf-overlay-mini-swatch" style={{ background: item.fill === undefined ? 'transparent' : textFillColor(item.fill) }} /></button>
                 <button type="button" className={`pdf-overlay-mini-btn${item.border === true ? ' pdf-overlay-mini-on' : ''}`} aria-label={t('테두리')} aria-pressed={item.border === true} title={t('테두리')} onClick={() => update({ border: item.border !== true })}><BoundingBox size={14} /></button>
+              </>
+            ) : item.kind === 'image' ? (
+              <>
+                <button
+                  type="button"
+                  className="pdf-overlay-mini-btn"
+                  aria-label={t('원래 크기')}
+                  title={t('원래 크기')}
+                  disabled={!naturalSizes.current.has(item.src)}
+                  onClick={() => {
+                    const natural = naturalSizes.current.get(item.src)
+                    if (natural !== undefined) update(naturalImageBox(item, natural, { width: pageSize[0], height: pageSize[1] }))
+                  }}
+                ><CornersOut size={14} /></button>
               </>
             ) : item.kind === 'shape' ? (
               <>
@@ -637,6 +728,19 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
       })() : null}
     </div>
   )
+}
+
+/** 그림 상자 안의 그림. 파일을 읽어 오는 동안은 빈 틀이고, 못 읽으면 틀만 남는다 */
+function PdfImageView({ src, loadImage, onNatural }: { readonly src: string; readonly loadImage?: (src: string) => Promise<string | null>; readonly onNatural: (size: Size) => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    setUrl(null)
+    if (loadImage !== undefined) void loadImage(src).then((value) => { if (active) setUrl(value) }, () => undefined)
+    return () => { active = false }
+  }, [src, loadImage])
+  if (url === null) return null
+  return <img src={url} alt="" draggable={false} onLoad={(event) => { if (event.currentTarget.naturalWidth > 0) onNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight }) }} />
 }
 
 /** 글 상자 안 글쓰기(일반 글). 다른 곳을 누르거나 Esc 면 끝난다 */

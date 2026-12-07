@@ -346,6 +346,8 @@ export interface AddPdfDialogProps {
   readonly currentFolder: string
   readonly folderChoices: readonly string[]
   readonly onChoose: (choice: PdfAddChoice) => void
+  /** 있으면 「빈 PDF 만들기…」 단추를 보인다. 고른 폴더를 넘긴다 */
+  readonly onCreateBlank?: (folderPath: string) => void
   readonly onClose: () => void
 }
 
@@ -353,7 +355,7 @@ export interface AddPdfDialogProps {
  * 문서 추가. 넣을 폴더를 목록에서 고르고(지금 보는 폴더가 미리 골라져 있다) 「파일 골라 복사」를 누르면 파일 대화상자가 열린다(App).
  * 원본 위치 참조는 잘 쓰지 않으니 아래 작은 글 단추로 둔다.
  */
-export function AddPdfDialog({ currentFolder, folderChoices, onChoose, onClose }: AddPdfDialogProps) {
+export function AddPdfDialog({ currentFolder, folderChoices, onChoose, onCreateBlank, onClose }: AddPdfDialogProps) {
   const [target, setTarget] = useState(currentFolder)
   const listRef = useRef<HTMLDivElement>(null)
   // 골라진 폴더가 보이게 한 번 굴린다
@@ -401,10 +403,19 @@ export function AddPdfDialog({ currentFolder, folderChoices, onChoose, onClose }
         </div>
       </div>
       <div className="side-dialog-foot side-add-foot">
-        <button type="button" className="side-dialog-link" onClick={() => choose({ kind: 'reference' })}>
-          <LinkSimple size={13} aria-hidden="true" />
-          {t('복사하지 않고 원본 위치를 참조')}
-        </button>
+        {/* 작은 글 단추들은 왼쪽에 위아래로 쌓는다: 한 줄에 넷을 두면 오른쪽 단추가 두 줄로 꺾인다 */}
+        <div className="side-dialog-links">
+          <button type="button" className="side-dialog-link" onClick={() => choose({ kind: 'reference' })}>
+            <LinkSimple size={13} aria-hidden="true" />
+            {t('복사하지 않고 원본 위치를 참조')}
+          </button>
+          {onCreateBlank === undefined ? null : (
+            <button type="button" className="side-dialog-link" onClick={() => { onCreateBlank(target); onClose() }}>
+              <FilePlus size={13} aria-hidden="true" />
+              {t('빈 PDF 만들기…')}
+            </button>
+          )}
+        </div>
         <button type="button" className="side-dialog-secondary" onClick={onClose}>{t('취소')}</button>
         <button type="button" className="side-dialog-primary" onClick={() => choose({ kind: 'copy-another-folder', folderPath: target })}>
           <Copy size={14} aria-hidden="true" />

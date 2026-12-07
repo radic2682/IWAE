@@ -1,7 +1,7 @@
 import { t } from '../../i18n'
 import { useStableCallback } from '../../ui/useStableCallback'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowArcLeft, ArrowArcRight, ArrowLeft, CaretLeft, CaretRight, FilePlus, Trash } from '@phosphor-icons/react'
+import { ArrowArcLeft, ArrowArcRight, ArrowLeft, CaretLeft, CaretRight, FileDashed, FilePlus, Plus, Trash } from '@phosphor-icons/react'
 import { openPdf, pageImageUrl, pickPdfFile } from '../../bridge/pdf'
 import {
   initialPageItems,
@@ -25,7 +25,32 @@ import {
 import '../../ui/page-edit.css'
 
 /** 화면의 쪽 하나. 끼워 넣은 쪽은 그 PDF 의 docId 로 그림을 그린다 */
-type DialogItem = PageEditItem & { readonly thumbDocId: string; /** 다른 PDF 에서 끌어 온 저장 전 쪽 */ readonly pending?: boolean }
+type DialogItem = PageEditItem & {
+  readonly thumbDocId: string
+  /** 다른 PDF 에서 끌어 온 저장 전 쪽, 또는 새 빈 쪽 */
+  readonly pending?: boolean
+  /** 끼워 넣은 쪽의 원래 크기(포인트). 뒤에 빈 쪽을 넣을 때 그 크기를 따른다 */
+  readonly size?: readonly [number, number]
+}
+
+/** 크기를 알 수 없을 때 빈 쪽의 크기: A4(포인트) */
+const FALLBACK_BLANK: readonly [number, number] = [595.28, 841.89]
+
+/** 흰 쪽 그림의 칸 크기(px): 일반 칸 132×170, 옆으로 돌린 쪽은 128 정사각 안에 맞춘다 */
+function blankThumbBox(blank: { readonly width: number; readonly height: number }, quarter: boolean): { width: number; height: number } {
+  const [maxWidth, maxHeight] = quarter ? [128, 128] : [THUMB_WIDTH, 170]
+  const fit = Math.min(maxWidth / blank.width, maxHeight / blank.height)
+  return { width: Math.round(blank.width * fit), height: Math.round(blank.height * fit) }
+}
+
+/** 돌린 뒤 화면에 보이는 쪽의 크기. 모르면 null */
+function shownSize(item: DialogItem, ownSizes: readonly (readonly [number, number])[]): readonly [number, number] | null {
+  const base: readonly [number, number] | undefined = item.blank !== undefined
+    ? [item.blank.width, item.blank.height]
+    : item.size ?? (item.source === undefined ? ownSizes[item.page] : undefined)
+  if (base === undefined) return null
+  return Math.abs(item.rotate) % 180 === 90 ? [base[1], base[0]] : base
+}
 
 interface PageEditDraft {
   readonly pageCount: number
@@ -39,6 +64,8 @@ interface PageEditDialogProps {
   docId: string
   title: string
   pageCount: number
+  /** 쪽마다 (폭, 높이) 포인트. 빈 쪽을 넣을 때 앞 쪽의 크기를 따르는 데 쓴다 */
+  pageSizes?: readonly (readonly [number, number])[]
   /** 이 PDF 파일의 경로. 있어야 쪽을 다른 PDF 로 끌어 갈 수 있다 */
   sourcePath?: string
   /** 덮기 전 원본이 Vault 의 .iwae/history 에 남는가(Vault 밖 PDF 는 이 PC 의 앱 폴더). 기본 true */
@@ -53,7 +80,7 @@ interface PageEditDialogProps {
  * 저장하면 원본 PDF 를 덮어쓰고(원본은 .iwae/history/pdf-edits 에 남는다) 형광펜·책갈피·
  * 노트 출처를 새 쪽으로 옮긴다.
  */
-export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVault = true, onCancel, onSave }: PageEditDialogProps) {
+export function PageEditDialog({ docId, title, pageCount, pageSizes = [], sourcePath, backupInVault = true, onCancel, onSave }: PageEditDialogProps) {
   const [items, setItems] = useState<DialogItem[]>(() => {
     // 다른 PDF 로 끌어 가려고 잠깐 이 화면을 떠났다 돌아오면 하던 편집을 되살린다
     const draft = takePageEditDraft<PageEditDraft>(docId)
@@ -69,6 +96,7 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
   const itemsRef = useRef(items)
   itemsRef.current = items
   const closedRef = useRef(false)
+  const blankCounter = useRef(0)
   const gridRef = useRef<HTMLDivElement>(null)
   const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
 
@@ -77,7 +105,7 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
     [items, selected],
   )
   const removedCount = useMemo(() => {
-    const kept = new Set(items.filter((item) => item.source === undefined).map((item) => item.page))
+    const kept = new Set(items.filter((item) => item.source === undefined && item.blank === undefined).map((item) => item.page))
     return pageCount - kept.size
   }, [items, pageCount])
 
@@ -179,6 +207,32 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
     setSelected(new Set())
   }
 
+  /** 새 빈 쪽을 items 의 afterIndex 뒤(-1 이면 맨 앞)에 넣는다. 크기는 그 앞 쪽(맨 앞이면 첫 쪽)을 따른다 */
+  const insertBlankAfter = (afterIndex: number) => {
+    const current = itemsRef.current
+    const follow = current[Math.min(Math.max(afterIndex, 0), current.length - 1)]
+    const [width, height] = (follow === undefined ? null : shownSize(follow, pageSizes))
+      ?? current.map((item) => shownSize(item, pageSizes)).find((size) => size !== null)
+      ?? FALLBACK_BLANK
+    blankCounter.current += 1
+    const item: DialogItem = {
+      key: `blank:${Date.now()}:${blankCounter.current}`,
+      page: 0,
+      rotate: 0,
+      blank: { width, height },
+      thumbDocId: docId,
+      pending: true,
+    }
+    const at = Math.min(Math.max(afterIndex + 1, 0), current.length)
+    setItems([...current.slice(0, at), item, ...current.slice(at)])
+    setSelected(new Set([item.key]))
+    setAnchorKey(item.key)
+    setMessage(t('빈 쪽을 넣었습니다. 저장해야 이 PDF에 들어가고, 취소하면 사라집니다.'))
+    requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-item-key="${item.key}"]`)?.scrollIntoView?.({ block: 'nearest' }))
+  }
+  /** 도구줄 「빈 쪽 넣기」: 고른 쪽 중 마지막 뒤, 고른 것이 없으면 맨 뒤 */
+  const insertBlankAtSelection = () => insertBlankAfter(selectedIndexes.length > 0 ? selectedIndexes[selectedIndexes.length - 1]! : items.length - 1)
+
   const insertFromPdf = async () => {
     try {
       const path = await pickPdfFile()
@@ -194,6 +248,7 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
         rotate: 0,
         sourceTitle: name,
         thumbDocId: meta.docId,
+        ...(meta.pageSizes[page] === undefined ? {} : { size: meta.pageSizes[page] }),
       }))
       setItems((current) => [...current.slice(0, after), ...inserted, ...current.slice(after)])
       setSelected(new Set(inserted.map((item) => item.key)))
@@ -210,7 +265,8 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
     const own = sourcePath === undefined ? null : { path: sourcePath, title, docId }
     startPageDrag(event, event.currentTarget, {
       docId,
-      pages: own === null ? null : moving.map((at) => draggedPageOf(items[at]!, own)),
+      // 새 빈 쪽은 파일에 없으니 다른 PDF 로 끌어 갈 수 없다(순서만 바꾼다)
+      pages: own === null || moving.some((at) => items[at]!.blank !== undefined) ? null : moving.map((at) => draggedPageOf(items[at]!, own)),
       onReorder: (to) => setItems((current) => moveItems(current, moving, to)),
     })
   }
@@ -255,6 +311,7 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
           <button type="button" disabled={selected.size === 0} onClick={() => shift(-1)} title={t('한 쪽 앞으로')}><CaretLeft size={16} aria-hidden="true" /> {t('앞으로')}</button>
           <button type="button" disabled={selected.size === 0} onClick={() => shift(1)} title={t('한 쪽 뒤로')}>{t('뒤로')} <CaretRight size={16} aria-hidden="true" /></button>
           <span className="page-edit-sep" />
+          <button type="button" onClick={insertBlankAtSelection} title={t('고른 쪽 뒤에 빈 쪽 넣기')}><FileDashed size={16} aria-hidden="true" /> {t('빈 쪽 넣기')}</button>
           <button type="button" onClick={() => void insertFromPdf()} title={t('고른 쪽 뒤에 다른 PDF 쪽 넣기')}><FilePlus size={16} aria-hidden="true" /> {t('다른 PDF 쪽 넣기')}</button>
           <button type="button" disabled={selected.size === 0} onClick={remove} title={t('고른 쪽 빼기')}><Trash size={16} aria-hidden="true" /> {t('빼기')}</button>
           <span className="page-edit-count">{t('{count}쪽', { count: items.length })}{selected.size > 0 ? ` · ${t('{count}쪽 고름', { count: selected.size })}` : ''}</span>
@@ -278,23 +335,42 @@ export function PageEditDialog({ docId, title, pageCount, sourcePath, backupInVa
                 onPointerDown={(event) => startDrag(event, item, index)}
               >
                 {/* 옆으로 돌린 쪽(90°·270°)은 돌린 뒤에도 칸 안에 다 들어오게 작게 */}
-                {item.pending === true ? <span className="page-edit-pending-chip">{t('새로 넣음')}</span> : null}
+                {item.pending === true ? <span className="page-edit-pending-chip">{item.blank === undefined ? t('새로 넣음') : t('새 쪽')}</span> : null}
                 <div className={`page-edit-thumb${Math.abs(item.rotate) % 180 === 90 ? ' page-edit-thumb-quarter' : ''}`}>
-                  <img
-                    src={pageImageUrl(item.thumbDocId, item.page, Math.round(THUMB_WIDTH * ratio))}
-                    alt=""
-                    loading="lazy"
-                    draggable={false}
-                    style={{ transform: `rotate(${item.rotate}deg)` }}
-                  />
+                  {item.blank === undefined ? (
+                    <img
+                      src={pageImageUrl(item.thumbDocId, item.page, Math.round(THUMB_WIDTH * ratio))}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      style={{ transform: `rotate(${item.rotate}deg)` }}
+                    />
+                  ) : (
+                    // 흰 쪽: 크기 비율만 맞춘다
+                    <div
+                      className="page-edit-blank-thumb"
+                      data-blank-thumb=""
+                      style={{ ...blankThumbBox(item.blank, Math.abs(item.rotate) % 180 === 90), transform: `rotate(${item.rotate}deg)` }}
+                    />
+                  )}
                 </div>
                 <span className="page-edit-label">
                   <b>{index + 1}</b>
-                  {item.source === undefined
-                    ? (item.page === index ? '' : <small>{t('원래 {page}쪽', { page: item.page + 1 })}</small>)
-                    : <small title={item.sourceTitle}>{t('넣음 · {page}쪽', { page: item.page + 1 })}</small>}
+                  {item.blank !== undefined
+                    ? <small>{t('빈 쪽')}</small>
+                    : item.source === undefined
+                      ? (item.page === index ? '' : <small>{t('원래 {page}쪽', { page: item.page + 1 })}</small>)
+                      : <small title={item.sourceTitle}>{t('넣음 · {page}쪽', { page: item.page + 1 })}</small>}
                   {item.rotate !== 0 ? <small>↻{item.rotate}°</small> : null}
                 </span>
+                <button
+                  type="button"
+                  className="page-edit-card-add"
+                  aria-label={t('이 뒤에 빈 쪽 넣기')}
+                  title={t('이 뒤에 빈 쪽 넣기')}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => { event.stopPropagation(); insertBlankAfter(index) }}
+                ><Plus size={12} weight="bold" aria-hidden="true" /></button>
               </div>
             )
           })}

@@ -88,7 +88,7 @@ export const GROUP_7: Readonly<Record<string, string>> = {
   '이 버전': 'This version',
   '비교 버전': 'Compared version',
   '형광펜 (메모는 PDF 주석으로)': 'Highlights (notes become PDF annotations)',
-  '글 상자 · 펜 · 선 · 도형': 'Text boxes · pen · lines · shapes',
+  '글 상자 · 그림 · 펜 · 선 · 도형': 'Text boxes · images · pen · lines · shapes',
   '영역 · 박스 메모 (붙임 쪽지로)': 'Areas · box notes (as sticky notes)',
   '가리기 (그 자리 글자를 정말 지움)': 'Redactions (really removes the text underneath)',
   'IWAE에서 단 표시를 PDF에 넣은 사본을 만듭니다. 다른 PDF 프로그램에서도 보이므로 공유할 때 씁니다. 원본은 바뀌지 않습니다.': 'Makes a copy with the marks added in IWAE baked into the PDF. They show in other PDF programs too, so use it for sharing. The original is untouched.',

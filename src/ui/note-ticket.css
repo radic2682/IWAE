@@ -285,9 +285,15 @@ body.note-block-dragging .note-block-tabs { display: none; }
   .pane-doc .pdf-memo-bar-scroll .note-block:is(:hover, :focus-within) { anchor-scope: --memo-card; anchor-name: --memo-card; }
   .pane-doc .pdf-memo-bar-scroll .note-block:is(:hover, :focus-within) > .note-block-tabs {
     position: fixed; position-anchor: --memo-card;
-    left: anchor(left); right: anchor(right); bottom: anchor(top);
+    left: anchor(left); right: anchor(right); bottom: auto;
+    /* 카드 위로 22px(탭 높이)이 평소 자리. 카드 윗부분이 스크롤로 탭 줄 아래에 가려지면 fixed 탭이 스크롤 상자 위로 삐져나와
+       칸의 탭 줄 위까지 그려졌다. 그래서 스크롤 상자 위 가장자리 10px 위(맨 위 카드가 평소 걸치는 만큼)를 넘지 못하게 하고,
+       카드가 위로 사라지는 동안은 그 줄에 붙어 있게(머리글처럼) 하되, 카드 아래 끝에서 22px 보다 내려가진 않게 한다(카드를 벗어나지 않게) */
+    top: min(max(calc(anchor(--memo-scroll top) - 10px), calc(anchor(--memo-card top) - 22px)), calc(anchor(--memo-card bottom) - 22px));
   }
-  .pane-doc :is(.pdf-memo-bar-body, .markdown-memo-bar-body) > .pdf-memo-bar-scroll { z-index: 5; }
+  /* 스크롤 상자를 닻으로 삼는다. 칸(본문)마다 닻 이름을 가둬 노트 칸이 여럿이어도 서로의 스크롤 상자를 보지 않게 한다 */
+  .pane-doc :is(.pdf-memo-bar-body, .markdown-memo-bar-body) { anchor-scope: --memo-scroll; }
+  .pane-doc :is(.pdf-memo-bar-body, .markdown-memo-bar-body) > .pdf-memo-bar-scroll { z-index: 5; anchor-name: --memo-scroll; }
 }
 
 /* ---------- 글 블록도 메모 카드와 같은 종이 카드: 같은 바탕 · 모서리 · 안쪽 여백, 테두리 없음 ----------

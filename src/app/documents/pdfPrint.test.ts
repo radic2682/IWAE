@@ -57,3 +57,33 @@ describe('인쇄에 PDF 위 편집 넣기', () => {
     expect(plain.style.borderColor).toBe('')
   })
 })
+
+import { createImageBox } from '../../core/pdfOverlays'
+
+describe('인쇄에 그림 상자 넣기', () => {
+  const src = `.iwae/pdf-images/${'d'.repeat(64)}.png`
+
+  it('그림 상자를 쪽 비율 자리·크기로 찍고 선·글 상자보다 먼저(아래에) 넣는다', () => {
+    const box = createImageBox(0, 61.2, 79.2, 122.4, 158.4, src, '화면')
+    const text = createTextBox(0, 10, 10, { text: '메모' })
+    const wrap = printedPageWithOverlays(document.createElement('img'), [text, box], [612, 792], 190, 277, new Map([[src, 'blob:shot']]))
+    const printed = wrap.querySelector<HTMLImageElement>('img.iwae-print-image')!
+    expect(printed.getAttribute('src')).toBe('blob:shot')
+    expect(printed.alt).toBe('화면')
+    expect(printed.style.left).toBe('10%')
+    expect(printed.style.top).toBe('10%')
+    expect(printed.style.width).toBe('20%')
+    expect(printed.style.height).toBe('20%')
+    const svg = wrap.querySelector('svg')!
+    const textElement = wrap.querySelector('.iwae-print-text')!
+    expect(printed.compareDocumentPosition(svg) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(printed.compareDocumentPosition(textElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('그림을 읽지 못했으면 그 그림 상자만 건너뛴다', () => {
+    const box = createImageBox(0, 0, 0, 50, 50, src)
+    const wrap = printedPageWithOverlays(document.createElement('img'), [box, createTextBox(0, 0, 0, { text: 'x' })], [612, 792], 190, 277)
+    expect(wrap.querySelector('.iwae-print-image')).toBeNull()
+    expect(wrap.querySelector('.iwae-print-text')).not.toBeNull()
+  })
+})

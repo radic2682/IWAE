@@ -1,5 +1,5 @@
 import { pageImageUrl } from '../../bridge/pdf'
-import { inkPath, textFillColor, type PdfLine, type PdfOverlay, type PdfTextBox } from '../../core/pdfOverlays'
+import { inkPath, textFillColor, type PdfImageBox, type PdfLine, type PdfOverlay, type PdfTextBox } from '../../core/pdfOverlays'
 import { overlayFontCss, PRINT_DEFAULT_FONT_CSS } from '../../core/overlayFonts'
 import { addTransientSheet } from '../runtimeStyle'
 
@@ -70,7 +70,12 @@ export async function printPdfPages(
   options: PrintOptions = DEFAULT_PRINT_OPTIONS,
   pageSize?: readonly [number, number],
   /** 쪽마다 크기와 PDF 위 편집(글 상자·선). 주면 편집한 쪽에는 그 내용도 함께 찍는다 */
-  extras?: { readonly pageSizes: readonly (readonly [number, number])[]; readonly overlays: readonly PdfOverlay[] },
+  extras?: {
+    readonly pageSizes: readonly (readonly [number, number])[]
+    readonly overlays: readonly PdfOverlay[]
+    /** 그림 상자의 그림 파일 → 화면 주소(없으면 그림 상자는 찍지 않는다) */
+    readonly loadImage?: (src: string) => Promise<string | null>
+  },
 ): Promise<void> {
   const root = document.createElement('div')
   root.className = 'iwae-print-root'
@@ -81,6 +86,15 @@ export async function printPdfPages(
   const printMargin = Math.min(options.marginMm, Math.min(printPaperWidth, printPaperHeight) / 2 - 10)
   const sheetWidthMm = printPaperWidth - printMargin * 2
   const sheetHeightMm = printPaperHeight - printMargin * 2 - 0.5
+  // 찍을 쪽의 그림 상자 그림을 먼저 읽어 둔다(같은 그림은 한 번만)
+  const imageUrls = new Map<string, string>()
+  if (extras?.loadImage !== undefined) {
+    const wanted = new Set(extras.overlays.flatMap((item) => (item.kind === 'image' && pages.includes(item.page) ? [item.src] : [])))
+    await Promise.all([...wanted].map(async (src) => {
+      const url = await extras.loadImage?.(src).catch(() => null)
+      if (url != null) imageUrls.set(src, url)
+    }))
+  }
   const images = pages.map((page) => {
     const sheet = document.createElement('div')
     sheet.className = 'iwae-print-sheet'
@@ -90,7 +104,7 @@ export async function printPdfPages(
     const onPage = extras?.overlays.filter((item) => item.page === page) ?? []
     const size = extras?.pageSizes[page]
     if (onPage.length > 0 && size !== undefined && size[0] > 0 && size[1] > 0) {
-      sheet.appendChild(printedPageWithOverlays(image, onPage, size, sheetWidthMm, sheetHeightMm))
+      sheet.appendChild(printedPageWithOverlays(image, onPage, size, sheetWidthMm, sheetHeightMm, imageUrls))
     } else {
       sheet.appendChild(image)
     }
@@ -108,7 +122,7 @@ export async function printPdfPages(
     `@media print { .iwae-print-sheet { width: ${paperWidth - margin * 2}mm; height: ${paperHeight - margin * 2 - 0.5}mm; } }`,
   ].join(' '))
   document.body.appendChild(root)
-  await Promise.all(images.map((image) => image.decode().catch(() => undefined)))
+  await Promise.all([...images, ...Array.from(root.querySelectorAll<HTMLImageElement>('.iwae-print-image'))].map((image) => image.decode().catch(() => undefined)))
   const previousTitle = document.title
   document.title = title
   document.documentElement.classList.add('iwae-printing')
@@ -137,6 +151,8 @@ export function printedPageWithOverlays(
   pageSize: readonly [number, number],
   sheetWidthMm: number,
   sheetHeightMm: number,
+  /** 그림 상자의 그림 파일 → 화면 주소 */
+  imageUrls: ReadonlyMap<string, string> = new Map(),
 ): HTMLElement {
   const [pageW, pageH] = pageSize
   const fitWidth = Math.min(sheetWidthMm, sheetHeightMm * (pageW / pageH))
@@ -148,6 +164,14 @@ export function printedPageWithOverlays(
   wrap.style.height = `${fitHeight}mm`
   image.className = 'iwae-print-page-image'
   wrap.appendChild(image)
+
+  // 그림 상자는 선·글 상자보다 아래에 깐다(스크린샷 위에 표시한 것이 보이게)
+  for (const item of overlays) {
+    if (item.kind === 'image') {
+      const url = imageUrls.get(item.src)
+      if (url !== undefined) wrap.appendChild(printedImage(item, url, pageW, pageH))
+    }
+  }
 
   const svgNs = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(svgNs, 'svg')
@@ -204,6 +228,18 @@ function appendPrintedLine(svg: Element, ns: string, line: PdfLine) {
     head.setAttribute('stroke-linejoin', 'round')
     svg.appendChild(head)
   }
+}
+
+function printedImage(box: PdfImageBox, url: string, pageW: number, pageH: number): HTMLImageElement {
+  const element = document.createElement('img')
+  element.className = 'iwae-print-image'
+  element.alt = box.alt ?? ''
+  element.src = url
+  element.style.left = `${(box.x / pageW) * 100}%`
+  element.style.top = `${(box.y / pageH) * 100}%`
+  element.style.width = `${(box.w / pageW) * 100}%`
+  element.style.height = `${(box.h / pageH) * 100}%`
+  return element
 }
 
 function printedText(box: PdfTextBox, pageW: number, pageH: number, mmPerPoint: number): HTMLElement {

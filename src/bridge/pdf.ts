@@ -48,6 +48,8 @@ export interface PdfDocMeta {
   pageSizes: readonly (readonly [number, number])[]
   /** false 면 스캔본이다 — 텍스트 발췌가 원천적으로 불가능하다(M5). */
   hasText: boolean
+  /** 앞쪽이 아무것도 없는 빈 쪽뿐이다(빈 PDF 만들기로 만든 문서). 글자가 없어도 스캔본이 아니라 OCR 을 권하지 않는다 */
+  blank?: boolean
   /** 암호가 걸린 PDF(열기 암호든 권한만 막는 소유자 암호든). 쪽 편집은 되지만 암호와 권한 제한이 빠진 채 저장된다 */
   encrypted?: boolean
 }
@@ -297,6 +299,14 @@ export interface PdfPageEditOp {
   readonly source?: string
   readonly page: number
   readonly rotate: 0 | 90 | 180 | 270
+  /** 있으면 새 빈 쪽(포인트). source·page 는 무시된다 */
+  readonly blank?: { readonly width: number; readonly height: number }
+}
+
+/** 빈 쪽만 있는 새 PDF 파일을 만든다(크기는 포인트). 이미 있는 파일은 덮어쓰지 않는다 */
+export async function createBlankPdf(path: string, widthPt: number, heightPt: number, pages: number): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke<void>('create_blank_pdf', { path, widthPt, heightPt, pages })
 }
 
 /** 문서가 바뀐 횟수. 쪽 그림 주소에 붙여 예전 그림이 캐시에서 나오지 않게 한다 */
@@ -372,6 +382,7 @@ export type PdfFlatOverlay =
   | { kind: 'line'; page: number; x1: number; y1: number; x2: number; y2: number; color: string; width: number; arrow?: boolean; arrowStart?: boolean; dashed?: boolean; dotted?: boolean }
   | { kind: 'ink'; page: number; points: readonly (readonly [number, number])[]; color: string; width: number }
   | { kind: 'shape'; page: number; shape: 'rect' | 'ellipse'; x: number; y: number; w: number; h: number; color: string; width: number; fill?: boolean; dashed?: boolean; dotted?: boolean }
+  | { kind: 'image'; page: number; x: number; y: number; w: number; h: number; path: string }
 
 export interface PdfRect { x: number; y: number; w: number; h: number }
 
@@ -645,4 +656,15 @@ export async function outsideBackupDir(source: string): Promise<string> {
 export async function outsideSiblingPath(source: string, stem: string, ext: 'pdf' | 'md', subfolder?: string): Promise<string> {
   const { invoke } = await import('@tauri-apps/api/core')
   return invoke<string>('outside_sibling_path', { source, stem, ext, subfolder: subfolder ?? null })
+}
+
+/**
+ * 라이브러리에 등록된 PDF(문서 id → 절대 경로) 목록을 PDF 스레드에 알린다. 통째로 바꾸므로 빈 목록이면 비운다.
+ * 등록된 문서는 열려 있지 않아도 쪽 이미지·글자 요청 때 Rust 가 저절로 열어, 노트만 열어도 발췌·영역 이미지가 그려진다.
+ * 브라우저·테스트(비데스크톱)에서는 아무것도 하지 않는다.
+ */
+export async function registerKnownPdfs(entries: readonly { docId: string; path: string }[]): Promise<void> {
+  if (!isDesktop()) return
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('pdf_register_known', { entries })
 }

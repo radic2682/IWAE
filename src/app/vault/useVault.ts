@@ -23,7 +23,7 @@ import type {
   VaultTreeReorderRequest,
   VaultMarkdownNode,
 } from '../../core/vaultTree'
-import { editPdfPages, invalidateDocument, openPdf, outsideBackupDir, outsideSiblingPath, pageTextIndex, pdfFileHash, pickDocumentFile, pickPdfFile, runPdfTool, type PdfDocMeta, type PdfPageEditOp, type PdfToolOp, type PdfToolResult } from '../../bridge/pdf'
+import { createBlankPdf, editPdfPages, invalidateDocument, openPdf, outsideBackupDir, outsideSiblingPath, pageTextIndex, pdfFileHash, pickDocumentFile, pickPdfFile, runPdfTool, type PdfDocMeta, type PdfPageEditOp, type PdfToolOp, type PdfToolResult } from '../../bridge/pdf'
 import {
   attachPdfToLibrary,
   attachMarkdownReference,
@@ -130,7 +130,8 @@ import {
   type TrashSource,
 } from '../../bridge/vaultFiles'
 import { githubMoveTarget } from '../../bridge/github'
-import { markdownToPdf } from '../../bridge/pdf'
+import { markdownToPdf, registerKnownPdfs } from '../../bridge/pdf'
+import { knownPdfEntries } from './knownPdfs'
 import { isDesktop } from '../../bridge/window'
 import { MARKDOWN_AS_PDF, SPLIT_PANES_ENABLED } from '../../core/features'
 import { markdownPdfHtml, markdownPdfKey } from '../../core/markdownPdf'
@@ -552,6 +553,13 @@ export function useVault(options: UseVaultOptions = {}) {
       return next === current.panes ? current : { ...current, panes: next }
     })
   }, [])
+  // 등록된 PDF 목록(문서 id → 절대 경로)을 PDF 스레드에 알린다: 노트만 열어도(원본 PDF 를 안 열어도) 발췌·영역 이미지와
+  // 쪽 글자 조회가 Rust 쪽에서 저절로 문서를 열어 그려지게. 목록이 바뀌면 다시 알리고, Vault 를 닫으면 비운다
+  useEffect(() => {
+    const known = vault === null ? [] : knownPdfEntries(vault.root, entries)
+    // 알리기는 화면을 막지 않고, 실패해도(브라우저·옛 엔진) 조용히 넘어간다
+    void Promise.resolve().then(() => registerKnownPdfs(known)).catch(() => undefined)
+  }, [vault, entries])
   const moveTab = useCallback((id: string, target: PaneId) => {
     setPanes((current) => (current[target] === undefined ? current : moveTabToPane(current, id, target)))
   }, [setPanes])
@@ -1819,6 +1827,29 @@ export function useVault(options: UseVaultOptions = {}) {
   importPdfsAtRef.current = importPdfsAt
 
   /**
+   * 빈 PDF 를 만들어 folderPath 폴더에 올리고 탭으로 연다. Vault 의 .iwae/tmp 에 먼저 쓴 뒤 가져오기와 같은 길
+   * (importPdfsAt)로 복사·등록한다 — 목록 등록·순서·탭 열기를 한 곳에서 맡는다. 임시 파일은 끝나면 지운다.
+   */
+  const createBlankPdfAt = useCallback(async (folderPath: string, name: string, widthPt: number, heightPt: number, pages: number) => {
+    if (vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
+    const { join } = await import('@tauri-apps/api/path')
+    const { exists, mkdir, remove } = await import('@tauri-apps/plugin-fs')
+    // 같은 이름의 파일이 이미 있으면 임시 파일을 만들기 전에 알린다(화면 목록에 없는 파일일 수도 있다)
+    const directory = folderPath === '' ? vault.root : await join(vault.root, ...folderPath.split('/'))
+    if (await exists(await join(directory, `${name}.pdf`))) throw new Error(t('같은 이름의 PDF가 이미 있습니다. 다른 이름을 쓰세요.'))
+    const temporary = await join(vault.root, '.iwae', 'tmp', `blank-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`)
+    await mkdir(temporary, { recursive: true })
+    try {
+      const file = await join(temporary, `${name}.pdf`)
+      await createBlankPdf(file, widthPt, heightPt, pages)
+      const imported = await importPdfsAt([file], folderPath)
+      if (imported.length === 0) throw new Error(t('빈 PDF를 만들지 못했습니다.'))
+    } finally {
+      await remove(temporary, { recursive: true }).catch(() => {})
+    }
+  }, [importPdfsAt, vault])
+
+  /**
    * 왼쪽 바 「새로고침」: Vault 폴더를 다시 훑어 목록을 맞추고(탐색기로 넣은 PDF 등록 포함),
    * 열린 Markdown 은 파일에서 다시 읽는다(GitHub 「최신으로」 뒤에도 쓴다).
    */
@@ -2453,6 +2484,7 @@ export function useVault(options: UseVaultOptions = {}) {
     addDocument,
     importDroppedDocuments,
     importPdfsAt,
+    createBlankPdfAt,
     refreshVault,
     addNote,
     createCanvasNote,

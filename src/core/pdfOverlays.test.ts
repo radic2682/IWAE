@@ -140,3 +140,62 @@ describe('덮개 저장 파일: 모르는 것은 지우지 않는다', () => {
     expect(serializePdfOverlays({ ...parsed, overlays: edited }).overlays.doc).toContainEqual(expect.objectContaining({ id: 't1', rotation: 15, text: '고침' }))
   })
 })
+
+import { createImageBox, isSafeImageSrc } from './pdfOverlays'
+
+describe('그림 상자(image)', () => {
+  const src = `.iwae/pdf-images/${'a'.repeat(64)}.png`
+  const entry = { id: 'i1', kind: 'image', page: 2, x: 10, y: 20, w: 200, h: 100, src, alt: '화면' }
+
+  it('만들면 종류·자리·그림 경로를 그대로 담고, 빈 설명은 뺀다', () => {
+    const box = createImageBox(1, 5, 6, 120, 80, src)
+    expect(box).toMatchObject({ kind: 'image', page: 1, x: 5, y: 6, w: 120, h: 80, src })
+    expect('alt' in box).toBe(false)
+    expect(createImageBox(0, 0, 0, 10, 10, src, '설명').alt).toBe('설명')
+    expect(new Set([createImageBox(0, 0, 0, 1, 1, src).id, createImageBox(0, 0, 0, 1, 1, src).id]).size).toBe(2)
+  })
+
+  it('읽고 다시 쓰면 같다', () => {
+    const parsed = parsePdfOverlays({ version: 1, overlays: { doc: [entry] } })
+    expect(parsed.overlays.doc).toEqual([entry])
+    expect(serializePdfOverlays(parsed).overlays.doc).toEqual([entry])
+  })
+
+  it('안전한 그림 경로만 받는다(.iwae/pdf-images 바로 아래, .. · 절대 경로 · 다른 확장자는 안 된다)', () => {
+    for (const good of [src, '.iwae/pdf-images/shot.jpg', '.iwae/pdf-images/a-b_c.1.JPEG', '.iwae/pdf-images/x.webp', '.iwae/pdf-images/x.gif']) expect(isSafeImageSrc(good)).toBe(true)
+    for (const bad of [
+      '.iwae/pdf-images/../../secret.png', '../.iwae/pdf-images/x.png', '/etc/passwd.png', 'C:/x.png', '.iwae\\pdf-images\\x.png',
+      '.iwae/pdf-images/sub/x.png', '.iwae/other/x.png', '.iwae/pdf-images/x.svg', '.iwae/pdf-images/x.png.exe', '.iwae/pdf-images/.png', 'x.png', '', 3, null,
+    ]) expect(isSafeImageSrc(bad)).toBe(false)
+  })
+
+  it('크기가 0 이하·숫자가 아니거나 경로가 안전하지 않은 항목은 버리지 않고 따로 들고 있다가 다시 쓴다', () => {
+    const broken = [
+      { ...entry, id: 'b1', w: 0 },
+      { ...entry, id: 'b2', h: -4 },
+      { ...entry, id: 'b3', x: Number.NaN },
+      { ...entry, id: 'b4', y: 'a' },
+      { ...entry, id: 'b5', src: '.iwae/pdf-images/../x.png' },
+      { ...entry, id: 'b6', src: 'https://example.com/x.png' },
+    ]
+    const parsed = parsePdfOverlays({ version: 1, overlays: { doc: [entry, ...broken] } })
+    expect(parsed.overlays.doc).toHaveLength(1)
+    expect(serializePdfOverlays(parsed).overlays.doc).toHaveLength(7)
+  })
+
+  it('모르는 값은 그대로 두고, 쪽이 옮겨지면 같이 옮겨진다', () => {
+    const parsed = parsePdfOverlays({ version: 1, overlays: { doc: [{ ...entry, crop: [1, 2] }] } })
+    expect(serializePdfOverlays(parsed).overlays.doc?.[0]).toMatchObject({ crop: [1, 2] })
+    const moved = remapOverlayPages(parsed.overlays, 'doc', new Map([[2, 0]]))
+    expect(moved.doc?.[0]).toMatchObject({ kind: 'image', page: 0 })
+    // 쪽이 없어지면 그림도 같이 빠진다
+    expect(remapOverlayPages(parsed.overlays, 'doc', new Map([[0, 0]])).doc).toBeUndefined()
+  })
+
+  it('고치기·지우기는 다른 덮개와 같게 된다', () => {
+    const box = createImageBox(0, 1, 2, 30, 40, src)
+    const all = addOverlay({}, 'doc', box)
+    expect(updateOverlay(all, 'doc', box.id, { x: 9, w: 99 }).doc?.[0]).toMatchObject({ x: 9, w: 99, h: 40 })
+    expect(removeOverlay(all, 'doc', box.id).doc).toBeUndefined()
+  })
+})

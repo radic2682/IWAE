@@ -12,6 +12,7 @@ import { PdfViewMenu } from './PdfViewMenu'
 import { PdfPrintDialog } from './PdfPrintDialog'
 import { createPortal } from 'react-dom'
 import { printPdfPages, printMarkdown } from './pdfPrint'
+import { loadPdfImageUrl } from '../../bridge/pdfImages'
 import { MarkdownPane, type MarkdownSelectionTranslation } from './MarkdownPane'
 import { MarkdownSearchPanel, type MarkdownSearchHit } from './MarkdownSearchPanel'
 import { PdfPane, pageFitZoom, pageHeightFitZoom } from '../../pdf/PdfPane'
@@ -133,6 +134,10 @@ export interface DocumentViewProps {
   /** 핀을 꾹 눌러 끌어 다른 자리로 옮겼다 */
   onMovePin?: (id: string, page: number, y: number) => string
   onRemovePin: (id: string) => void
+  /** 이 PDF 맨 아래에 「쪽 추가」를 보일 수 있는가(쪽 편집을 저장할 수 있는 PDF) */
+  canAddPdfPage?: (docId: string) => boolean
+  /** 마지막 쪽 뒤에 빈 쪽 하나를 덧붙여 저장한다 */
+  onAddPdfPage?: (docId: string) => Promise<void>
   pdfViewPrefs: PdfViewPrefs
   onPdfViewPrefsChange: (prefs: PdfViewPrefs) => void
   rotations: Readonly<Record<string, PdfRotation>>
@@ -520,6 +525,9 @@ export function DocumentView(props: DocumentViewProps) {
   // 도구줄은 지금 만지는 칸 것만 상단바에 그린다. 상단바 자리가 없는 곳(시험 · 단독)에서는 칸 안에 그대로 둔다
   const hasTopBarSlot = useHasTopBarSlot()
   useOverlayToolShortcuts(props.shortcutTarget && props.paneActive !== false, setToolMode)
+  // 도구줄의 「그림 넣기」가 부를 함수: 주 PDF 칸이 등록한다(PdfPane)
+  const imageInserterRef = useRef<((files: File[]) => void) | null>(null)
+  const setImageInserter = useCallback((insert: ((files: File[]) => void) | null) => { imageInserterRef.current = insert }, [])
   const toolbar = (
     <PaneToolbar
       // 종류가 바뀌면(같은 칸에서 PDF 탭 → Markdown 탭) 도구줄을 새로 그려 그 종류의 기억(넘침 단계 · 검색 단추)을 받는다
@@ -539,6 +547,7 @@ export function DocumentView(props: DocumentViewProps) {
       github={tab.kind === 'markdown' ? props.github : undefined}
       onCopyFile={props.onCopyFile}
       onEditPages={tab.kind === 'pdf' && docId !== null && props.onEditPages !== undefined ? () => props.onEditPages?.(docId) : undefined}
+      onInsertImages={tab.kind === 'pdf' && props.onOverlayAdd !== undefined ? (files) => imageInserterRef.current?.(files) : undefined}
       cleanView={props.pdfViewPrefs.clean === true}
       onCleanViewChange={(clean) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, clean })}
       onlyOpenNotes={tab.kind === 'pdf' ? props.pdfViewPrefs.onlyOpenNotes === true : undefined}
@@ -670,7 +679,7 @@ export function DocumentView(props: DocumentViewProps) {
           onClose={() => setPrintOpen(false)}
           onPrint={(pages, options) => {
             setPrintOpen(false)
-            void printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [] }).catch(() => undefined)
+            void printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(props.vaultRoot === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root: props.vaultRoot! }, src) }) }).catch(() => undefined)
           }}
         />
       ) : null}
@@ -850,6 +859,7 @@ export function DocumentView(props: DocumentViewProps) {
                     title={meta.title}
                     pageSizes={meta.pageSizes}
                     hasText={meta.hasText}
+                    blank={meta.blank === true}
                     zoomPercent={cellZoom.paneZoom}
                     zoomScale={cellZoom.zoomScale}
                     onPageChange={handlers.onPageChange}
@@ -888,6 +898,9 @@ export function DocumentView(props: DocumentViewProps) {
                     invert={props.pdfViewPrefs.invert}
                     pins={docPins}
                     overlays={props.overlays}
+                    vaultRoot={props.vaultRoot}
+                    imagePasteActive={props.shortcutTarget && props.paneActive !== false}
+                    onImageInserterChange={index === focused ? setImageInserter : undefined}
                     onOverlayAdd={props.onOverlayAdd === undefined ? undefined : (overlay) => props.onOverlayAdd?.(meta.docId, overlay)}
                     onOverlayUpdate={props.onOverlayUpdate === undefined ? undefined : (id, patch) => props.onOverlayUpdate?.(meta.docId, id, patch)}
                     onOverlayRemove={props.onOverlayRemove === undefined ? undefined : (id) => props.onOverlayRemove?.(meta.docId, id)}
@@ -895,6 +908,7 @@ export function DocumentView(props: DocumentViewProps) {
                     onUpdatePin={props.onUpdatePin}
                     onMovePin={props.onMovePin}
                     onRemovePin={props.onRemovePin}
+                    onAddPage={props.onAddPdfPage !== undefined && props.canAddPdfPage?.(meta.docId) === true ? () => props.onAddPdfPage!(meta.docId) : undefined}
                     rotation={props.rotations[meta.docId] ?? 0}
                     onExternalLink={props.onExternalLink}
                   />

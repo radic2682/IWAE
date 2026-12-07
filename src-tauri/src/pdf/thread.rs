@@ -61,6 +61,12 @@ enum Command {
         plan: Vec<PageEditOp>,
         reply: Sender<Result<PdfDocMeta, String>>,
     },
+    /// 라이브러리에 등록된 문서 목록(doc_id → 절대 경로)을 통째로 바꾼다.
+    /// 목록에 있는데 열려 있지 않은 문서는 첫 요청 때 이 경로로 저절로 열린다(노트만 열었을 때 발췌 이미지가 비지 않게).
+    RegisterKnown {
+        entries: Vec<(String, PathBuf)>,
+        reply: Sender<()>,
+    },
     Open {
         path: PathBuf,
         /// 해시는 부르는 쪽에서 구해 온다 — 아래 [`PdfThread::open_blocking`] 참고.
@@ -68,6 +74,14 @@ enum Command {
         /// 암호 PDF 의 암호. 맞으면 이 세션 동안 기억해 다시 열 때 쓴다(디스크에는 쓰지 않는다).
         password: Option<String>,
         reply: Sender<Result<PdfDocMeta, String>>,
+    },
+    /// 빈 쪽만 있는 새 PDF 파일을 만든다(이미 있으면 실패).
+    CreateBlank {
+        path: PathBuf,
+        width: f32,
+        height: f32,
+        pages: i32,
+        reply: Sender<Result<(), String>>,
     },
     /// 합치기·끼워 넣기 원본을 열 수 있는지 본다. 열린 문서 캐시에는 넣지 않는다(사용자가 보던 문서가 밀려나지 않게).
     /// 맞는 암호를 받았으면 이 경로의 암호로 기억해, 뒤따르는 합치기·끼워 넣기가 그것을 쓴다.
@@ -281,6 +295,8 @@ impl PdfThread {
                 let mut cache: DocCache<OpenDocument> = DocCache::new(CAPACITY);
                 // 맞았던 암호(경로·doc_id 별). 메모리에만 둔다.
                 let mut passwords: HashMap<String, String> = HashMap::new();
+                // 라이브러리에 등록된 문서(doc_id → 경로)와, 이 세션에 못 열었던 문서(같은 파일 상태에서는 다시 시도하지 않는다)
+                let mut known = KnownDocs::default();
                 let mut next_seq: u64 = 0;
 
                 // 화면 렌더는 바로 그리지 않고 모아 두었다가 순서를 골라 그린다(아래 next_screen_job).
@@ -305,6 +321,7 @@ impl PdfThread {
                                 // 오면 다음 바퀴에 먼저 모아서 다시 고른다.
                                 if let Some(job) = next_screen_job(&mut screen) {
                                     crate::crash_probe::note(if job.tile.is_some() { "ScreenRender(tile)" } else { "ScreenRender" }, ((job.page as u64) << 32) | (job.width as u64));
+                                    ensure_open(&engine, &mut cache, &mut passwords, &mut known, &job.doc_id);
                                     let result = caught(&tr!("페이지 렌더", "page render"),|| match cache.get(&job.doc_id) {
                                         Some(document) => document.render_raw(job.page, job.width, job.tile),
                                         None => Err(PdfRenderError::UnknownDocument),
@@ -320,7 +337,15 @@ impl PdfThread {
                         ran_other = true;
                     }
                     crate::crash_probe::note(command_label(&command), 0);
+                    // 열려 있지 않아도 라이브러리에 등록된 문서면 여기서 연다(화면 렌더는 그릴 때 연다)
+                    if let Some(doc_id) = command_doc_id(&command) {
+                        ensure_open(&engine, &mut cache, &mut passwords, &mut known, doc_id);
+                    }
                     match command {
+                        Command::RegisterKnown { entries, reply } => {
+                            known.replace(entries);
+                            let _ = reply.send(());
+                        }
                         Command::RenderRaw { doc_id, page, width, tile, reply } => {
                             screen.push(ScreenJob { doc_id, page, width, tile, reply, seq: next_seq });
                             next_seq += 1;
@@ -387,6 +412,14 @@ impl PdfThread {
                             // 받는 쪽이 사라졌으면(창이 닫혔다든지) 답을 버리면 그만이다.
                             let _ = reply.send(result);
                         }
+                        Command::CreateBlank { path, width, height, pages, reply } => {
+                            let result = caught(&tr!("빈 PDF 만들기", "creating a blank PDF"), || match &engine {
+                                Ok(engine) => engine.create_blank_pdf(&path, width, height, pages),
+                                Err(message) => Err(message.clone()),
+                            })
+                            .unwrap_or_else(Err);
+                            let _ = reply.send(result);
+                        }
                         Command::CheckSource { path, password, reply } => {
                             let result = caught(&tr!("PDF 원본 확인", "checking a PDF source"), || match &engine {
                                 Ok(engine) => {
@@ -409,9 +442,9 @@ impl PdfThread {
                             width,
                             reply,
                         } => {
-                            // 엔진을 보지 않는다. 렌더는 이미 열린 문서 핸들만 있으면 되고,
-                            // 캐시에 없으면 그걸로 끝이다 — 여기서 파일을 열 수 있게 하면
-                            // 웹뷰가 기계 안의 아무 PDF 나 읽어 낼 수 있게 된다.
+                            // 엔진을 직접 보지 않는다. 렌더는 열린 문서 핸들만 있으면 되고, 캐시에 없으면
+                            // 위의 ensure_open 이 라이브러리에 등록된 경로(fs_scope 로 걸러진 것)만 열어 준다.
+                            // 등록되지 않은 문서는 파일을 열지 않고 UnknownDocument 로 끝난다.
                             let result = caught(&tr!("페이지 렌더", "page render"),|| match cache.get(&doc_id) {
                                 Some(document) => document.render_png(page, width),
                                 None => Err(PdfRenderError::UnknownDocument),
@@ -640,12 +673,35 @@ impl PdfThread {
             .map_err(|_| tr!("PDF 스레드가 답하지 못했습니다. 앱을 다시 시작해 주세요.", "The PDF thread did not respond. Please restart the app."))?
     }
 
+    /// 라이브러리에 등록된 문서(doc_id → 절대 경로) 목록을 통째로 바꾼다. 빈 목록이면 비운다.
+    /// 등록된 문서는 열려 있지 않아도 렌더·텍스트 읽기 요청 때 저절로 열린다.
+    pub fn register_known_blocking(&self, entries: Vec<(String, PathBuf)>) -> Result<(), String> {
+        let (reply, answer) = channel();
+        self.tx
+            .send(Command::RegisterKnown { entries, reply })
+            .map_err(|_| tr!("PDF 스레드가 죽었습니다. 앱을 다시 시작해 주세요.", "The PDF thread has stopped. Please restart the app."))?;
+        answer
+            .recv()
+            .map_err(|_| tr!("PDF 스레드가 답하지 못했습니다. 앱을 다시 시작해 주세요.", "The PDF thread did not respond. Please restart the app."))
+    }
+
     /// 합치기·끼워 넣기 원본이 열리는지 본다. 열린 문서 캐시는 건드리지 않는다. 암호가 필요하면
     /// `IWAE_PDF_PASSWORD_REQUIRED: ...`, 준 암호가 틀리면 `IWAE_PDF_PASSWORD_WRONG: ...` 오류가 온다. 맞는 암호는 기억한다.
     pub fn check_source_blocking(&self, path: PathBuf, password: Option<String>) -> Result<(), String> {
         let (reply, answer) = channel();
         self.tx
             .send(Command::CheckSource { path, password, reply })
+            .map_err(|_| tr!("PDF 스레드가 죽었습니다. 앱을 다시 시작해 주세요.", "The PDF thread has stopped. Please restart the app."))?;
+        answer
+            .recv()
+            .map_err(|_| tr!("PDF 스레드가 답하지 못했습니다. 앱을 다시 시작해 주세요.", "The PDF thread did not respond. Please restart the app."))?
+    }
+
+    /// 빈 쪽만 있는 새 PDF 를 `path` 에 만든다. 크기는 포인트.
+    pub fn create_blank_blocking(&self, path: PathBuf, width: f32, height: f32, pages: i32) -> Result<(), String> {
+        let (reply, answer) = channel();
+        self.tx
+            .send(Command::CreateBlank { path, width, height, pages, reply })
             .map_err(|_| tr!("PDF 스레드가 죽었습니다. 앱을 다시 시작해 주세요.", "The PDF thread has stopped. Please restart the app."))?;
         answer
             .recv()
@@ -932,6 +988,103 @@ impl PdfThread {
     }
 }
 
+/// 라이브러리에 등록된 문서와 열기에 실패한 기록.
+#[derive(Default)]
+struct KnownDocs {
+    /// doc_id → 절대 경로
+    paths: HashMap<String, PathBuf>,
+    /// 못 열었던 문서: 그때의 (경로, 수정 시각). 같은 상태면 요청마다 다시 열지 않는다.
+    /// 파일이 생기거나 바뀌면(수정 시각이 달라지면) 다시 시도한다.
+    failed: HashMap<String, (PathBuf, Option<std::time::SystemTime>)>,
+}
+
+impl KnownDocs {
+    fn replace(&mut self, entries: Vec<(String, PathBuf)>) {
+        self.paths = entries.into_iter().filter(|(id, _)| !id.is_empty()).collect();
+        let paths = &self.paths;
+        self.failed.retain(|id, (path, _)| paths.get(id) == Some(&*path));
+    }
+}
+
+fn modified_at(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
+}
+
+/// 열려 있지 않은 문서가 라이브러리에 등록돼 있으면 그 경로로 연다(같은 doc_id 로). 못 열면 조용히 두어
+/// 호출한 쪽이 지금까지처럼 [`PdfRenderError::UnknownDocument`] 를 받게 한다.
+///
+/// 절대 묻지 않는다. 암호 PDF 는 이 세션에 기억한 암호, 없으면 OS 자격 증명 저장소에 저장해 둔 암호만 쓰고,
+/// 그래도 안 되면 못 연 것으로 친다. 경로는 웹뷰가 정하지만 등록할 때 fs_scope 로 걸러 `pdf_open` 과 같은 범위다.
+fn ensure_open(
+    engine: &Result<PdfEngine, String>,
+    cache: &mut DocCache<OpenDocument>,
+    passwords: &mut HashMap<String, String>,
+    known: &mut KnownDocs,
+    doc_id: &str,
+) {
+    if cache.get(doc_id).is_some() {
+        return;
+    }
+    let (Ok(engine), Some(path)) = (engine, known.paths.get(doc_id).cloned()) else {
+        return;
+    };
+    let stamp = (path.clone(), modified_at(&path));
+    if known.failed.get(doc_id) == Some(&stamp) {
+        return;
+    }
+    let opened = caught(&tr!("등록된 PDF 열기", "opening a registered PDF"), || -> Result<(), String> {
+        let mut identity = engine::file_identity(&path)?;
+        identity.doc_id = doc_id.to_string();
+        let remembered = passwords.get(&path_key(&path)).or_else(|| passwords.get(doc_id)).cloned();
+        let sha256 = identity.sha256.clone();
+        let first = open_with_password(engine, cache, path.clone(), identity.clone(), remembered.as_deref());
+        let error = match first {
+            Ok(_) => return Ok(()),
+            Err(error) => error,
+        };
+        if !(error.starts_with(engine::PASSWORD_REQUIRED) || error.starts_with(engine::PASSWORD_WRONG)) {
+            return Err(error);
+        }
+        // OS 저장소에 저장해 둔 암호가 있으면 한 번 써 본다(기억한 것과 같으면 다시 시도하지 않는다)
+        let saved = crate::pdf_passwords::saved_password_for_key(&sha256).filter(|saved| Some(saved) != remembered.as_ref());
+        let Some(saved) = saved else {
+            return Err(error);
+        };
+        open_with_password(engine, cache, path.clone(), identity, Some(&saved))?;
+        passwords.insert(path_key(&path), saved.clone());
+        passwords.insert(doc_id.to_string(), saved);
+        Ok(())
+    })
+    .unwrap_or_else(Err);
+    if opened.is_err() {
+        known.failed.insert(doc_id.to_string(), stamp);
+    } else {
+        known.failed.remove(doc_id);
+    }
+}
+
+/// 문서 하나를 이름으로 찾아 쓰는 명령이면 그 doc_id. 화면 렌더(`RenderRaw`)는 그릴 때 따로 연다.
+fn command_doc_id(command: &Command) -> Option<&str> {
+    match command {
+        Command::CharStyle { doc_id, .. }
+        | Command::PageLayout { doc_id, .. }
+        | Command::EditPages { doc_id, .. }
+        | Command::Tool { doc_id, .. }
+        | Command::BlankPages { doc_id, .. }
+        | Command::ExportImages { doc_id, .. }
+        | Command::Render { doc_id, .. }
+        | Command::Crop { doc_id, .. }
+        | Command::PageText { doc_id, .. }
+        | Command::Outline { doc_id, .. }
+        | Command::Links { doc_id, .. }
+        | Command::Metadata { doc_id, .. }
+        | Command::Annotations { doc_id, .. }
+        | Command::ExportAnnotated { doc_id, .. }
+        | Command::ExportSearchable { doc_id, .. } => Some(doc_id),
+        _ => None,
+    }
+}
+
 fn path_key(path: &Path) -> String {
     path.display().to_string().replace('/', "\\").to_lowercase()
 }
@@ -1047,8 +1200,10 @@ fn command_label(command: &Command) -> &'static str {
         Command::CharStyle { .. } => "CharStyle",
         Command::PageLayout { .. } => "PageLayout",
         Command::EditPages { .. } => "EditPages",
+        Command::RegisterKnown { .. } => "RegisterKnown",
         Command::Open { .. } => "Open",
         Command::CheckSource { .. } => "CheckSource",
+        Command::CreateBlank { .. } => "CreateBlank",
         Command::Tool { .. } => "Tool",
         Command::BlankPages { .. } => "BlankPages",
         Command::ExportImages { .. } => "ExportImages",

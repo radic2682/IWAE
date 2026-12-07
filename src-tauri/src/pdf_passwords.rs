@@ -75,6 +75,11 @@ fn delete_secret(key: &str) -> Result<(), String> {
     }
 }
 
+/// 파일 내용 해시로 OS 저장소에서 암호를 찾는다(묻지 않는 자리에서 쓴다: 라이브러리 문서를 저절로 열 때). 없거나 못 읽으면 None
+pub fn saved_password_for_key(key: &str) -> Option<String> {
+    entry_for_key(key).ok()?.get_password().ok()
+}
+
 /// 이 PDF(내용 기준)에 저장한 암호. 없으면 None
 #[tauri::command]
 pub async fn pdf_saved_password(app: tauri::AppHandle, path: String) -> Result<Option<String>, String> {

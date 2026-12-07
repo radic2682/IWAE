@@ -33,6 +33,7 @@ import { LibraryView } from './LibraryView'
 import type { LibraryFolder, LibraryItem, LibraryOpenTarget } from '../../core/libraryItems'
 import type { BibEntry } from '../../core/bibliography'
 import { folderIconKey } from '../../core/vaultMetadata'
+import { BlankPdfDialog } from '../documents/BlankPdfDialog'
 import { AddPdfDialog, DeleteEntryDialog, DeleteFolderDialog, FolderNameDialog } from './SidebarDialogs'
 import type { GithubSource } from '../../bridge/github'
 import { defaultVersion, hiddenVersionDocIds, type VersionGroup } from '../../core/versionGroups'
@@ -77,6 +78,8 @@ interface SidebarProps {
   onOpenMarkdown?: (markdown: VaultMarkdownNode) => void
   /** PDF 문서 머리의 "문서 추가". 파일 대화상자를 여는 것은 App 의 일이다 */
   onAddDoc: (policy?: PdfAttachmentPolicy) => void
+  /** 빈 PDF 를 만들어 그 폴더에 올리고 연다. 없으면 「빈 PDF 만들기」를 보이지 않는다 */
+  onCreateBlankPdf?: (folderPath: string, name: string, widthPt: number, heightPt: number, pages: number) => Promise<void>
   onCreateNote?: (notebookName: string, noteName: string) => Promise<void>
   onRelinkDoc?: (docId: string) => void
   missingDocIds?: readonly string[]
@@ -225,6 +228,12 @@ function findFolder(nodes: readonly VaultTreeNode[], path: string): Extract<Vaul
   return null
 }
 
+/** 폴더 안(그 폴더 줄 바로 아래)에 보이는 PDF 이름들(`이름.pdf`). ''는 Vault 맨 위. 이름 미리 채우기용 — 같은 파일이 있는지는 만들 때 파일에서 다시 본다 */
+function pdfFileNamesIn(tree: readonly VaultTreeNode[], folderPath: string): string[] {
+  const children = folderPath === '' ? tree : findFolder(tree, folderPath)?.children ?? []
+  return children.flatMap((node) => node.kind === 'pdf' ? [`${node.name}.pdf`] : [])
+}
+
 function parentOf(path: string): string {
   return path.split('/').slice(0, -1).join('/')
 }
@@ -275,6 +284,7 @@ export function Sidebar({
   onOpenNote,
   onOpenMarkdown,
   onAddDoc,
+  onCreateBlankPdf,
   onCreateNote,
   onRelinkDoc,
   missingDocIds = [],
@@ -546,6 +556,8 @@ export function Sidebar({
     }
   }, [expandedFolders, expandedStorageKey])
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false)
+  /** 「빈 PDF 만들기」 창이 열려 있으면 만들 폴더 */
+  const [blankPdfFolder, setBlankPdfFolder] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [activeFolderPath, setActiveFolderPath] = useState('')
   const folderPaths = useMemo(() => collectFolderPaths(workspaceTree), [workspaceTree])
@@ -1863,9 +1875,12 @@ export function Sidebar({
             ]
           })() : [],
           // 만들기
-          isFolder && onCreateFolder !== undefined ? [
-            item('new-folder', <FolderPlus size={15} />, t('새 하위 폴더…'), () => { startDraft('folder', sectionOfFolder(contextMenu.id), contextMenu.id); close() }),
-          ] : [],
+          isFolder && (onCreateFolder !== undefined || (onCreateBlankPdf !== undefined && sectionOfFolder(contextMenu.id) === 'documents')) ? [
+            onCreateFolder === undefined ? null : item('new-folder', <FolderPlus size={15} />, t('새 하위 폴더…'), () => { startDraft('folder', sectionOfFolder(contextMenu.id), contextMenu.id); close() }),
+            onCreateBlankPdf !== undefined && sectionOfFolder(contextMenu.id) === 'documents'
+              ? item('new-blank-pdf', <FilePlus size={15} />, t('이 폴더에 빈 PDF 만들기…'), () => { setBlankPdfFolder(contextMenu.id); close() })
+              : null,
+          ].filter((node): node is ReactElement => node !== null) : [],
           // 정리: 이름·이모지·색·즐겨찾기·복제
           [
             isFolder && onRenameFolder !== undefined
@@ -2045,7 +2060,16 @@ export function Sidebar({
           currentFolder={activeFolderPath}
           folderChoices={folderPaths}
           onChoose={(choice) => onAddDoc(choice)}
+          onCreateBlank={onCreateBlankPdf === undefined ? undefined : setBlankPdfFolder}
           onClose={() => setAttachmentMenuOpen(false)}
+        />
+      ) : null}
+      {blankPdfFolder !== null && onCreateBlankPdf !== undefined ? (
+        <BlankPdfDialog
+          folderPath={blankPdfFolder}
+          existingNames={pdfFileNamesIn(workspaceTree, blankPdfFolder)}
+          onCreate={(spec) => onCreateBlankPdf(spec.folderPath, spec.name, spec.widthPt, spec.heightPt, spec.pages)}
+          onClose={() => setBlankPdfFolder(null)}
         />
       ) : null}
       {folderDialog?.mode === 'rename' ? (

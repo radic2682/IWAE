@@ -1,0 +1,54 @@
+/* 빈 PDF 만들기 대화상자(.bib-dialog 위에 얹는다) */
+.blank-pdf-dialog { width: min(460px, calc(100vw - 32px)); }
+.blank-pdf-block { display: grid; gap: 6px; }
+.blank-pdf-label { color: var(--text-strong); font-size: 12px; }
+.blank-pdf-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.blank-pdf-chip {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.blank-pdf-chip:hover:not(:disabled) { background: var(--chrome-hover); }
+.blank-pdf-chip-on,
+.blank-pdf-chip-on:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--paper)); color: var(--text-strong); font-weight: 600; }
+.blank-pdf-chip:focus-visible,
+.blank-pdf-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.blank-pdf-chip:disabled,
+.blank-pdf-seg:disabled { opacity: .5; cursor: default; }
+.blank-pdf-custom label { flex: 1 1 0; width: auto; }
+.bib-dialog .blank-pdf-custom label:first-child { width: auto; }
+
+.blank-pdf-row { display: flex; align-items: center; gap: 16px; }
+.blank-pdf-options { display: grid; gap: 12px; }
+.blank-pdf-segment { display: inline-flex; border: 1px solid var(--divider); border-radius: var(--r-sm); overflow: hidden; }
+.blank-pdf-seg {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.blank-pdf-seg + .blank-pdf-seg { border-left: 1px solid var(--divider); }
+.blank-pdf-seg:hover:not(:disabled):not(.blank-pdf-seg-on) { background: var(--chrome-hover); }
+.blank-pdf-seg-on { background: color-mix(in srgb, var(--accent) 12%, var(--paper)); color: var(--text-strong); font-weight: 600; }
+.blank-pdf-pages { width: 96px; }
+.blank-pdf-preview { margin-left: auto; display: grid; justify-items: center; gap: 6px; }
+.blank-pdf-sheet-wrap { width: 96px; height: 96px; display: grid; place-items: center; }
+.blank-pdf-sheet {
+  box-sizing: border-box;
+  border: 1px solid var(--divider-strong);
+  background: var(--page-white);
+  box-shadow: var(--shadow-page);
+  transition: width 140ms ease, height 140ms ease;
+}
+.blank-pdf-dims { color: var(--text-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .blank-pdf-sheet { transition: none; } }

@@ -21,6 +21,14 @@ export interface PageEditItem {
   readonly rotate: PageRotation
   /** 끼워 넣은 쪽의 출처 이름(화면 표시용) */
   readonly sourceTitle?: string
+  /** 있으면 어느 문서의 쪽도 아닌 새 빈 쪽이다(크기는 PDF 포인트). source·page 는 쓰지 않는다 */
+  readonly blank?: { readonly width: number; readonly height: number }
+}
+
+/** 저장 때 Rust 로 보내는 쪽 편집 계획의 한 줄 */
+export function planOf(item: PageEditItem): { source?: string; page: number; rotate: PageRotation; blank?: { width: number; height: number } } {
+  if (item.blank !== undefined) return { page: 0, rotate: item.rotate, blank: { width: item.blank.width, height: item.blank.height } }
+  return { ...(item.source === undefined ? {} : { source: item.source }), page: item.page, rotate: item.rotate }
 }
 
 export function initialPageItems(pageCount: number): PageEditItem[] {
@@ -42,7 +50,7 @@ export function moveItems<T>(items: readonly T[], indexes: readonly number[], to
 
 export function isUnchanged(items: readonly PageEditItem[], pageCount: number): boolean {
   return items.length === pageCount
-    && items.every((item, index) => item.source === undefined && item.page === index && item.rotate === 0)
+    && items.every((item, index) => item.blank === undefined && item.source === undefined && item.page === index && item.rotate === 0)
 }
 
 /** 원본 쪽 → 새 자리와 더 돌린 각도. 뺀 쪽은 없다(형광펜도 함께 빠진다) */
@@ -55,7 +63,7 @@ export function pageMoves(items: readonly PageEditItem[]): Map<number, PageMove>
   const moves = new Map<number, PageMove>()
   items.forEach((item, index) => {
     // 같은 원본 쪽이 두 번 들어가면(복제) 첫 자리를 따른다
-    if (item.source === undefined && !moves.has(item.page)) moves.set(item.page, { to: index, rotate: item.rotate })
+    if (item.blank === undefined && item.source === undefined && !moves.has(item.page)) moves.set(item.page, { to: index, rotate: item.rotate })
   })
   return moves
 }
