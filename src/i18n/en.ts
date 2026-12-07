@@ -12,6 +12,7 @@ import { GROUP_5 } from './en/group5'
 import { GROUP_6 } from './en/group6'
 import { GROUP_7 } from './en/group7'
 import { INTEROP } from './en/interop'
+import { MARKDOWN_EDIT } from './en/markdownEdit'
 import { SESSIONS } from './en/sessions'
 import { SHORTCUTS } from './en/shortcuts'
 import { SUPPORT } from './en/support'
@@ -27,6 +28,7 @@ export const EN: Readonly<Record<string, string>> = {
   ...GROUP_1,
   ...GROUP_2,
   ...TEXT_FORMATS,
+  ...MARKDOWN_EDIT,
   ...GROUP_3,
   ...GROUP_4,
   ...GROUP_5,

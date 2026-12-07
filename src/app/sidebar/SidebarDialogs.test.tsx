@@ -39,3 +39,18 @@ describe('문서 추가: 빈 PDF 만들기', () => {
     expect(onClose).toHaveBeenCalled()
   })
 })
+
+describe('문서 추가: 새 Markdown 만들기', () => {
+  it('onCreateMarkdown 이 있을 때만 단추가 보이고, 고른 폴더를 넘기며 창을 닫는다', () => {
+    const none = render(<AddPdfDialog currentFolder="" folderChoices={['A']} onChoose={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: '새 Markdown 만들기…' })).toBeNull()
+    none.unmount()
+    const onCreateMarkdown = vi.fn()
+    const onClose = vi.fn()
+    render(<AddPdfDialog currentFolder="" folderChoices={['A', 'B']} onChoose={vi.fn()} onCreateMarkdown={onCreateMarkdown} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'B' }))
+    fireEvent.click(screen.getByRole('button', { name: '새 Markdown 만들기…' }))
+    expect(onCreateMarkdown).toHaveBeenCalledWith('B')
+    expect(onClose).toHaveBeenCalled()
+  })
+})

@@ -151,7 +151,7 @@ export function imageExtensionOf(path: string): string {
 const MAX_IMAGE_BYTES = MAX_DOCUMENT_BYTES
 
 /** 이미 resolveImageFile 로 뿌리 안임을 확인한 경로만 넘긴다 */
-function loadMarkdownImage(absolutePath: string): Promise<string | null> {
+export function loadMarkdownImage(absolutePath: string): Promise<string | null> {
   const cached = markdownImageUrls.get(absolutePath)
   if (cached !== undefined) return cached
   const loading = (async () => {

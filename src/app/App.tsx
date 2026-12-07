@@ -542,6 +542,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     createCanvasNote,
     createFolder,
     saveMarkdownFile,
+    createMarkdownAt,
+    applyMarkdownSaved,
     moveEntry,
     placeTreeNode,
     placeTreeNodes,
@@ -4180,6 +4182,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         markdownSource={tab.kind === 'markdown' ? markdownSources[tab.id] : undefined}
         markdownSourceFileId={searchRecords.find((record) => record.path === tab.id)?.id ?? tab.id}
         vaultRoot={vault?.root}
+        onMarkdownSaved={applyMarkdownSaved}
         onOpenMarkdownPath={openMarkdownPath}
         markdownTheme={markdownTheme}
         onTranslateMarkdownSelection={!translation.settings.enabled || translation.selectedModel === null ? undefined : translateMarkdownSelection}
@@ -4330,6 +4333,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             onOpenMarkdown={(markdown) => void openMarkdown(markdown)}
             onAddDoc={(policy) => void addDocument(policy)}
             onCreateBlankPdf={createBlankPdfAt}
+            onCreateMarkdown={createMarkdownAt}
             onCreateNote={addNote}
             onCreateFolder={createFolder}
             onMoveEntry={moveEntry}

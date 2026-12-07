@@ -23,6 +23,8 @@ import type {
   VaultTreeReorderRequest,
   VaultMarkdownNode,
 } from '../../core/vaultTree'
+import { createMarkdownDocument } from '../../bridge/markdownCreate'
+import { requestMarkdownEdit } from '../documents/markdownEdit/pendingEdit'
 import { createBlankPdf, editPdfPages, invalidateDocument, openPdf, outsideBackupDir, outsideSiblingPath, pageTextIndex, pdfFileHash, pickDocumentFile, pickPdfFile, runPdfTool, type PdfDocMeta, type PdfPageEditOp, type PdfToolOp, type PdfToolResult } from '../../bridge/pdf'
 import {
   attachPdfToLibrary,
@@ -1914,6 +1916,22 @@ export function useVault(options: UseVaultOptions = {}) {
     return path
   }, [refreshVaultFiles, vault])
 
+  /** 새 Markdown 문서를 folderPath(여러 단계 가능) 폴더에 만들고 「편집」으로 연다 */
+  const createMarkdownAt = useCallback(async (folderPath: string, name: string) => {
+    if (vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
+    const path = await createMarkdownDocument(vault.root, folderPath, name)
+    requestMarkdownEdit(path)
+    await refreshVaultFiles(vault)
+    await openVaultFlowRef.current(path)
+  }, [refreshVaultFiles, vault])
+
+  /** 「편집」이 파일을 저장했다: 앱이 아는 문서 글과 검색 글을 바로 맞춘다(파일 감시가 오기를 기다리지 않는다) */
+  const applyMarkdownSaved = useCallback((path: string, text: string) => {
+    setMarkdownSources((current) => (current[path] === text ? current : { ...current, [path]: text }))
+    const entry = vaultIndex.find((candidate) => candidate.path === path)
+    if (entry !== undefined) setExtractedSearchText((current) => ({ ...current, [entry.id]: searchTextOf(entry.path, text) }))
+  }, [vaultIndex])
+
   const duplicateEntry = useCallback(async (idOrPath: string, destinationFolder = '') => {
     if (vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
     await duplicateVaultEntry(vault, stableFileId(idOrPath), destinationFolder)
@@ -2490,6 +2508,8 @@ export function useVault(options: UseVaultOptions = {}) {
     createCanvasNote,
     createFolder,
     saveMarkdownFile,
+    createMarkdownAt,
+    applyMarkdownSaved,
     moveEntry,
     placeTreeNode,
     placeTreeNodes,

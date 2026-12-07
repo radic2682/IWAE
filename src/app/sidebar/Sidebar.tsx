@@ -34,6 +34,7 @@ import type { LibraryFolder, LibraryItem, LibraryOpenTarget } from '../../core/l
 import type { BibEntry } from '../../core/bibliography'
 import { folderIconKey } from '../../core/vaultMetadata'
 import { BlankPdfDialog } from '../documents/BlankPdfDialog'
+import { NewMarkdownDialog } from '../documents/NewMarkdownDialog'
 import { AddPdfDialog, DeleteEntryDialog, DeleteFolderDialog, FolderNameDialog } from './SidebarDialogs'
 import type { GithubSource } from '../../bridge/github'
 import { defaultVersion, hiddenVersionDocIds, type VersionGroup } from '../../core/versionGroups'
@@ -80,6 +81,8 @@ interface SidebarProps {
   onAddDoc: (policy?: PdfAttachmentPolicy) => void
   /** 빈 PDF 를 만들어 그 폴더에 올리고 연다. 없으면 「빈 PDF 만들기」를 보이지 않는다 */
   onCreateBlankPdf?: (folderPath: string, name: string, widthPt: number, heightPt: number, pages: number) => Promise<void>
+  /** 새 Markdown 문서를 그 폴더에 만들고 「편집」으로 연다. 없으면 「새 Markdown 만들기」를 보이지 않는다 */
+  onCreateMarkdown?: (folderPath: string, name: string) => Promise<void>
   onCreateNote?: (notebookName: string, noteName: string) => Promise<void>
   onRelinkDoc?: (docId: string) => void
   missingDocIds?: readonly string[]
@@ -234,6 +237,12 @@ function pdfFileNamesIn(tree: readonly VaultTreeNode[], folderPath: string): str
   return children.flatMap((node) => node.kind === 'pdf' ? [`${node.name}.pdf`] : [])
 }
 
+/** 폴더 안(그 폴더 줄 바로 아래)에 보이는 Vault 의 .md 파일 이름들. ''는 Vault 맨 위 */
+function markdownFileNamesIn(tree: readonly VaultTreeNode[], folderPath: string): string[] {
+  const children = folderPath === '' ? tree : findFolder(tree, folderPath)?.children ?? []
+  return children.flatMap((node) => node.kind === 'markdown' && node.storage === 'vault' ? [node.path.split('/').at(-1) ?? node.path] : [])
+}
+
 function parentOf(path: string): string {
   return path.split('/').slice(0, -1).join('/')
 }
@@ -285,6 +294,7 @@ export function Sidebar({
   onOpenMarkdown,
   onAddDoc,
   onCreateBlankPdf,
+  onCreateMarkdown,
   onCreateNote,
   onRelinkDoc,
   missingDocIds = [],
@@ -558,6 +568,8 @@ export function Sidebar({
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false)
   /** 「빈 PDF 만들기」 창이 열려 있으면 만들 폴더 */
   const [blankPdfFolder, setBlankPdfFolder] = useState<string | null>(null)
+  /** 「새 Markdown 만들기」 창이 열려 있으면 만들 폴더 */
+  const [newMarkdownFolder, setNewMarkdownFolder] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [activeFolderPath, setActiveFolderPath] = useState('')
   const folderPaths = useMemo(() => collectFolderPaths(workspaceTree), [workspaceTree])
@@ -1875,10 +1887,13 @@ export function Sidebar({
             ]
           })() : [],
           // 만들기
-          isFolder && (onCreateFolder !== undefined || (onCreateBlankPdf !== undefined && sectionOfFolder(contextMenu.id) === 'documents')) ? [
+          isFolder && (onCreateFolder !== undefined || ((onCreateBlankPdf !== undefined || onCreateMarkdown !== undefined) && sectionOfFolder(contextMenu.id) === 'documents')) ? [
             onCreateFolder === undefined ? null : item('new-folder', <FolderPlus size={15} />, t('새 하위 폴더…'), () => { startDraft('folder', sectionOfFolder(contextMenu.id), contextMenu.id); close() }),
             onCreateBlankPdf !== undefined && sectionOfFolder(contextMenu.id) === 'documents'
               ? item('new-blank-pdf', <FilePlus size={15} />, t('이 폴더에 빈 PDF 만들기…'), () => { setBlankPdfFolder(contextMenu.id); close() })
+              : null,
+            onCreateMarkdown !== undefined && sectionOfFolder(contextMenu.id) === 'documents'
+              ? item('new-markdown', <FilePlus size={15} />, t('이 폴더에 새 Markdown 만들기…'), () => { setNewMarkdownFolder(contextMenu.id); close() })
               : null,
           ].filter((node): node is ReactElement => node !== null) : [],
           // 정리: 이름·이모지·색·즐겨찾기·복제
@@ -2061,6 +2076,7 @@ export function Sidebar({
           folderChoices={folderPaths}
           onChoose={(choice) => onAddDoc(choice)}
           onCreateBlank={onCreateBlankPdf === undefined ? undefined : setBlankPdfFolder}
+          onCreateMarkdown={onCreateMarkdown === undefined ? undefined : setNewMarkdownFolder}
           onClose={() => setAttachmentMenuOpen(false)}
         />
       ) : null}
@@ -2070,6 +2086,14 @@ export function Sidebar({
           existingNames={pdfFileNamesIn(workspaceTree, blankPdfFolder)}
           onCreate={(spec) => onCreateBlankPdf(spec.folderPath, spec.name, spec.widthPt, spec.heightPt, spec.pages)}
           onClose={() => setBlankPdfFolder(null)}
+        />
+      ) : null}
+      {newMarkdownFolder !== null && onCreateMarkdown !== undefined ? (
+        <NewMarkdownDialog
+          folderPath={newMarkdownFolder}
+          existingNames={markdownFileNamesIn(workspaceTree, newMarkdownFolder)}
+          onCreate={onCreateMarkdown}
+          onClose={() => setNewMarkdownFolder(null)}
         />
       ) : null}
       {folderDialog?.mode === 'rename' ? (

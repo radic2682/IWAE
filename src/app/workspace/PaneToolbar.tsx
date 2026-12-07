@@ -18,6 +18,9 @@ import { PaneIdContext } from './workspaceContext'
 import { MemoTargetChip } from '../notes/MemoTargetChip'
 import { readPaneToolbarMemory, writePaneToolbarMemory } from './paneToolbarMemory'
 import { modalDialogOpen } from '../../ui/modalOpen'
+import '../../ui/markdown-edit.css'
+import { MarkdownModeSwitch } from './MarkdownModeSwitch'
+import type { MarkdownViewMode } from '../../core/markdownEditMode'
 
 /** hand: 손 도구(PDF). 글자 위에서는 글을 고르고, 빈 곳은 잡고 끌어 화면을 옮긴다 */
 export type ReaderPaneToolMode = 'hand' | 'text' | 'lasso' | 'highlight' | 'box' | 'edit'
@@ -61,6 +64,8 @@ interface PaneToolbarProps {
   readonly onEditPages?: () => void
   /** 그림 넣기(PDF). 주면 편집 도구 옆에 「그림 넣기」 단추가 나오고, 고른 그림 파일들을 이 함수에 넘긴다 */
   readonly onInsertImages?: (files: File[]) => void
+  /** Markdown 보기 방식(읽기 · 편집 · 원문 · 나란히). 주면 도구줄 맨 앞에 고르개가 나오고, 고치는 방식이면 읽기 도구는 감춘다 */
+  readonly markdownEdit?: { readonly mode: MarkdownViewMode; readonly onChange: (mode: MarkdownViewMode) => void }
 }
 
 /**
@@ -116,7 +121,9 @@ export function PaneToolbar({
   onSplitLayoutChange,
   onEditPages,
   onInsertImages,
+  markdownEdit,
 }: PaneToolbarProps) {
+  const editing = markdownEdit !== undefined && markdownEdit.mode !== 'read'
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const [overlayTool, setOverlayTool] = useOverlayTool()
   const lastDraw = useLastDrawTool()
@@ -417,8 +424,10 @@ export function PaneToolbar({
   return (
     <>
       <div className="pane-toolbar-left" ref={leftRef}>
-        {inMenu(4) ? null : readerGroup}
-        {writeGroup !== null && !inMenu(3) && !inMenu(4) ? (
+        {markdownEdit === undefined ? null : <MarkdownModeSwitch mode={markdownEdit.mode} onChange={markdownEdit.onChange} />}
+        {markdownEdit !== undefined && !editing ? <span className="pane-toolbar-divider" aria-hidden="true" /> : null}
+        {inMenu(4) || editing ? null : readerGroup}
+        {writeGroup !== null && !inMenu(3) && !inMenu(4) && !editing ? (
           <>
             {/* PDF 위에 쓰는 도구(박스 메모·편집)는 읽기 도구와 떼어 둔다 */}
             <span className="pane-toolbar-divider" aria-hidden="true" />
@@ -427,7 +436,7 @@ export function PaneToolbar({
         ) : null}
       </div>
       <div className="pane-toolbar-right">
-        {hasLayoutGroup && !inMenu(1) ? (
+        {hasLayoutGroup && !inMenu(1) && !editing ? (
           <>
             {layoutGroup}
             {hasDocGroup && !inMenu(2) ? <span className="pane-toolbar-divider" aria-hidden="true" /> : null}
@@ -452,10 +461,10 @@ export function PaneToolbar({
             </button>
             {moreOpen !== null ? createPortal(
               <div ref={morePanelRef} className="pane-toolbar-more-panel pane-doc" role="menu" aria-label={t('도구 더 보기')} style={{ top: moreOpen.top, right: moreOpen.right }}>
-                {inMenu(4) ? <div className="pane-toolbar-more-row">{readerGroup}</div> : null}
-                {writeGroup !== null && inMenu(3) ? <div className="pane-toolbar-more-row">{writeGroup}</div> : null}
+                {inMenu(4) && !editing ? <div className="pane-toolbar-more-row">{readerGroup}</div> : null}
+                {writeGroup !== null && inMenu(3) && !editing ? <div className="pane-toolbar-more-row">{writeGroup}</div> : null}
                 {hasDocGroup && inMenu(2) ? <div className="pane-toolbar-more-row">{docGroup}</div> : null}
-                {hasLayoutGroup && inMenu(1) ? <div className="pane-toolbar-more-row">{layoutGroup}</div> : null}
+                {hasLayoutGroup && inMenu(1) && !editing ? <div className="pane-toolbar-more-row">{layoutGroup}</div> : null}
               </div>,
               document.body,
             ) : null}

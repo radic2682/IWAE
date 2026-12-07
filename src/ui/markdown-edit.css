@@ -1,0 +1,112 @@
+/* ---------- Markdown 고치기(편집 · 원문 · 나란히) ----------
+   읽기 화면(.markdown-pane)과 같은 글 모양을 그대로 쓰고, 여기서는 서식 줄 · 안내줄 · 원문 칸 · 나란히 배치만 정한다. 색은 모두 토큰이다 */
+
+/* 도구줄의 보기 방식 고르개 */
+.md-mode-switch { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-md); background: color-mix(in srgb, var(--text-strong) 7%, transparent); }
+.md-mode-option {
+  display: grid; flex: 0 0 auto; place-items: center; min-width: 40px; height: 26px; padding: 0 10px;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-strong); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.md-mode-option:hover { background: var(--chrome-hover); }
+.md-mode-option.md-mode-option-on { background: var(--paper); color: var(--text-strong); box-shadow: 0 0 0 1px var(--divider); cursor: default; }
+
+/* 고치는 칸 전체: 서식 줄 + 안내줄 + 본문 */
+.md-edit-pane { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; background: var(--workspace, var(--paper)); }
+.md-edit-body { position: relative; flex: 1 1 auto; min-height: 0; }
+
+/* 서식 줄: 문서 도구줄과 같은 바탕 한 줄 */
+.md-edit-strip {
+  position: relative; z-index: 3; display: flex; flex: 0 0 auto; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; padding: 0 10px 0 8px;
+  border-bottom: 1px solid var(--divider); background: var(--pane-surface, var(--paper)); color: var(--text-strong);
+}
+.md-edit-strip .md-edit-format { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.md-edit-status { flex: 0 0 auto; min-width: 56px; font-size: 11.5px; font-weight: 600; text-align: right; color: color-mix(in srgb, var(--text-strong) 62%, transparent); white-space: nowrap; }
+.md-edit-status[data-state='error'] { color: var(--danger); }
+
+/* 안내줄(링크 주소 · 충돌 · 저장 오류 · 모양이 달라질 수 있다는 알림) */
+.md-edit-bar {
+  position: relative; z-index: 2; display: flex; flex: 0 0 auto; align-items: center; gap: 8px; box-sizing: border-box; min-height: 38px; padding: 5px 12px;
+  border-bottom: 1px solid var(--divider); background: color-mix(in srgb, var(--accent) 9%, var(--paper)); color: var(--text-strong); font-size: 12.5px;
+}
+.md-edit-bar-warn { background: color-mix(in srgb, var(--danger) 9%, var(--paper)); }
+.md-edit-bar-text { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.md-edit-bar-button {
+  flex: 0 0 auto; height: 28px; padding: 0 12px; border: 1px solid var(--divider-strong); border-radius: var(--r-sm); background: var(--paper); color: var(--text-strong);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.md-edit-bar-button:hover { background: var(--chrome-hover); }
+.md-edit-bar-button.md-edit-bar-primary { border-color: var(--accent); background: var(--accent); color: var(--paper); }
+.md-edit-bar-button.md-edit-bar-primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text-strong)); }
+.md-edit-link-input {
+  flex: 1 1 auto; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--divider-strong); border-radius: var(--r-sm);
+  background: var(--paper); color: var(--text-strong); font: inherit; font-size: 13px;
+}
+.md-edit-link-input:focus { outline: none; border-color: var(--accent); }
+
+/* 「편집」: 읽기 화면과 같은 종이 위에서 고친다 */
+.md-edit-host { position: absolute; inset: 0; }
+.md-edit-mount { height: 100%; }
+.md-edit-mount > .md-edit-article { height: 100%; box-sizing: border-box; outline: none; white-space: pre-wrap; word-wrap: break-word; cursor: text; caret-color: var(--md-foreground, var(--text-strong)); }
+.md-edit-article > :first-child { margin-top: 0; }
+.md-edit-article .md-soft-break::before { content: ' '; }
+.md-edit-article .ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-edit-article img { display: inline-block; }
+.md-edit-article img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
+.md-edit-article hr.ProseMirror-selectednode { border-top-color: var(--accent); }
+.md-edit-article .tableWrapper { max-width: 100%; margin: 0 0 1em; overflow-x: auto; }
+.md-edit-article .tableWrapper table { margin: 0; }
+.md-edit-article td > p, .md-edit-article th > p { margin: 0; }
+.md-edit-article .selectedCell { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+/* 할 일: 읽기 화면의 칸 모양 */
+.md-edit-article ul[data-type='taskList'] { padding-left: 1.5rem; list-style: none; }
+.md-edit-article ul[data-type='taskList'] > li { display: flex; align-items: flex-start; gap: 0.5em; margin-left: -1.88em; }
+.md-edit-article ul[data-type='taskList'] > li > label { display: flex; flex: 0 0 auto; margin-top: 0.42em; user-select: none; }
+.md-edit-article ul[data-type='taskList'] > li > div { flex: 1 1 auto; min-width: 0; }
+.md-edit-article ul[data-type='taskList'] > li > div > p { margin-block: 0; }
+/* 읽기 화면의 .md-task-box 와 같은 칸 */
+.md-edit-article ul[data-type='taskList'] input[type='checkbox'] {
+  appearance: none;
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0;
+  border: 1.5px solid var(--md-border);
+  border-radius: var(--r-xs);
+  background: var(--md-background, transparent);
+  cursor: pointer;
+}
+.md-edit-article ul[data-type='taskList'] input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+.md-edit-article ul[data-type='taskList'] input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 원문 그대로 지니는 HTML 조각 */
+.md-html-block { position: relative; margin: 0 0 1em; padding: 8px 10px; border: 1px dashed var(--md-border); border-radius: var(--r-sm); }
+.md-html-block[data-empty='true'] { min-height: 28px; }
+.md-html-source {
+  display: block; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--md-code-background);
+  color: var(--md-foreground); font-family: 'Cascadia Mono', 'Consolas', 'Malgun Gothic', 'Apple SD Gothic Neo', monospace; font-size: 13px; line-height: 1.55; resize: vertical;
+}
+.md-html-inline { padding: 0 0.25em; border-radius: var(--r-xs); background: var(--md-code-background); font-family: 'Cascadia Mono', 'Consolas', 'Malgun Gothic', 'Apple SD Gothic Neo', monospace; font-size: 0.9em; }
+.md-image-missing { display: inline-block; min-width: 40px; min-height: 24px; background: var(--md-code-background); }
+
+/* 「원문」 */
+.md-source-host { position: relative; width: 100%; height: 100%; background: var(--md-background, var(--paper)); }
+.md-source-area {
+  display: block; width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: 18px 24px 40px; border: 0; outline: none; resize: none;
+  background: var(--md-background, var(--paper)); color: var(--md-foreground, var(--text-strong)); font-family: 'Cascadia Mono', 'Consolas', 'Malgun Gothic', 'Apple SD Gothic Neo', monospace; font-size: 14px; line-height: 1.7; tab-size: 2;
+  white-space: pre-wrap; overflow-wrap: break-word; caret-color: var(--accent); scrollbar-width: thin;
+}
+.md-source-area::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.md-source-mirror { position: absolute; top: 0; left: -9999px; box-sizing: border-box; visibility: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
+
+/* 「나란히」 */
+.md-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; height: 100%; }
+.md-split > .md-source-host { border-right: 1px solid var(--divider); }
+.md-split > .md-preview-host { position: relative; inset: auto; min-width: 0; }
+.md-preview-article { cursor: default; }
+/* 목록 안 문단: 읽기 화면(좁은 목록은 문단이 없다)과 같은 줄 간격 */
+.md-edit-article li > p { margin-block: 0; }
+.md-edit-article li > p + p { margin-top: 1em; }
+/* 할 일이 섞인 목록은 편집기에서 두 목록으로 나뉘어 있다 — 붙은 목록은 한 목록처럼 간격을 잇는다 */
+.md-edit-article ul:has(+ ul) { margin-bottom: 0; }
+.md-edit-article ul + ul { margin-top: 0.3em; }

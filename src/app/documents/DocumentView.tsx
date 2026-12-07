@@ -14,6 +14,11 @@ import { createPortal } from 'react-dom'
 import { printPdfPages, printMarkdown } from './pdfPrint'
 import { loadPdfImageUrl } from '../../bridge/pdfImages'
 import { MarkdownPane, type MarkdownSelectionTranslation } from './MarkdownPane'
+import { MarkdownEditPane } from './markdownEdit/MarkdownEditPane'
+import { hasMarkdownEditRequest, takeMarkdownEditRequest } from './markdownEdit/pendingEdit'
+import { useViewToggleKey } from './markdownEdit/useViewToggleKey'
+import { isEditableMarkdownPath, toggledMarkdownMode, type MarkdownViewMode } from '../../core/markdownEditMode'
+import { getAppPrefs, setAppPref } from '../appPrefs'
 import { MarkdownSearchPanel, type MarkdownSearchHit } from './MarkdownSearchPanel'
 import { PdfPane, pageFitZoom, pageHeightFitZoom } from '../../pdf/PdfPane'
 import { publishPdfViewport } from '../../pdf/pdfViewportStore'
@@ -169,6 +174,8 @@ export interface DocumentViewProps {
   vaultRoot?: string
   /** Markdown 안의 다른 문서 링크를 눌렀다(Vault 경로) */
   onOpenMarkdownPath?: (path: string, anchor: string | null) => void
+  /** 「편집」 · 「원문」 · 「나란히」가 문서를 저장했다(앱이 아는 글과 검색 글을 맞춘다) */
+  onMarkdownSaved?: (path: string, text: string) => void
   markdownTheme: MarkdownThemeId
   onTranslateMarkdownSelection?: (text: string) => Promise<MarkdownSelectionTranslation | null>
   /** Markdown 에서 고른 글자로 문서 검색 */
@@ -346,6 +353,26 @@ export function DocumentView(props: DocumentViewProps) {
   const [searchJumpNonce, setSearchJumpNonce] = useState(0)
   const [markdownQuery, setMarkdownQuery] = useState('')
   const [toolMode, setToolMode] = useState<PdfToolMode>('text')
+  // Markdown 보기 방식(탭마다): 읽기가 기본. .md 만 고칠 수 있고 텍스트 · HTML · XML 은 읽기 전용이다
+  const [viewModes, setViewModes] = useState<Readonly<Record<string, MarkdownViewMode>>>({})
+  const [freshPath, setFreshPath] = useState<string | null>(null)
+  const markdownEditable = tab.kind === 'markdown' && isEditableMarkdownPath(tab.id) && props.vaultRoot !== undefined
+  // 새로 만든 문서는 열자마자 「편집」으로 연다(아래 효과가 요청을 꺼내 기억한다. 그 전 첫 그림부터 편집으로 그린다)
+  const viewMode: MarkdownViewMode = !markdownEditable ? 'read' : viewModes[tab.id] ?? (hasMarkdownEditRequest(tab.id) ? 'wysiwyg' : 'read')
+  const setViewMode = useCallback((mode: MarkdownViewMode) => {
+    setViewModes((current) => ({ ...current, [tab.id]: mode }))
+    if (mode !== 'read') {
+      setAppPref('markdownEditMode', mode)
+      setToolMode('text')
+    }
+  }, [tab.id])
+  useEffect(() => {
+    if (!markdownEditable || !takeMarkdownEditRequest(tab.id)) return
+    setViewModes((current) => (current[tab.id] === undefined ? { ...current, [tab.id]: 'wysiwyg' } : current))
+    setFreshPath(tab.id)
+  }, [markdownEditable, tab.id])
+  // Ctrl+E: 읽기 ↔ 마지막으로 쓴 고치는 방식(마지막으로 만진 문서 칸에서)
+  useViewToggleKey(props.shortcutTarget && props.paneActive !== false && markdownEditable, () => setViewMode(toggledMarkdownMode(viewMode, getAppPrefs().markdownEditMode)))
   // PDF 도구 창의 「가리기 도구 켜기」: 이 문서 칸을 편집 모드로
   useEffect(() => {
     const start = (event: Event) => {
@@ -554,6 +581,7 @@ export function DocumentView(props: DocumentViewProps) {
       onOnlyOpenNotesChange={tab.kind === 'pdf' ? (on) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, onlyOpenNotes: on }) : undefined}
       splitLayout={tab.kind === 'pdf' && meta !== null ? split.layout : tab.kind === 'markdown' ? markdownSplit : undefined}
       onSplitLayoutChange={tab.kind === 'markdown' ? setMarkdownSplit : setSplitLayout}
+      markdownEdit={markdownEditable ? { mode: viewMode, onChange: setViewMode } : undefined}
     />
   )
   // Markdown 뷰어의 배율·절(아래 막대). 배율은 Markdown 모두에 하나로 기억한다
@@ -689,7 +717,7 @@ export function DocumentView(props: DocumentViewProps) {
         emptyHint=""
         placeholder={props.placeholder}
         toolbar={hasTopBarSlot ? undefined : toolbar}
-        bottomBar={bottomBar ?? markdownBottomBar}
+        bottomBar={bottomBar ?? (viewMode === 'read' ? markdownBottomBar : undefined)}
         renderBody={() => {
           const renderMarkdownCell = (index: number) => props.markdownSource === undefined ? null : (
               <MarkdownPane
@@ -742,6 +770,23 @@ export function DocumentView(props: DocumentViewProps) {
           )
           if (tab.kind === 'markdown') {
             const source = props.markdownSource
+            if (source !== undefined && viewMode !== 'read' && props.vaultRoot !== undefined) {
+              return (
+                <MarkdownEditPane
+                  key={tab.id}
+                  path={tab.id}
+                  vaultRoot={props.vaultRoot}
+                  title={tab.title}
+                  theme={props.markdownTheme}
+                  zoom={markdownZoom}
+                  mode={viewMode}
+                  onModeChange={setViewMode}
+                  externalText={source}
+                  onSaved={(path, text) => props.onMarkdownSaved?.(path, text)}
+                  autoFocus={freshPath === tab.id}
+                />
+              )
+            }
             return source === undefined ? null : (
               <>
               {props.searchSlot != null && props.shortcutTarget ? createPortal(

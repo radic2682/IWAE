@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
+import { splitFrontMatter } from './markdownFrontMatter'
 import { isAppUrl, isSafeLocalImageRef, isSafeRelativeReference } from './imageRef'
 
 /**
@@ -81,7 +82,10 @@ parser.core.ruler.push('github_task_lists', (state) => {
 })
 
 // 표는 넓으면 가로로 스크롤되게 감싼다
-parser.renderer.rules.table_open = () => '<div class="markdown-table-wrap"><table>'
+parser.renderer.rules.table_open = (tokens, index) => {
+  const line = tokens[index]?.attrGet('data-line')
+  return `<div class="markdown-table-wrap"${line === null || line === undefined ? '' : ` data-line="${line}"`}><table>`
+}
 parser.renderer.rules.table_close = () => '</table></div>'
 
 /** 주소가 든 속성들(앱 자신의 주소 검사용) */
@@ -111,21 +115,11 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (isSafeLocalImageRef(src)) node.setAttribute('data-md-src', src)
 })
 
-/** 문서 맨 앞의 YAML 앞머리(--- … ---). Obsidian·Jekyll·IWAE 내보내기가 쓴다 */
-const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/u
-/** 앞머리 안의 줄: 주석, 들여쓴 줄, `- 항목`, `키: 값`, 빈 줄 */
-const YAML_LINE = /^(?:\s*#.*|\s+\S.*|-(?:\s.*)?|[^\s:#-][^:]*:(?:\s.*)?|\s*)$/u
-
 /** 앞머리는 본문이 아니므로 그리지 않는다. 줄 수는 그대로 둔다(빈 줄로 바꾼다). YAML 로 읽히지 않는 --- 는 건드리지 않는다 */
 function stripFrontMatter(markdown: string): string {
-  if (markdown.charCodeAt(0) === 0xfeff) markdown = markdown.slice(1)
-  const match = FRONT_MATTER.exec(markdown)
-  if (match === null) return markdown
-  const lines = (match[1] ?? '').split(/\r?\n/u)
-  if (!lines.every((line) => YAML_LINE.test(line))) return markdown
-  const first = lines.find((line) => line.trim() !== '' && !line.trimStart().startsWith('#'))
-  if (first !== undefined && !/^[^\s:#-][^:]*:/u.test(first)) return markdown
-  return '\n'.repeat(match[0].split('\n').length - 1) + markdown.slice(match[0].length)
+  const { front, body } = splitFrontMatter(markdown)
+  if (front === '') return markdown.charCodeAt(0) === 0xfeff ? markdown.slice(1) : markdown
+  return '\n'.repeat(front.split('\n').length - 1) + body
 }
 
 /**
@@ -136,7 +130,7 @@ export function sanitizeFlowHtml(html: string, options: { readonly htmlOnly?: bo
   return DOMPurify.sanitize(html, {
     // htmlOnly: svg·MathML 을 아예 받지 않는다(HTML 문서 읽기. 앞 단계가 놓쳐도 이 단계만으로 충분하게)
     ...(options.htmlOnly === true ? { USE_PROFILES: { html: true } } : {}),
-    ADD_ATTR: ['data-md-src', 'loading', 'target'],
+    ADD_ATTR: ['data-md-src', 'data-line', 'loading', 'target'],
     ALLOWED_URI_REGEXP: ALLOWED_URI,
     FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'image', 'use'],
     FORBID_ATTR: [...FORBIDDEN_URL_ATTRIBUTES],
@@ -145,6 +139,19 @@ export function sanitizeFlowHtml(html: string, options: { readonly htmlOnly?: bo
 
 export function renderMarkdown(markdown: string): string {
   return sanitizeFlowHtml(parser.render(stripFrontMatter(markdown)))
+}
+
+/**
+ * renderMarkdown 과 같되, 맨 위 블록마다 원문 줄 범위를 data-line="처음-끝(끝은 포함하지 않는다)" 로 붙인다(0 부터).
+ * 나란히 보기에서 원문 줄과 미리보기 블록을 맞춰 스크롤하는 데 쓴다.
+ */
+export function renderMarkdownWithLines(markdown: string): string {
+  const tokens = parser.parse(stripFrontMatter(markdown), {})
+  for (const token of tokens) {
+    if (token.level !== 0 || token.map === null || token.nesting < 0 || token.type === 'html_block') continue
+    token.attrSet('data-line', `${token.map[0]}-${token.map[1]}`)
+  }
+  return sanitizeFlowHtml(parser.renderer.render(tokens, parser.options, {}))
 }
 
 /** %XX 가 깨진 주소(EUC-KR 이름, 50% 같은 글)는 풀지 않고 그대로 쓴다 */

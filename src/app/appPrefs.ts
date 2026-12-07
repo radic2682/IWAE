@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { BAR_ZOOM_DEFAULT, clampBarZoom, migrateLeftBarZoom } from '../core/barZoom'
 import { sanitizeOverrides, setShortcutOverrides } from '../core/shortcutRegistry'
+import { DEFAULT_MARKDOWN_EDIT_MODE, isMarkdownEditMode, type MarkdownEditMode } from '../core/markdownEditMode'
 import { DEFAULT_HIGHLIGHT_COLORS, parseHighlightColors, type HighlightColorDef } from '../core/highlightColors'
 
 /**
@@ -39,10 +40,12 @@ export interface AppPrefs extends AppFlagPrefs {
   readonly otherNoteHighlights: OtherNoteHighlights
   /** 바꾼 단축키: 명령 id → 키 조합(빈 글자 = 키 없음). 없는 id 는 기본값(core/shortcutRegistry) */
   readonly shortcuts: Readonly<Record<string, string>>
+  /** Markdown 을 마지막으로 고친 방식(Ctrl+E 가 읽기에서 돌아갈 곳) */
+  readonly markdownEditMode: MarkdownEditMode
 }
 
 const DEFAULT_FLAGS: AppFlagPrefs = { singleKeyShortcuts: true, mouseGestures: true, autoIndex: true, ocr: true, previewTabs: true, prefixKeyAsked: false }
-export const DEFAULT_APP_PREFS: AppPrefs = { ...DEFAULT_FLAGS, leftBarZoom: BAR_ZOOM_DEFAULT, rightBarZoom: BAR_ZOOM_DEFAULT, libraryZoom: BAR_ZOOM_DEFAULT, libraryView: 'list', highlightColors: DEFAULT_HIGHLIGHT_COLORS, otherNoteHighlights: 'dim', shortcuts: {} }
+export const DEFAULT_APP_PREFS: AppPrefs = { ...DEFAULT_FLAGS, leftBarZoom: BAR_ZOOM_DEFAULT, rightBarZoom: BAR_ZOOM_DEFAULT, libraryZoom: BAR_ZOOM_DEFAULT, libraryView: 'list', highlightColors: DEFAULT_HIGHLIGHT_COLORS, otherNoteHighlights: 'dim', shortcuts: {}, markdownEditMode: DEFAULT_MARKDOWN_EDIT_MODE }
 const KEY = 'iwae:app-prefs:v1'
 /** 저장할 때 함께 쓰는 표시: 왼쪽 바 배율이 새 기준(0.9 = 100%) 의 값이다. 없으면 예전 값이라 옮긴다 */
 const LEFT_BAR_SCALE_VERSION = 2
@@ -52,7 +55,7 @@ export function parseAppPrefs(text: string | null): AppPrefs {
   try {
     const saved = JSON.parse(text ?? '{}') as Partial<Record<keyof AppPrefs | 'leftBarZoomScale', unknown>>
     const flags = Object.fromEntries(Object.entries(DEFAULT_FLAGS).map(([key, base]) => [key, typeof saved[key as keyof AppFlagPrefs] === 'boolean' ? saved[key as keyof AppFlagPrefs] : base])) as unknown as AppFlagPrefs
-    return { ...flags, leftBarZoom: saved.leftBarZoomScale === LEFT_BAR_SCALE_VERSION ? clampBarZoom(saved.leftBarZoom) : migrateLeftBarZoom(saved.leftBarZoom), rightBarZoom: clampBarZoom(saved.rightBarZoom), libraryZoom: clampBarZoom(saved.libraryZoom), libraryView: saved.libraryView === 'grid' ? 'grid' : 'list', highlightColors: parseHighlightColors(saved.highlightColors), otherNoteHighlights: saved.otherNoteHighlights === 'normal' || saved.otherNoteHighlights === 'hide' ? saved.otherNoteHighlights : 'dim', shortcuts: sanitizeOverrides(saved.shortcuts) }
+    return { ...flags, leftBarZoom: saved.leftBarZoomScale === LEFT_BAR_SCALE_VERSION ? clampBarZoom(saved.leftBarZoom) : migrateLeftBarZoom(saved.leftBarZoom), rightBarZoom: clampBarZoom(saved.rightBarZoom), libraryZoom: clampBarZoom(saved.libraryZoom), libraryView: saved.libraryView === 'grid' ? 'grid' : 'list', highlightColors: parseHighlightColors(saved.highlightColors), otherNoteHighlights: saved.otherNoteHighlights === 'normal' || saved.otherNoteHighlights === 'hide' ? saved.otherNoteHighlights : 'dim', shortcuts: sanitizeOverrides(saved.shortcuts), markdownEditMode: isMarkdownEditMode(saved.markdownEditMode) ? saved.markdownEditMode : DEFAULT_MARKDOWN_EDIT_MODE }
   } catch {
     return { ...DEFAULT_APP_PREFS }
   }

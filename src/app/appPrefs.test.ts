@@ -54,3 +54,18 @@ describe('appPrefs — 바 확대', () => {
     setAppPref('highlightColors', DEFAULT_APP_PREFS.highlightColors)
   })
 })
+
+describe('appPrefs — Markdown 고치는 방식', () => {
+  it('기본은 편집이고, 저장된 방식을 읽고, 모르는 값은 기본으로 돌린다', () => {
+    expect(DEFAULT_APP_PREFS.markdownEditMode).toBe('wysiwyg')
+    expect(parseAppPrefs('{"markdownEditMode":"split"}').markdownEditMode).toBe('split')
+    expect(parseAppPrefs('{"markdownEditMode":"read"}').markdownEditMode).toBe('wysiwyg')
+    expect(parseAppPrefs('{"markdownEditMode":7}').markdownEditMode).toBe('wysiwyg')
+  })
+
+  it('바꾼 방식은 저장된다', () => {
+    setAppPref('markdownEditMode', 'source')
+    expect(parseAppPrefs(window.localStorage.getItem('iwae:app-prefs:v1')).markdownEditMode).toBe('source')
+    setAppPref('markdownEditMode', 'wysiwyg')
+  })
+})
