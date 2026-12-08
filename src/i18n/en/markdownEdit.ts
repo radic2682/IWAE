@@ -38,4 +38,7 @@ export const MARKDOWN_EDIT: Readonly<Record<string, string>> = {
   '이 폴더에 새 Markdown 만들기…': 'New Markdown in this folder…',
   '제목 없는 Markdown': 'Untitled Markdown',
   '같은 이름이 있어 번호를 붙여 만듭니다.': 'That name is taken, so a number is added.',
+  '창에 맞춤': 'Fit to window',
+  '이전 그림': 'Previous picture',
+  '다음 그림': 'Next picture',
 }

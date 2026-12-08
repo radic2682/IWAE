@@ -1,0 +1,96 @@
+/* 그림 크게 보기 — 확인 창(z 140) 위에 뜬다 */
+.md-image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  overflow: hidden;
+  background: rgb(var(--rgb-night) / 86%);
+  color: var(--text-strong);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+.md-image-viewer[data-dragging='true'] { cursor: grabbing; }
+.md-image-viewer-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  -webkit-user-drag: none;
+  user-select: none;
+  background: var(--paper);
+  box-shadow: 0 12px 40px var(--shadow-soft);
+}
+.md-image-viewer-alt {
+  position: absolute;
+  left: 50%;
+  bottom: 62px;
+  max-width: min(640px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.md-image-viewer-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--divider-strong);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: 0 10px 30px var(--shadow-soft);
+  cursor: default;
+}
+.md-image-viewer-bar button {
+  min-width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.md-image-viewer-bar button:hover:not(:disabled) { background: var(--chrome-hover); }
+.md-image-viewer-bar button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
+.md-image-viewer-bar button:disabled { opacity: .4; cursor: default; }
+.md-image-viewer-count,
+.md-image-viewer-percent {
+  min-width: 44px;
+  padding: 0 6px;
+  color: var(--text-strong);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.md-image-viewer-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--divider-strong); }
+
+/* 읽기 화면·나란히 미리보기: 눌러서 크게 볼 수 있는 그림 */
+.pane-doc .markdown-pane-host[data-reader-mode='text'] .markdown-pane img[src],
+.markdown-pane-host[data-reader-mode='text'] .markdown-pane img[src],
+.markdown-pane-host[data-reader-mode='hand'] .markdown-pane img[src],
+.md-preview-article img[src] { cursor: zoom-in; }
+.markdown-pane-host[data-reader-mode='hand'] .markdown-pane a img[src],
+.markdown-pane-host[data-reader-mode='text'] .markdown-pane a img[src] { cursor: pointer; }

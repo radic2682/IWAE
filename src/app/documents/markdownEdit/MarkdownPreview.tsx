@@ -3,6 +3,7 @@ import { blockedImagePlaceholder, placeholderImages } from '../../../core/flowRe
 import { renderMarkdownWithLines } from '../../../core/markdown'
 import { type MarkdownThemeId } from '../../../core/markdownTheme'
 import { t } from '../../../i18n'
+import { useMarkdownImageViewer } from '../MarkdownImageViewer'
 import { makeImageResolver, markdownThemeVars } from './MarkdownWysiwyg'
 
 /** 나란히 보기의 오른쪽: 읽기 화면과 같은 글을 그대로 보여 준다(고칠 수 없다). 고친 글이 멎은 뒤에 다시 그린다 */
@@ -21,6 +22,7 @@ const PREVIEW_DELAY_MS = 120
 
 export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, articleRef, onScroll }: MarkdownPreviewProps) {
   const [shown, setShown] = useState(text)
+  const imageViewer = useMarkdownImageViewer()
   useEffect(() => {
     const handle = window.setTimeout(() => setShown(text), PREVIEW_DELAY_MS)
     return () => window.clearTimeout(handle)
@@ -47,12 +49,15 @@ export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, art
         className="markdown-pane md-preview-article"
         aria-label={t('{title} 미리보기', { title })}
         onScroll={onScroll}
+        onPointerDown={imageViewer.onPointerDown}
         onClick={(event) => {
           // 미리보기의 링크는 열지 않는다(화면이 바뀌지 않게)
-          if (event.target instanceof Element && event.target.closest('a') !== null) event.preventDefault()
+          if (event.target instanceof Element && event.target.closest('a') !== null) { event.preventDefault(); return }
+          imageViewer.openFromClick(event, articleRef.current)
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      {imageViewer.element}
     </div>
   )
 }

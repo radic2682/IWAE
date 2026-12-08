@@ -6,6 +6,7 @@ import { resolveImageFile } from '../../../core/imageRef'
 import { resolveRelativePath } from '../../../core/markdown'
 import { getMarkdownTheme, type MarkdownThemeId } from '../../../core/markdownTheme'
 import { loadMarkdownImage } from '../MarkdownPane'
+import { useMarkdownImageViewer } from '../MarkdownImageViewer'
 import { markdownEditExtensions } from './extensions'
 import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatState, type TableOperation } from './editorHandle'
 
@@ -125,6 +126,18 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const latest = useRef(props)
   latest.current = props
+  const imageViewer = useMarkdownImageViewer()
+  const { openImage } = imageViewer
+  // 그림을 두 번 누르면 크게 본다(한 번 누르면 그림 칸을 고르는 것은 그대로)
+  useEffect(() => {
+    const mount = mountRef.current
+    if (mount === null) return undefined
+    const onDoubleClick = (event: MouseEvent) => {
+      if (event.target instanceof HTMLImageElement && openImage(mount, event.target)) event.preventDefault()
+    }
+    mount.addEventListener('dblclick', onDoubleClick)
+    return () => mount.removeEventListener('dblclick', onDoubleClick)
+  }, [openImage])
   useEffect(() => {
     const element = mountRef.current
     if (element === null) return undefined
@@ -206,6 +219,7 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
   return (
     <div className="markdown-pane-host md-edit-host" data-markdown-theme={theme} data-md-edit="wysiwyg" style={markdownThemeVars(theme, zoom)}>
       <div ref={mountRef} className="md-edit-mount" />
+      {imageViewer.element}
     </div>
   )
 }

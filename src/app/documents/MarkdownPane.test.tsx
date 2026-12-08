@@ -416,3 +416,34 @@ describe('MarkdownPane 자리표시 언어', () => {
     }
   })
 })
+
+describe('MarkdownPane 그림 크게 보기', () => {
+  async function renderWithImage(mode: 'text' | 'highlight' | 'hand') {
+    window.getSelection()?.removeAllRanges()
+    fsMock.stat.mockResolvedValue({ size: 4 })
+    fsMock.readFile.mockResolvedValue(new Uint8Array([1, 2, 3, 4]))
+    URL.createObjectURL = vi.fn(() => 'blob:viewer')
+    const view = render(<MarkdownPane title="d" path="docs/v.md" vaultRoot="C:/Vault" interactionMode={mode} source={'<img src="pic-viewer.png" alt="그림">'} />)
+    await waitFor(() => expect(view.container.querySelector('img[src="blob:viewer"]')).not.toBeNull())
+    return view.container.querySelector('img')!
+  }
+
+  it('글 도구에서 그림을 누르면 크게 보는 창이 뜬다', async () => {
+    const image = await renderWithImage('text')
+    fireEvent.click(image)
+    expect(screen.getByRole('dialog', { name: '그림 크게 보기' })).toBeDefined()
+  })
+
+  it('형광펜 도구에서는 뜨지 않는다', async () => {
+    const image = await renderWithImage('highlight')
+    fireEvent.click(image)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('많이 끌고 뗀 누르기는 열지 않는다', async () => {
+    const image = await renderWithImage('hand')
+    fireEvent.pointerDown(image, { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.click(image, { clientX: 60, clientY: 10 })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})

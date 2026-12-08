@@ -40,6 +40,7 @@ const EMPTY_OVERLAYS: readonly PdfOverlay[] = []
 const EMPTY_PINS: readonly PdfBookmark[] = []
 
 import { resolveMarkdownLink, resolveRelativePath } from '../../core/markdown'
+import { useMarkdownImageViewer } from './MarkdownImageViewer'
 import { blockedImagePlaceholder, placeholderImages, renderFlowDocument } from '../../core/flowRender'
 import { resolveImageFile } from '../../core/imageRef'
 import { verifiedFlowHighlights } from '../../core/flowHighlight'
@@ -548,6 +549,7 @@ export function MarkdownPane({
   const markdownTheme = getMarkdownTheme(theme)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const articleRef = useRef<HTMLElement | null>(null)
+  const imageViewer = useMarkdownImageViewer()
   const [action, setAction] = useState<SelectionAction | null>(null)
   const [translationState, setTranslationState] = useState<TranslationActionState>({ status: 'idle' })
   // 상대 경로 그림을 파일에서 읽어 붙인다(그린 HTML 이 바뀔 때마다 — 검색·형광펜도 HTML 을 다시 만든다)
@@ -1267,6 +1269,7 @@ export function MarkdownPane({
       data-markdown-theme={theme}
       data-reader-mode={interactionMode}
       onPointerDown={(event) => {
+        imageViewer.onPointerDown(event)
         if (interactionMode === 'hand' && event.button === 0 && articleRef.current !== null) {
           // 손 도구: 잡고 끌어 화면을 옮긴다(PDF 와 같다)
           const article = articleRef.current
@@ -1335,6 +1338,8 @@ export function MarkdownPane({
           }
           return
         }
+        // 그림: 글·손 도구에서 그냥 누르면 크게 본다(끌기·글 선택·링크 안 그림은 제외)
+        if ((interactionMode === 'text' || interactionMode === 'hand') && imageViewer.openFromClick(event, articleRef.current)) return
         // 메모가 달린 자리를 누르면 같은 색 창(노트 탭·같은 문서를 연 다른 창)이 그 메모로 간다
         const memoHit = memoAtPoint(event.clientX, event.clientY)
         if (memoHit !== null && noteApi !== null && noteApi.notesOf(memoHit.id).length > 0) revealMemo(memoHit.id)
@@ -1402,6 +1407,7 @@ export function MarkdownPane({
         }}
         dangerouslySetInnerHTML={{ __html: search.html }}
       />
+      {imageViewer.element}
       <MarkdownWriteLayer
         path={path}
         articleRef={articleRef}
