@@ -1,6 +1,6 @@
 [package]
 name = "iwae-setup"
-version = "0.2.11"
+version = "0.2.12"
 description = "IWAE setup window"
 license = "MIT"
 edition = "2021"
