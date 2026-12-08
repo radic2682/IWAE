@@ -923,14 +923,20 @@ body.note-block-dragging .note-gap { pointer-events: none; }
       color-mix(in srgb, var(--mix-black) 14%, transparent) calc(var(--md-center) + var(--md-paper-w) / 2),
       transparent calc(var(--md-center) + var(--md-paper-w) / 2 + 1px));
   background-attachment: local;
+  /* 글은 옆으로 넘치지 않는다 — 넘치면 칸이 옆으로 밀려 종이 배경이 글과 어긋난다(확대했을 때 글이 어두운 바탕에 묻힌다) */
+  overflow-x: hidden;
+  overflow-wrap: break-word;
 }
 .pane-doc .markdown-pane::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .pane-doc .markdown-pane > * {
   zoom: var(--md-zoom, 1);
-  /* 글 칸은 늘 종이 820 의 가운데 708(배율만큼 커진다) — 창 폭이 바뀌어도 종이 좌표가 같아 저장한 네모가 같은 글 위에 온다 */
-  max-width: 708px;
+  /* 글 칸은 늘 종이 820 의 가운데 708(배율만큼 커진다) — 창 폭이 바뀌어도 종이 좌표가 같아 저장한 네모가 같은 글 위에 온다.
+     폭을 정해 둔 그림·HTML 조각도 칸 폭(100%)을 넘지 않는다 */
+  max-width: min(708px, 100%);
   margin-inline: auto;
 }
+/* 표 칸의 한글은 낱말 단위로 줄을 바꾼다 — 좁은 칸·큰 배율에서 한 글자씩 세로로 쪼개지지 않고 표가 옆으로 굴러간다 */
+.pane-doc .markdown-pane :is(th, td) { word-break: keep-all; }
 .pane-doc .markdown-pane > :first-child { margin-top: 36px; }
 .pane-doc .markdown-scrollbar { top: 0; right: 0; bottom: 0; z-index: 5; }
 .pane-doc .markdown-scrollbar .markdown-scrollbar-thumb { position: absolute; right: 2px; top: 0; }
