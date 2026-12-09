@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowClockwise, Copy, Lightning, TextAa, Translate, X } from '@phosphor-icons/react'
 import { announceAction } from '../actionFeedback'
@@ -100,7 +100,7 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
   const pending = result.status === 'pending'
 
   // fresh: 사람이 번역을 눌렀다(언어를 바꿔 다시 번역하는 것이 아님). 기억한 원문 언어가 글과 다르면 자동 감지로 돌린다
-  // 쓴 글은 사람이 나눈 줄바꿈을 지킨다(normalizeSelectionText 는 PDF 줄바꿈을 잇는 것이라 쓴 글에는 맞지 않는다)
+  // 직접 친 글은 사람이 나눈 줄바꿈을 지킨다(넣거나 붙여 넣는 글은 입력칸에 들어갈 때 이미 이어 둔다)
   const translateNow = useCallback(async (text: string, fresh = false, force = false) => {
     const body = normalizeTypedText(text)
     if (service === null || body === '' || effective.target === null) return
@@ -191,6 +191,29 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
     requestId.current += 1
     inputRef.current?.focus()
   }
+  // 붙여 넣은 글: 줄바꿈을 이어 한 줄(문단 나눔만 빈 줄 하나)로 만들어 커서 자리에 넣는다. 직접 친 Enter 는 그대로 줄바꿈이다
+  const onInputPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = event.clipboardData.getData('text/plain')
+    if (pasted === '') return
+    event.preventDefault()
+    const joined = normalizeSelectionText(pasted)
+    const area = event.currentTarget
+    // 실행 취소(Ctrl+Z)가 되도록 브라우저의 글 넣기 명령을 먼저 쓴다(input 이벤트로 onChange 가 불린다)
+    let inserted = false
+    try { inserted = typeof document.execCommand === 'function' && document.execCommand('insertText', false, joined) } catch { inserted = false }
+    if (inserted) return
+    // 명령을 쓸 수 없으면 값을 직접 바꾸고 커서를 넣은 글 뒤로 옮긴다
+    const start = area.selectionStart
+    const end = area.selectionEnd
+    pendingCaret.current = start + joined.length
+    onInputChange(area.value.slice(0, start) + joined + area.value.slice(end))
+  }
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (pendingCaret.current === null) return
+    inputRef.current?.setSelectionRange(pendingCaret.current, pendingCaret.current)
+    pendingCaret.current = null
+  }, [input])
   // 글을 고치면 번역 중이던 옛 글의 결과는 버린다(늦게 와서 새 글 옆에 보이지 않게)
   const onInputChange = (value: string) => {
     setInput(value)
@@ -372,6 +395,7 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
         spellCheck={false}
         onChange={(event) => onInputChange(event.target.value)}
         onKeyDown={onInputKey}
+        onPaste={onInputPaste}
       />
 
       <div className="translator-panel-actions">

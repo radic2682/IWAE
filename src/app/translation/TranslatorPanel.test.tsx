@@ -526,13 +526,59 @@ describe('번역기 창 — 복사 단추 자리', () => {
 })
 
 describe('번역기 창 — 붙여 넣은 글', () => {
-  it('쓰거나 붙여 넣은 글의 줄바꿈은 그대로 번역기에 넘긴다(목록 · 시 · 자막이 한 줄로 이어지지 않는다)', async () => {
+  it('직접 쓴 글의 줄바꿈(Enter)은 그대로 번역기에 넘긴다', async () => {
     const service = makeService()
     renderOpen(service)
     fireEvent.change(input(), { target: { value: 'first line\r\nsecond line  \n\n\n\nthird paragraph\n' } })
     fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true })
     await screen.findByLabelText('번역 결과')
     expect(service.translate).toHaveBeenCalledWith('first line\nsecond line\n\nthird paragraph', undefined, 'ko')
+  })
+
+  it('Enter 를 직접 치면 입력칸에 줄바꿈이 남는다(막지 않는다)', () => {
+    renderOpen(makeService())
+    expect(fireEvent.keyDown(input(), { key: 'Enter' })).toBe(true)
+    fireEvent.change(input(), { target: { value: 'one\ntwo' } })
+    expect(input().value).toBe('one\ntwo')
+  })
+
+  const paste = (text: string) => fireEvent.paste(input(), { clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') } })
+
+  it('붙여 넣은 글은 줄바꿈을 이어 한 줄로 넣고 문단 나눔만 남긴다', () => {
+    renderOpen(makeService())
+    paste('recalled more pairs than\r\nthose who consoli-\ndation\n\nSecond paragraph')
+    expect(input().value).toBe('recalled more pairs than those who consolidation\n\nSecond paragraph')
+  })
+
+  it('붙여 넣기는 커서 자리(고른 글 대신)에 들어가고 커서는 넣은 글 뒤에 놓인다', () => {
+    renderOpen(makeService())
+    fireEvent.change(input(), { target: { value: 'ABCDE' } })
+    input().setSelectionRange(1, 3)
+    paste('x\ny')
+    expect(input().value).toBe('Ax yDE')
+    expect(input().selectionStart).toBe(4)
+  })
+
+  it('글이 아닌 것(빈 붙여 넣기)은 건드리지 않는다', () => {
+    renderOpen(makeService())
+    expect(paste('')).toBe(true)
+  })
+
+  it('「선택한 글 넣기」는 줄바꿈을 이어 넣는다', () => {
+    renderOpen(makeService())
+    act(() => { publishReaderSelection('test', 'line one of the page\nline two\n\nnext paragraph') })
+    fireEvent.click(screen.getByRole('button', { name: '선택한 글 넣기' }))
+    expect(input().value).toBe('line one of the page line two\n\nnext paragraph')
+  })
+
+  it('번역기 글꼴: 입력칸과 번역 결과가 같은 글자 크기 · 줄 간격 변수를 쓴다', () => {
+    const css = readFileSync('src/ui/translator-panel.css', 'utf8')
+    const body = (selector: string) => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'u').exec(css)?.[1] ?? ''
+    for (const selector of ['.translator-panel-input', '.translator-panel-translation']) {
+      expect(body(selector)).toMatch(/font-size:\s*var\(--translator-text-size\)/u)
+      expect(body(selector)).toMatch(/line-height:\s*var\(--translator-text-line\)/u)
+    }
+    expect(body('.translator-window')).toMatch(/--translator-text-size:\s*13\.5px/u)
   })
 
   it('번역 중에 글을 고치면 늦게 온 옛 글의 결과를 새 글에 보이지 않는다', async () => {
@@ -634,6 +680,14 @@ describe('번역기 창 — 자동 번역', () => {
     expect(service.translate).toHaveBeenCalledWith('Hello there my friend', undefined, 'ko')
     expect(input().value).toBe('Hello there my friend')
     expect(screen.getByLabelText('번역 결과').textContent).toBe('안녕하세요 번역')
+  })
+
+  it('자동 번역으로 들어온 고른 글은 줄바꿈이 이어진 채 입력칸에 들어간다', async () => {
+    renderOpen(makeService())
+    fireEvent.click(toggle())
+    await select('first part of a long\nsentence here\n\nnew paragraph')
+    await advance(350)
+    expect(input().value).toBe('first part of a long sentence here\n\nnew paragraph')
   })
 
   it('영어 다음에 한국어를 고르면 한국어는 대상 언어와 같으니 영어로 번역한다(앞 글의 언어쌍을 쓰지 않는다)', async () => {
