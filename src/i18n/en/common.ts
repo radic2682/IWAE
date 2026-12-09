@@ -247,4 +247,7 @@ export const COMMON: Readonly<Record<string, string>> = {
   '원문 언어': 'Source language',
   '자동 감지': 'Auto detect',
   '번역할 언어': 'Translate into',
+  '자동 번역': 'Auto translate',
+  '켜 두면 문서에서 고른 글과 쓴 글을 바로 번역합니다': 'When on, text you select in documents or type here is translated right away',
+  '글이 길어 자동으로 번역하지 않습니다. 번역을 눌러 주세요.': 'Too long to translate automatically. Press Translate.',
 }

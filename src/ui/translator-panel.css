@@ -81,7 +81,7 @@
 .translator-panel-spacer { flex: 1 1 auto; }
 .translator-panel-langs { flex-wrap: wrap; padding-bottom: 4px; }
 /* 번역 · 단축키 안내는 왼쪽, 다시 · 설정 · 복사는 오른쪽 한 줄. 좁으면 줄바꿈 */
-.translator-panel-actions { flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; }
+.translator-panel-actions { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
 .translator-panel-hint { color: var(--text-dim); font-size: 11px; }
 
 .translator-panel-provider {
@@ -139,32 +139,55 @@
   flex: 1 1 auto;
   min-height: 64px;
   margin: 0 10px;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border: 1px solid var(--divider);
   border-radius: var(--r-sm);
   background: var(--paper);
-  color: var(--text-strong);
+  color: var(--text);
   font: inherit;
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   resize: none;
 }
+.translator-panel-input::placeholder { color: var(--text-dim); }
 
 .translator-panel-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
+/* 결과: 입력칸 아래 따로 놓인 면(은은한 강조색 바탕 + 테두리). 길면 이 안에서만 스크롤하고 입력칸 · 단추 줄은 그대로 보인다.
+   한국어 · 영어가 함께 편하게 읽히도록 15px / 1.65. 비어 있으면 자리를 차지하지 않아 입력칸이 남는 높이를 가져간다 */
 .translator-panel-result {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
-  padding: 0 12px 8px;
+  max-height: 55%;
+  margin: 0 10px 10px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
+.translator-panel-result:empty { display: none; }
 
-.translator-panel-result p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.translator-panel-translation { font-size: 15px; line-height: 1.6; }
-.translator-panel-status { font-size: 13px; font-weight: 600; }
-.translator-panel-error { color: var(--danger); font-size: 12px; font-weight: 600; line-height: 1.45; }
-/* 결과가 없을 때도 최소 2줄 높이(15px × 1.6 × 2 = 48px)를 지킨다 */
-/* 결과가 있을 때만 최소 2줄(48px). 결과가 없으면 칸 자체가 접혀 입력칸이 남는 높이를 가져간다(빈 띠 없음) */
-.translator-panel-result { flex: 0 0 auto; max-height: 45%; }
-.translator-panel-result:not(:empty) { min-height: 48px; }
-.translator-panel-result:empty { height: 0; min-height: 0; padding: 0; overflow: hidden; }
+.translator-panel-result p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.translator-panel-translation {
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--divider));
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: -.005em;
+}
+.translator-panel-translation:lang(ko) { word-break: keep-all; }
+/* 문단 사이는 한 줄 못 되게 띄운다(문단 안의 줄바꿈은 그대로) */
+.translator-panel-translation p + p { margin-top: .7em; }
+.translator-panel-status { padding: 2px 2px 0; color: var(--text-dim); font-size: 12.5px; font-weight: 600; }
+.translator-panel-error { padding: 2px 2px 0; color: var(--danger); font-size: 12px; font-weight: 600; line-height: 1.45; }
+
+/* 자동 번역 토글: 켜면 강조색 테두리 + 옅은 바탕 */
+.translator-panel-toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* 좁은 창에서는 단축키 안내를 접어 단추 줄이 한 줄에 들어가게 한다 */
+.translator-panel { container-type: inline-size; }
+@container (max-width: 340px) { .translator-panel-hint { display: none; } }

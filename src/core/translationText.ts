@@ -31,6 +31,20 @@ function joinWrappedLines(paragraph: string): string {
   return result
 }
 
+/**
+ * 번역기 입력칸에 쓰거나 붙여 넣은 글을 다듬는다. 고른 글(normalizeSelectionText)과 달리 줄바꿈을 잇지 않는다 —
+ * 사람이 쓴 줄바꿈은 뜻이 있다(목록 · 시 · 자막). 줄 끝 빈칸과 세 줄 이상 이어진 빈 줄만 정리한다.
+ */
+export function normalizeTypedText(text: string): string {
+  return text
+    .replace(/\r\n?/gu, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t\u00a0]+$/u, ''))
+    .join('\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim()
+}
+
 /** 글자로 어림한 언어(없으면 null) */
 export function guessLanguage(text: string): string | null {
   let hangul = 0

@@ -16,6 +16,8 @@ export interface TranslatorWindowState {
   readonly y: number | null
   readonly w: number
   readonly h: number
+  /** 자동 번역: 켜 두면 문서에서 고른 글(과 쓴 글)을 잠잠해진 뒤 바로 번역한다 */
+  readonly autoTranslate: boolean
 }
 
 /** 처음 크기: 내용(언어 줄 · 입력 3줄 · 번역 단추 · 결과 3줄 · 복사)에 맞춰 작게 */
@@ -36,7 +38,7 @@ export const TRANSLATOR_PANEL_STORAGE_KEY = 'iwae:translator-panel:v1'
 /** 옮기고 나면 적어 두는 표시: 같은 값을 두 번 옮기지 않는다 */
 export const TRANSLATOR_MIGRATED_KEY = 'iwae:translator-panel:migrated:v1'
 
-const DEFAULT_STATE: TranslatorWindowState = { open: false, x: null, y: null, w: TRANSLATOR_WINDOW_W, h: TRANSLATOR_WINDOW_H }
+const DEFAULT_STATE: TranslatorWindowState = { open: false, x: null, y: null, w: TRANSLATOR_WINDOW_W, h: TRANSLATOR_WINDOW_H, autoTranslate: false }
 
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -51,6 +53,7 @@ function parseState(raw: unknown): TranslatorWindowState {
     y: finite(record.y),
     w: Math.max(finite(record.w) ?? DEFAULT_STATE.w, PANEL_MIN_WIDTH),
     h: Math.max(finite(record.h) ?? DEFAULT_STATE.h, PANEL_MIN_HEIGHT),
+    autoTranslate: record.autoTranslate === true,
   }
 }
 
@@ -224,7 +227,7 @@ export interface LegacyTranslatorFloat {
  * 번역기 떠 있는 칸 → 창 하나의 값(열림 · 자리 · 크기). 자리는 앱 창(viewport, px; top 은 상단바 높이) 전체에 대한 비율로 옮긴다 —
  * 칸 사각형은 이제 모르므로 어림이고, 화면 밖으로 나가지 않게 그릴 때 placePanel 이 한 번 더 가둔다.
  */
-export function translatorWindowFromFloat(float: LegacyTranslatorFloat, viewport: { readonly width: number; readonly height: number; readonly top?: number }): TranslatorWindowState {
+export function translatorWindowFromFloat(float: LegacyTranslatorFloat, viewport: { readonly width: number; readonly height: number; readonly top?: number }): Omit<TranslatorWindowState, 'autoTranslate'> {
   const top = Math.max(0, viewport.top ?? 0)
   return {
     open: float.collapsed !== true && float.hidden !== true,

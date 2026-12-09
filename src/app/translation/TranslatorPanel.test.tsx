@@ -387,10 +387,10 @@ describe('번역기는 탭이 아니라 앱 창 전체에 떠 있는 창이다',
 
   it('열림 · 자리 · 크기는 localStorage 에 하나만 적히고 다시 읽는다', () => {
     updateTranslatorWindow({ open: true, x: 120, y: 90, w: 360, h: 320 })
-    expect(JSON.parse(window.localStorage.getItem(TRANSLATOR_WINDOW_STORAGE_KEY)!)).toEqual({ open: true, x: 120, y: 90, w: 360, h: 320 })
+    expect(JSON.parse(window.localStorage.getItem(TRANSLATOR_WINDOW_STORAGE_KEY)!)).toEqual({ open: true, x: 120, y: 90, w: 360, h: 320, autoTranslate: false })
     updateTranslatorWindow({ open: false })
     reloadTranslatorWindow()
-    expect(getTranslatorWindow()).toEqual({ open: false, x: 120, y: 90, w: 360, h: 320 })
+    expect(getTranslatorWindow()).toEqual({ open: false, x: 120, y: 90, w: 360, h: 320, autoTranslate: false })
   })
 
   it('translator 는 탭 종류가 아니다: 저장된 탭 종류를 읽을 때 모르는 값이고, 예전 탭 id 만 알아본다', () => {
@@ -429,7 +429,7 @@ describe('예전 값 옮기기', () => {
 
   it('문서 종류별로 저장하던 값을 읽고, 깨진 값 · 값이 없음 · 이미 옮김은 null', () => {
     const read = readLegacyTranslatorPanels(legacyAt({ pdf: { open: true, x: 120, y: 40, w: 360, h: 300 }, markdown: { open: false } }))
-    expect(read?.pdf).toEqual({ open: true, x: 120, y: 40, w: 360, h: 300 })
+    expect(read?.pdf).toEqual({ open: true, x: 120, y: 40, w: 360, h: 300, autoTranslate: false })
     expect(read?.markdown.open).toBe(false)
     expect(readLegacyTranslatorPanels({ getItem: () => '{ not json', setItem: vi.fn(), removeItem: vi.fn() })).toBeNull()
     expect(readLegacyTranslatorPanels({ getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() })).toBeNull()
@@ -522,5 +522,231 @@ describe('번역기 창 — 복사 단추 자리', () => {
     // 키보드 순서: 번역 → 복사
     expect(translate.compareDocumentPosition(copy)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(document.querySelector('.translator-panel-footer')).toBeNull()
+  })
+})
+
+describe('번역기 창 — 붙여 넣은 글', () => {
+  it('쓰거나 붙여 넣은 글의 줄바꿈은 그대로 번역기에 넘긴다(목록 · 시 · 자막이 한 줄로 이어지지 않는다)', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.change(input(), { target: { value: 'first line\r\nsecond line  \n\n\n\nthird paragraph\n' } })
+    fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true })
+    await screen.findByLabelText('번역 결과')
+    expect(service.translate).toHaveBeenCalledWith('first line\nsecond line\n\nthird paragraph', undefined, 'ko')
+  })
+
+  it('번역 중에 글을 고치면 늦게 온 옛 글의 결과를 새 글에 보이지 않는다', async () => {
+    const service = makeService()
+    let resolve!: (value: { text: string; model: string }) => void
+    service.translate.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    renderOpen(service)
+    fireEvent.change(input(), { target: { value: 'old text here' } })
+    fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true })
+    expect((await screen.findByRole('status')).textContent).toBe('번역 중…')
+    fireEvent.change(input(), { target: { value: 'brand new text' } })
+    expect(screen.queryByRole('status')).toBeNull()
+    await act(async () => { resolve({ text: '옛 결과', model: 'azure' }) })
+    expect(screen.queryByLabelText('번역 결과')).toBeNull()
+    // 새 글은 바로 번역할 수 있다
+    fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true })
+    expect((await screen.findByLabelText('번역 결과')).textContent).toBe('안녕하세요 번역')
+  })
+
+  it('앞선 요청이 끝나기 전에는 새 요청을 번역기에 보내지 않는다(번역 요청이 이미 진행 중입니다 오류 방지)', async () => {
+    const service = makeService()
+    let resolve!: (value: { text: string; model: string }) => void
+    service.translate.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    renderOpen(service)
+    fireEvent.change(input(), { target: { value: 'first text' } })
+    fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true })
+    await screen.findByRole('status')
+    fireEvent.change(input(), { target: { value: 'second text' } })
+    fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true })
+    expect(service.translate).toHaveBeenCalledTimes(1)
+    await act(async () => { resolve({ text: '첫 결과', model: 'azure' }) })
+    await waitFor(() => expect(service.translate).toHaveBeenCalledTimes(2))
+    expect(service.translate).toHaveBeenLastCalledWith('second text', undefined, 'ko')
+    expect((await screen.findByLabelText('번역 결과')).textContent).toBe('안녕하세요 번역')
+  })
+
+  it('다시 단추는 번역 기록을 건너뛰고 새로 받는다', async () => {
+    const service = makeService()
+    service.translate.mockRejectedValueOnce(new Error('연결 끊김'))
+    renderOpen(service)
+    fireEvent.change(input(), { target: { value: 'hello world' } })
+    fireEvent.click(screen.getByRole('button', { name: '번역' }))
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: '다시' }))
+    await screen.findByLabelText('번역 결과')
+    expect(service.translate).toHaveBeenLastCalledWith('hello world', undefined, 'ko', { force: true })
+  })
+
+  it('여러 문단 결과는 문단마다 나눠 그린다', async () => {
+    const service = makeService()
+    service.translate.mockResolvedValue({ text: '첫째 문단\n둘째 줄\n\n둘째 문단', model: 'azure' })
+    renderOpen(service)
+    fireEvent.change(input(), { target: { value: 'a\n\nb' } })
+    fireEvent.click(screen.getByRole('button', { name: '번역' }))
+    const result = await screen.findByLabelText('번역 결과')
+    expect(result.querySelectorAll('p')).toHaveLength(2)
+    expect(result.querySelectorAll('p')[0]!.textContent).toBe('첫째 문단\n둘째 줄')
+  })
+})
+
+describe('번역기 창 — 자동 번역', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const toggle = () => screen.getByRole('button', { name: '자동 번역' })
+  const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  const select = async (text: string) => { act(() => { publishReaderSelection('test', text) }) ; await advance(0) }
+
+  it('토글 단추는 눌림 상태(aria-pressed)와 설명을 갖고, 켜 둔 값을 기억한다', () => {
+    renderOpen(makeService())
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(toggle().getAttribute('title')).toBeTruthy()
+    fireEvent.click(toggle())
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(getTranslatorWindow().autoTranslate).toBe(true)
+    cleanup()
+    reloadTranslatorWindow()
+    act(() => { updateTranslatorWindow({ open: true }) })
+    render(<Harness service={makeService()} />)
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('꺼 두면 고른 글을 번역하지 않는다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    await select('Hello there my friend')
+    await advance(1000)
+    expect(service.translate).not.toHaveBeenCalled()
+  })
+
+  it('켜 두면 고른 글이 입력칸에 들어가고 잠잠해진 뒤(300ms) 번역된다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    await select('Hello there\nmy friend')
+    await advance(200)
+    expect(service.translate).not.toHaveBeenCalled()
+    await advance(150)
+    expect(service.translate).toHaveBeenCalledTimes(1)
+    expect(service.translate).toHaveBeenCalledWith('Hello there my friend', undefined, 'ko')
+    expect(input().value).toBe('Hello there my friend')
+    expect(screen.getByLabelText('번역 결과').textContent).toBe('안녕하세요 번역')
+  })
+
+  it('영어 다음에 한국어를 고르면 한국어는 대상 언어와 같으니 영어로 번역한다(앞 글의 언어쌍을 쓰지 않는다)', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    await select('Hello there my friend')
+    await advance(350)
+    expect(service.translate).toHaveBeenLastCalledWith('Hello there my friend', undefined, 'ko')
+    await select('첫 문단입니다. 굵게와 기울임이 있습니다')
+    await advance(350)
+    expect(service.translate).toHaveBeenCalledTimes(2)
+    expect(service.translate).toHaveBeenLastCalledWith('첫 문단입니다. 굵게와 기울임이 있습니다', undefined, 'en')
+  })
+
+  it('고르는 중(300ms 안에 다시 고름)에는 마지막 글만 번역한다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    await select('Hello there my')
+    await advance(200)
+    await select('Hello there my friend')
+    await advance(350)
+    expect(service.translate).toHaveBeenCalledTimes(1)
+    expect(service.translate).toHaveBeenCalledWith('Hello there my friend', undefined, 'ko')
+  })
+
+  it('마우스 단추를 누르고 있는 동안은 번역하지 않고, 놓으면 번역한다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    fireEvent.pointerDown(document.body, { button: 0, buttons: 1 })
+    await select('Hello there my friend')
+    await advance(1500)
+    expect(service.translate).not.toHaveBeenCalled()
+    fireEvent.pointerUp(document.body, { button: 0 })
+    await advance(350)
+    expect(service.translate).toHaveBeenCalledTimes(1)
+  })
+
+  it('빈 선택 · 공백뿐인 선택 · 같은 글 반복은 번역하지 않는다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    await select('   \n  ')
+    await advance(500)
+    expect(service.translate).not.toHaveBeenCalled()
+    await select('Hello there my friend')
+    await advance(350)
+    expect(service.translate).toHaveBeenCalledTimes(1)
+    await select('')
+    await select('Hello  there my\nfriend')
+    await advance(500)
+    expect(service.translate).toHaveBeenCalledTimes(1)
+  })
+
+  it('앞의 요청이 끝나기 전에 새 글을 고르면 옛 결과는 버리고 새 글 결과만 보인다', async () => {
+    const service = makeService()
+    let resolveFirst!: (value: { text: string; model: string }) => void
+    service.translate.mockReturnValueOnce(new Promise((done) => { resolveFirst = done }))
+    service.translate.mockResolvedValueOnce({ text: '둘째 결과', model: 'azure' })
+    renderOpen(service)
+    fireEvent.click(toggle())
+    await select('First selected sentence')
+    await advance(350)
+    await select('Second selected sentence')
+    await advance(350)
+    await act(async () => { resolveFirst({ text: '첫 결과', model: 'azure' }) })
+    await advance(0)
+    expect(service.translate).toHaveBeenCalledTimes(2)
+    expect(screen.getByLabelText('번역 결과').textContent).toBe('둘째 결과')
+    expect(input().value).toBe('Second selected sentence')
+  })
+
+  it('너무 긴 글은 입력칸에만 넣고 자동으로 번역하지 않는다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    const long = 'word '.repeat(600).trim()
+    await select(long)
+    await advance(1500)
+    expect(service.translate).not.toHaveBeenCalled()
+    expect(input().value).toBe(long)
+    expect(screen.getByRole('status').textContent).toContain('길어')
+  })
+
+  it('켜 두고 입력칸에 쓰거나 붙여 넣으면 잠시 멈춘 뒤 번역하고, 쓴 글이 다음 선택까지 이긴다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.click(toggle())
+    await select('Selected from the page')
+    await advance(350)
+    fireEvent.change(input(), { target: { value: 'my own typed text' } })
+    await advance(300)
+    expect(service.translate).toHaveBeenCalledTimes(1)
+    await advance(700)
+    expect(service.translate).toHaveBeenCalledTimes(2)
+    expect(service.translate).toHaveBeenLastCalledWith('my own typed text', undefined, 'ko')
+    expect(input().value).toBe('my own typed text')
+    // 선택이 풀려도(입력칸을 눌러 문서 선택이 사라진다) 쓴 글은 그대로
+    await select('')
+    await advance(1000)
+    expect(input().value).toBe('my own typed text')
+    expect(service.translate).toHaveBeenCalledTimes(2)
+  })
+
+  it('켜는 순간 이미 고른 글이 있어도 쓰던 글이 있으면 덮어쓰지 않는다', async () => {
+    const service = makeService()
+    renderOpen(service)
+    fireEvent.change(input(), { target: { value: 'typed before' } })
+    await select('Old selection on page')
+    fireEvent.click(toggle())
+    await advance(300)
+    expect(input().value).toBe('typed before')
   })
 })
