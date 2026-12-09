@@ -2,7 +2,8 @@ import { t } from '../i18n'
 import { useHighlightColors } from '../app/documents/highlightColorStyle'
 import { highlightColorLabel } from '../core/highlightColors'
 import { useHighlightTool } from './highlightToolStore'
-import { EraserIcon, HighlighterIcon } from '../ui/icons/toolIcons'
+import { EraserIcon } from '../ui/icons/toolIcons'
+import { LiveHighlighterIcon } from './LiveToolIcons'
 import { DocFormatStrip, StripSep, StripToggle } from './PdfOverlayPalette'
 
 /**
@@ -29,7 +30,7 @@ export function HighlighterToolbarControl({ active, onActiveChange, buttonClassN
           onActiveChange(!active)
         }}
       >
-        <HighlighterIcon size={17} />
+        <LiveHighlighterIcon size={17} />
       </button>
     </div>
   )
@@ -41,7 +42,7 @@ export function HighlighterStrip({ onDone }: { readonly onDone: () => void }) {
   const colors = useHighlightColors()
   return (
     <DocFormatStrip
-      icon={<HighlighterIcon size={18} />}
+      icon={<LiveHighlighterIcon size={18} />}
       label={t('형광펜')}
       onClose={() => { setTool({ erase: false }); onDone() }}
       hint={tool.erase ? t('형광펜을 누르면 지웁니다') : t('글을 끌면 칠합니다')}

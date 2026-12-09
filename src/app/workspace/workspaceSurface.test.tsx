@@ -779,12 +779,12 @@ describe('상단바 도구줄 묶음 테두리 · 맨 윗줄 칸 위 틈', () =>
     expect(rule(surface, '.topbar-toolbar-host[data-owner]:not([data-floating])')).toContain('padding-right: 3px;')
   })
 
-  it('떠 있는 카드: 같은 요소가 fixed 카드가 된다 — 종이 바탕 · 1px 구분선 · 메뉴 그림자 · --r-md, 칸 위(900) 메뉴 · 대화상자(1000+) 아래, 내용 폭, 창 − 16px 이하', () => {
+  it('떠 있는 카드: 같은 요소가 fixed 카드가 된다 — 붙은 자리와 같은 옅은 바탕 · 1px 구분선 · 메뉴 그림자 · --r-md, 칸 위(900) 메뉴 · 대화상자(1000+) 아래, 내용 폭, 창 − 16px 이하', () => {
     const surface = css('workspace-surface.css')
     const card = rule(surface, '.topbar-toolbar-host.topbar-toolbar-host[data-floating]')
     for (const declaration of [
       'position: fixed;', 'z-index: 900;', 'width: max-content;', 'max-width: calc(100vw - 16px);', 'height: auto;', 'margin: 0;', 'padding: 3px;',
-      'border: 1px solid var(--divider-strong);', 'border-radius: var(--r-md);', 'background: var(--paper);', 'box-shadow: 0 8px 24px var(--shadow-soft);',
+      'border: 1px solid var(--divider-strong);', 'border-radius: var(--r-md);', 'background: var(--float-card-bg);', 'box-shadow: 0 8px 24px var(--shadow-soft);',
     ]) expect(card, declaration).toContain(declaration)
     // 주인이 없으면 감춘다(떠 있는 상태는 그대로)
     expect(rule(surface, '.topbar-toolbar-host.topbar-toolbar-host[data-floating]:not([data-owner])')).toContain('display: none;')

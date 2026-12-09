@@ -19,7 +19,7 @@ function frame(size: number, body: ReactNode) {
 export function TrayIcon({ size = 14 }: LinkIconProps) {
   return frame(size, <>
     <path d="M3.5 11.5h3.75l1.25 2h3l1.25-2h3.75" />
-    <path d="M3.5 11.5V15a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-3.5l-2.1-6.1A1.5 1.5 0 0 0 13 4.5H7a1.5 1.5 0 0 0-1.4.9z" />
+    <path d="M3.5 11.5V15a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-3.5l-2.1-6.1A1.5 1.5 0 0 0 13 4.5H7a1.5 1.5 0 0 0-1.4.9z" fill="currentColor" fillOpacity=".2" />
     <path d="M10 6.5v3.5M8.5 8.5 10 10l1.5-1.5" />
   </>)
 }

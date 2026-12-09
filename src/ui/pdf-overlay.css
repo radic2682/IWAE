@@ -122,14 +122,14 @@
 /* 도구줄과 띠는 한 막대: 같은 바탕(--paper), 밑선은 띠 밑에 한 줄만(도구줄 밑선은 띠가 있는 동안 감춘다) */
 .pane-doc .pane-frame-with-toolbar:has(.doc-format-strip)::before { border-bottom-color: transparent; }
 /* Markdown 은 위쪽 여백이 늘 40px 라 띠 밑에서 시작한다(whale-theme.css) */
-/* 지금 도구: 테두리도 바탕도 없이 강조색 아이콘 + 이름 */
+/* 지금 도구: 테두리도 바탕도 없이 첫째 줄과 같은 색 아이콘 + 이름 */
 .doc-strip-chip {
   display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 6px;
   border: 0; border-radius: 6px; background: transparent;
   color: var(--text-strong); font: inherit; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
 }
 .doc-strip-chip:hover { background: color-mix(in srgb, var(--text-strong) 8%, transparent); }
-.doc-strip-chip-icon { display: grid; place-items: center; color: var(--accent); }
+.doc-strip-chip-icon { display: grid; place-items: center; color: var(--text-strong); }
 .doc-strip-body { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 .doc-strip-body:empty { display: none; }
 /* 칩 뒤 구분선: 띠에 칩 말고 뒤에 올 것이 없으면(안내만 있는 도구 · 박스 메모 서식 칸이 빈 때) 그리지 않는다 */

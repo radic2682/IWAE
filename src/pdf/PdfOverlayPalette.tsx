@@ -9,9 +9,10 @@ import { t } from '../i18n'
 import { TopBarToolbarContext, ownsTopBarToolbar } from '../app/topBarToolbar'
 import { PaneIdContext } from '../app/workspace/workspaceContext'
 import {
-  ArrowToolIcon, BorderBoxIcon, CloseXIcon, DeleteMarkIcon, EllipseToolIcon, EraserIcon, EyedropperIcon, FillBucketIcon, HeadBothIcon, HeadEndIcon, HeadNoneIcon,
-  InsertImageIcon, LineToolIcon, PenCaretIcon, PenIcon, RectToolIcon, RedactToolIcon, TextBoxIcon, TextColorIcon,
+  BorderBoxIcon, CloseXIcon, DeleteMarkIcon, EraserIcon, EyedropperIcon, FillBucketIcon, HeadBothIcon, HeadEndIcon, HeadNoneIcon,
+  InsertImageIcon, PenCaretIcon, RedactToolIcon, TextBoxIcon, TextColorIcon,
 } from '../ui/icons/toolIcons'
+import { LiveDrawIcon } from './LiveToolIcons'
 import '../ui/pdf-overlay.css'
 import '../ui/toolbar-redesign.css'
 import '../ui/doc-strip.css'
@@ -215,13 +216,13 @@ export function StripToggle({ on, label, onChange, children }: { readonly on: bo
 }
 
 /** 편집 도구 일곱(도구줄에는 글 상자 · 그리기 ▾ · 지우개로 나온다). 단축키는 글 고르는 칸 밖에서 */
-export const OVERLAY_TOOLS: readonly { id: OverlayTool; label: string; shortcut: string; icon: (size: number, active: boolean) => ReactNode }[] = [
+export const OVERLAY_TOOLS: readonly { id: OverlayTool; label: string; shortcut: string; icon: (size: number, active: boolean, color?: string) => ReactNode }[] = [
   { id: 'text', label: '글 상자', shortcut: 'T', icon: (size) => <TextBoxIcon size={size} /> },
-  { id: 'pen', label: '펜', shortcut: 'P', icon: (size) => <PenIcon size={size} /> },
-  { id: 'line', label: '선', shortcut: 'L', icon: (size) => <LineToolIcon size={size} /> },
-  { id: 'arrow', label: '화살표', shortcut: 'A', icon: (size) => <ArrowToolIcon size={size} /> },
-  { id: 'rect', label: '네모', shortcut: 'R', icon: (size) => <RectToolIcon size={size} /> },
-  { id: 'ellipse', label: '동그라미', shortcut: 'O', icon: (size) => <EllipseToolIcon size={size} /> },
+  { id: 'pen', label: '펜', shortcut: 'P', icon: (size, _active, color) => <LiveDrawIcon id="pen" size={size} color={color} /> },
+  { id: 'line', label: '선', shortcut: 'L', icon: (size, _active, color) => <LiveDrawIcon id="line" size={size} color={color} /> },
+  { id: 'arrow', label: '화살표', shortcut: 'A', icon: (size, _active, color) => <LiveDrawIcon id="arrow" size={size} color={color} /> },
+  { id: 'rect', label: '네모', shortcut: 'R', icon: (size, _active, color) => <LiveDrawIcon id="rect" size={size} color={color} /> },
+  { id: 'ellipse', label: '동그라미', shortcut: 'O', icon: (size, _active, color) => <LiveDrawIcon id="ellipse" size={size} color={color} /> },
   { id: 'redact', label: '가리기', shortcut: 'X', icon: (size) => <RedactToolIcon size={size} /> },
   { id: 'eraser', label: '지우개', shortcut: 'E', icon: (size) => <EraserIcon size={size} /> },
 ]
@@ -314,7 +315,7 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
 
   return (
     <DocFormatStrip
-      icon={selected?.kind === 'image' ? <InsertImageIcon size={18} /> : info.icon(18, false)}
+      icon={selected?.kind === 'image' ? <InsertImageIcon size={18} /> : info.icon(18, false, selected !== null ? color : undefined)}
       label={label}
       onClose={onDone}
       hint={sampling && target === 'text' ? t('서식을 가져올 글 상자나 PDF 글자를 누르세요. Esc로 취소') : selected === null && TOOL_HINT[tool] !== undefined ? t(TOOL_HINT[tool]!) : undefined}

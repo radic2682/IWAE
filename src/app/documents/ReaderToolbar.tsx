@@ -1,6 +1,7 @@
 import type { Dispatch } from 'react'
 import { MagnifyingGlass, Translate, PencilSimpleLine } from '@phosphor-icons/react'
-import { BoxMemoIcon, HandToolIcon, HighlighterIcon, RegionCaptureIcon, TextSelectIcon } from '../../ui/icons/toolIcons'
+import { BoxMemoIcon, HandToolIcon, RegionCaptureIcon, TextSelectIcon } from '../../ui/icons/toolIcons'
+import { LiveHighlighterIcon } from '../../pdf/LiveToolIcons'
 import type { ReaderPrimaryMode, ReaderToolAction, ReaderToolState } from '../../core/readerTools'
 import '../../ui/pdf-followup.css'
 import { t } from '../../i18n'
@@ -22,7 +23,7 @@ const TOOL_DEFINITIONS = {
   pan: { label: '손 도구', icon: () => <HandToolIcon size={17} /> },
   'text-select': { label: '텍스트 선택', icon: () => <TextSelectIcon size={17} /> },
   'region-select': { label: '영역 선택', icon: () => <RegionCaptureIcon size={17} /> },
-  highlight: { label: '형광펜', icon: () => <HighlighterIcon size={17} /> },
+  highlight: { label: '형광펜', icon: () => <LiveHighlighterIcon size={17} /> },
   translate: { label: '번역', icon: (active: boolean) => <Translate size={17} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
   'box-memo': { label: '박스 메모', icon: () => <BoxMemoIcon size={17} /> },
   edit: { label: 'PDF 편집', icon: (active: boolean) => <PencilSimpleLine size={17} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },

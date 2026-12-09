@@ -151,7 +151,9 @@
   padding: 3px;
   border: 1px solid var(--divider-strong);
   border-radius: var(--r-md);
-  background: var(--paper);
+  /* 붙어 있을 때의 옅은 바탕과 같은 색(고른 도구의 흰 칩이 묻히지 않게) */
+  --float-card-bg: color-mix(in srgb, var(--text-strong) 6%, var(--chrome));
+  background: var(--float-card-bg);
   box-shadow: 0 8px 24px var(--shadow-soft);
 }
 .topbar-toolbar-host.topbar-toolbar-host[data-floating]:not([data-owner]) { display: none; }
@@ -179,9 +181,9 @@
   border: 1px solid var(--divider-strong);
   border-top-color: color-mix(in srgb, var(--divider-strong) 70%, transparent);
   border-radius: 0 0 var(--r-md) var(--r-md);
-  background: var(--paper);
+  background: var(--float-card-bg);
 }
-.topbar-strip-slot > .doc-format-strip { --strip-bg: var(--paper); position: static; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 3px 0 5px; border: 0; background: transparent; }
+.topbar-strip-slot > .doc-format-strip { --strip-bg: var(--float-card-bg); position: static; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 3px 0 5px; border: 0; background: transparent; }
 .topbar-toolbar-host.topbar-toolbar-host[data-floating]:has(> .topbar-strip-slot:not(:empty)) {
   border-bottom-color: transparent;
   border-bottom-left-radius: 0;
