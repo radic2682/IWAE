@@ -521,6 +521,11 @@ describe('번역기 창 — 복사 단추 자리', () => {
     expect(translate.parentElement?.classList.contains('translator-panel-actions')).toBe(true)
     // 키보드 순서: 번역 → 복사
     expect(translate.compareDocumentPosition(copy)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    // 보이는 순서(입력 → 결과 → 단추 줄)와 키보드 순서가 같다
+    const result = screen.getByLabelText('번역 결과')
+    expect(input().compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(result.compareDocumentPosition(translate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.querySelector('.translator-panel-spacer')).toBeNull()
     expect(document.querySelector('.translator-panel-footer')).toBeNull()
   })
 })

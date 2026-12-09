@@ -398,6 +398,24 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
         onPaste={onInputPaste}
       />
 
+      <div className="translator-panel-result" aria-live="polite">
+        {result.status === 'result' ? (
+          <div className="translator-panel-translation" role="group" aria-label={t('번역 결과')} lang={target}>
+            {result.text.split(/\n{2,}/u).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+          </div>
+        ) : null}
+        {pending ? <p className="translator-panel-status" role="status">{t('번역 중…')}</p> : null}
+        {notice !== null && !pending ? <p className="translator-panel-status" role="status">{notice}</p> : null}
+        {notConfigured && result.status !== 'error' ? (
+          <p className="translator-panel-error" role="alert">{t('번역기가 설정되지 않았습니다. 설정에서 번역기를 고르세요. 키 없이 쓰는 Google 번역도 있습니다.')}</p>
+        ) : null}
+        {result.status === 'error' ? (
+          notConfigured
+            ? <p className="translator-panel-error" role="alert">{t('번역기가 설정되지 않았습니다. 설정에서 번역기를 고르세요. 키 없이 쓰는 Google 번역도 있습니다.')}</p>
+            : <p className="translator-panel-error" role="alert">{t('번역 실패: {message}', { message: friendlyError(result.message) })}</p>
+        ) : null}
+      </div>
+
       <div className="translator-panel-actions">
         <button
           type="button"
@@ -412,7 +430,6 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
           {t('번역')}
         </button>
         <span className="translator-panel-hint">Ctrl+Enter</span>
-        <span className="translator-panel-spacer" />
         <button
           type="button"
           className="translator-panel-button translator-panel-toggle"
@@ -436,29 +453,10 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
             {t('다시')}
           </button>
         ) : null}
-        <span className="translator-panel-spacer" />
         <button type="button" className="translator-panel-button" aria-disabled={result.status !== 'result'} onPointerDown={keepSelection} onMouseDown={keepSelection} onClick={copy}>
           <Copy size={13} aria-hidden="true" />
           {t('복사')}
         </button>
-      </div>
-
-      <div className="translator-panel-result" aria-live="polite">
-        {result.status === 'result' ? (
-          <div className="translator-panel-translation" role="group" aria-label={t('번역 결과')} lang={target}>
-            {result.text.split(/\n{2,}/u).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-          </div>
-        ) : null}
-        {pending ? <p className="translator-panel-status" role="status">{t('번역 중…')}</p> : null}
-        {notice !== null && !pending ? <p className="translator-panel-status" role="status">{notice}</p> : null}
-        {notConfigured && result.status !== 'error' ? (
-          <p className="translator-panel-error" role="alert">{t('번역기가 설정되지 않았습니다. 설정에서 번역기를 고르세요. 키 없이 쓰는 Google 번역도 있습니다.')}</p>
-        ) : null}
-        {result.status === 'error' ? (
-          notConfigured
-            ? <p className="translator-panel-error" role="alert">{t('번역기가 설정되지 않았습니다. 설정에서 번역기를 고르세요. 키 없이 쓰는 Google 번역도 있습니다.')}</p>
-            : <p className="translator-panel-error" role="alert">{t('번역 실패: {message}', { message: friendlyError(result.message) })}</p>
-        ) : null}
       </div>
     </div>
       <div

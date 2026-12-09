@@ -168,14 +168,14 @@ describe('CSS 규칙', () => {
     expect(ruleDecl('memo-note-tab.css', '.note-far-link', 'margin')).toBe('-3px 0 0 -6px')
   })
 
-  it('번역기 창은 앱 창 위에 고정되고 머리 줄은 --bar-h, 결과는 따로 놓인 면(15px / 1.65)이고 비면 자리가 없다', () => {
+  it('번역기 창은 앱 창 위에 고정되고 머리 줄은 --bar-h, 결과는 따로 놓인 면(입력 칸과 같은 글자 크기 · 줄 높이)이고 비면 자리가 없다', () => {
     const decl = (selector: string, property: string) => ruleDecl('translator-panel.css', selector, property)
     expect(decl('.translator-window', 'position')).toBe('fixed')
     expect(decl('.translator-window-head', 'flex')).toBe('0 0 var(--bar-h)')
     expect(decl('.translator-panel-result:empty', 'display')).toBe('none')
     expect(decl('.translator-panel-result', 'overflow-y')).toBe('auto')
-    expect(decl('.translator-panel-translation', 'font-size')).toBe('15px')
-    expect(decl('.translator-panel-translation', 'line-height')).toBe('1.65')
+    expect(decl('.translator-panel-translation', 'font-size')).toBe('var(--translator-text-size)')
+    expect(decl('.translator-panel-translation', 'line-height')).toBe('var(--translator-text-line)')
   })
 })
 
