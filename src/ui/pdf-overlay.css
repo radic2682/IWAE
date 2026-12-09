@@ -109,52 +109,70 @@
 }
 .pdf-overlay-layer-edit[data-overlay-tool='pen'] { cursor: crosshair; touch-action: none; }
 
-/* ── 도구 서식 띠: 문서 도구줄(같은 바탕)에 이어 붙는 한 줄. 편집 도구·형광펜·박스 메모 공통 ── */
+/* ── 도구 서식 띠: 문서 도구줄(같은 바탕)에 이어 붙는 한 줄. 편집 도구·형광펜·박스 메모 공통 ──
+   첫째 줄(toolbar-redesign.css)과 같은 말씨: 칩 · 구분선 · 28px 단추 · 분절 묶음(.tb-seg) · 켜짐 점(.tb-toggle-on). 서식 줄(FormatBar) 안쪽 모양은 doc-strip.css */
 .doc-format-strip {
+  --strip-bg: var(--pane-surface, var(--paper)); /* 고른 색 고리 사이 틈이 이 바탕으로 보인다. 떠 있는 카드 안에서는 카드 바탕(workspace-surface) */
   position: absolute; z-index: 13; top: var(--doc-card-h, 0px); left: 0; right: 0;
-  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px 0 8px;
-  border-bottom: 1px solid var(--divider); background: var(--pane-surface, var(--paper)); color: var(--text-strong);
-  font-size: 12.5px; overflow-x: auto; scrollbar-width: none;
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--divider); background: var(--strip-bg); color: var(--text-strong);
+  font-size: 12px; overflow-x: auto; scrollbar-width: none;
 }
 .doc-format-strip::-webkit-scrollbar { display: none; }
 /* 도구줄과 띠는 한 막대: 같은 바탕(--paper), 밑선은 띠 밑에 한 줄만(도구줄 밑선은 띠가 있는 동안 감춘다) */
 .pane-doc .pane-frame-with-toolbar:has(.doc-format-strip)::before { border-bottom-color: transparent; }
 /* Markdown 은 위쪽 여백이 늘 40px 라 띠 밑에서 시작한다(whale-theme.css) */
+/* 지금 도구: 테두리도 바탕도 없이 강조색 아이콘 + 이름 */
 .doc-strip-chip {
-  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px;
-  border: 1px solid var(--accent); border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent) 14%, var(--paper));
-  color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer;
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 6px;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-strong); font: inherit; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
 }
-.doc-strip-chip:hover { background: color-mix(in srgb, var(--accent) 22%, var(--paper)); }
-.doc-strip-chip-icon { display: grid; place-items: center; }
-.doc-strip-body { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.doc-strip-chip:hover { background: color-mix(in srgb, var(--text-strong) 8%, transparent); }
+.doc-strip-chip-icon { display: grid; place-items: center; color: var(--accent); }
+.doc-strip-body { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 .doc-strip-body:empty { display: none; }
-.doc-strip-sep { flex: 0 0 auto; width: 1px; height: 18px; margin: 0 4px; background: var(--divider); }
-.doc-strip-swatches { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 2px; }
+/* 칩 뒤 구분선: 띠에 칩 말고 뒤에 올 것이 없으면(안내만 있는 도구 · 박스 메모 서식 칸이 빈 때) 그리지 않는다 */
+.doc-strip-sep-lead:has(+ .doc-strip-body:empty),
+.doc-strip-sep-lead:has(+ .doc-strip-body > .pdf-box-format-slot:only-child:empty) { display: none; }
+/* 구분선: 첫째 줄 .pane-toolbar-divider 와 같은 1px · 16px (앞뒤 8px 은 띠의 간격) */
+.doc-strip-sep { flex: 0 0 1px; width: 1px; height: 16px; margin: 0; background: var(--divider); }
+/* 색 동그라미: 16px 동그라미 + 24px 누르는 자리. 칠은 안쪽 16px 에만(!important: 색을 인라인 background 로 칠하므로 clip 도 그것이 되돌린다) */
+.doc-strip-swatches { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: 0; }
 .doc-strip-swatch {
-  position: relative; flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(var(--rgb-black) / 22%); cursor: pointer;
+  position: relative; display: block; flex: 0 0 auto; box-sizing: border-box; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 50%;
+  background-clip: content-box !important; background-origin: content-box !important; cursor: pointer;
 }
-.doc-strip-swatch-on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent); }
-.doc-strip-swatch-custom { background: var(--swatch-rainbow); overflow: hidden; }
+.doc-strip-swatch::before, .doc-strip-swatch-on::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; pointer-events: none; }
+/* 흰색 · 밝은 색도 바탕과 갈라 보이게 안쪽 머리카락 선 */
+.doc-strip-swatch::before { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-strong) 25%, transparent); }
+/* 고른 색: 가는 고리 하나(틈은 띠 바탕) */
+.doc-strip-swatch-on::after { box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 3.5px var(--text-strong); }
+.doc-strip-swatch-custom { background: var(--swatch-rainbow); }
 .doc-strip-swatch-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.doc-strip-seg { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-md); background: color-mix(in srgb, var(--text-strong) 7%, transparent); }
-.doc-strip-opt, .doc-strip-toggle {
-  display: grid; flex: 0 0 auto; place-items: center; min-width: 30px; height: 24px; padding: 0 6px;
-  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-strong); font: inherit; cursor: pointer;
+/* 분절 묶음(.tb-seg)과 그 단추(.tb-seg-btn)의 모양은 toolbar-redesign.css 가 첫째 줄과 함께 정한다. 안에 그리는 선만 여기서 */
+.doc-strip-opt { display: grid; flex: 0 0 auto; place-items: center; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
+/* 켜고 끄는 단추(28px, 꺼지면 바탕 없음) · 닫기 단추 */
+.doc-strip-toggle, .doc-strip-close {
+  position: relative; display: grid; flex: 0 0 auto; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer;
 }
-.doc-strip-toggle { height: 28px; border-radius: var(--r-sm); }
-.doc-strip-opt:hover, .doc-strip-toggle:hover { background: var(--chrome-hover); }
-.doc-strip-opt.doc-strip-opt-on, .doc-strip-toggle.doc-strip-opt-on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+.doc-strip-toggle:hover, .doc-strip-close:hover { background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text-strong); }
+.doc-strip-toggle.tb-toggle-on { background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text-strong); }
+.doc-strip-toggle.tb-toggle-on::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
 .doc-strip-line { display: block; width: 16px; height: 2px; border-radius: 2px; background: currentColor; }
 .doc-strip-line-dash { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); }
 .doc-strip-line-dot { height: 2.5px; background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 50% / 4px 3px repeat-x; }
 /* 글 상자 서식 줄(공용 FormatBar)도 띠 안에서 한 줄 */
 .doc-format-strip .doc-strip-format { flex-wrap: nowrap; }
-.doc-strip-hint { flex: 0 0 auto; margin-left: auto; padding-left: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+/* 오른쪽 끝: 조작 안내 → Esc 키 모양 → 닫기 */
+.doc-strip-hint { flex: 0 0 auto; margin-left: auto; font-size: 12px; font-weight: 400; color: color-mix(in srgb, var(--text) 70%, transparent); white-space: nowrap; }
 /* 자리가 모자라면 안내는 감춘다(겹치거나 찌그러지지 않게). 폭은 재야 하니 자리에 둔 채 보이지만 않게 */
 .doc-strip-hint-off { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
-.doc-strip-kbd { flex: 0 0 auto; margin-left: auto; padding: 1px 5px; border: 1px solid var(--divider-strong); border-radius: var(--r-xs); font: inherit; font-size: 10.5px; font-weight: 700; }
+.doc-strip-kbd {
+  flex: 0 0 auto; margin-left: auto; padding: 3px 5px; border: 0; border-radius: 4px;
+  background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text); font: inherit; font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
 .doc-strip-hint + .doc-strip-kbd { margin-left: 0; }
 /* Esc 표시도 자리가 모자라면 감춘다(닫기 단추는 그대로) */
 .doc-strip-kbd-off { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
@@ -165,8 +183,6 @@
 .doc-format-strip[data-edge='start'] { -webkit-mask-image: linear-gradient(90deg, transparent, rgb(var(--rgb-black)) 28px); mask-image: linear-gradient(90deg, transparent, rgb(var(--rgb-black)) 28px); }
 .doc-format-strip[data-edge='both'] { -webkit-mask-image: linear-gradient(90deg, transparent, rgb(var(--rgb-black)) 28px, rgb(var(--rgb-black)) calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, rgb(var(--rgb-black)) 28px, rgb(var(--rgb-black)) calc(100% - 28px), transparent); }
 .doc-strip-hint-off + .doc-strip-kbd { margin-left: auto; }
-.doc-strip-close { display: grid; flex: 0 0 auto; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-strong); cursor: pointer; }
-.doc-strip-close:hover { background: var(--chrome-hover); }
 /* 박스 메모 서식 칸(PdfBoxMemos 가 채운다)도 띠 안에서 한 줄로 */
 .doc-format-strip .pdf-box-format-slot { display: flex; align-items: center; gap: 6px; }
 .doc-format-strip .pdf-box-format-slot:empty { display: none; }

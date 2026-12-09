@@ -16,7 +16,7 @@ export interface SelectOption {
  * 앱 모양의 드롭다운(운영체제 기본 목록 대신): 둥근 단추를 누르면 그 아래에 같은 폭의 목록이 뜬다.
  * 키보드: ↑↓·Home·End 로 고르고 Enter·Space 로 정한다. Escape·바깥 누르기로 닫는다.
  */
-export function Select({ value, options, onChange, ariaLabel, disabled = false, className, id, title, placeholder, keepFocus = false }: {
+export function Select({ value, options, onChange, ariaLabel, disabled = false, className, id, title, placeholder, keepFocus = false, caret }: {
   readonly value: string
   readonly options: readonly SelectOption[]
   readonly onChange: (value: string) => void
@@ -32,6 +32,8 @@ export function Select({ value, options, onChange, ariaLabel, disabled = false, 
    * 고른 뒤에도 단추로 초점을 돌려보내지 않는다. Tab 으로 단추에 온 경우의 키보드 조작은 그대로다.
    */
   readonly keepFocus?: boolean
+  /** 오른쪽 꼬리표 아이콘(기본: 굵은 ▾). 서식 띠가 도구줄 꼬리표를 넘긴다 */
+  readonly caret?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
@@ -125,7 +127,7 @@ export function Select({ value, options, onChange, ariaLabel, disabled = false, 
         onKeyDown={onKeyDown}
       >
         <span className={`app-select-label${selected === undefined && placeholder !== undefined ? ' app-select-placeholder' : ''}`}>{selected?.label ?? placeholder ?? ''}</span>
-        <CaretDown size={13} weight="bold" aria-hidden="true" className="app-select-caret" />
+        {caret ?? <CaretDown size={13} weight="bold" aria-hidden="true" className="app-select-caret" />}
       </button>
       {open && place !== null ? createPortal(
         <div

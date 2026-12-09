@@ -1,7 +1,9 @@
 import { floatingExtraWidth } from '../../ui/format/floatingToolbar'
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, LinkSimple, StackSimple, CaretDown, Copy, DotsThree, SquaresFour, GithubLogo, ArrowsClockwise, DownloadSimple, ClockCounterClockwise, ArrowSquareOut, ImageSquare, ArrowsOutLineHorizontal } from '@phosphor-icons/react'
+import { Printer, DotsThree, GithubLogo, ArrowsClockwise, DownloadSimple, ClockCounterClockwise, ArrowSquareOut } from '@phosphor-icons/react'
+import { CopyFileIcon, EditPagesIcon, InsertImageIcon, MarginWritingIcon, PenCaretIcon, SourceLinkIcon, VersionStackIcon } from '../../ui/icons/toolIcons'
+import { TopBarToolbarContext } from '../topBarToolbar'
 import { OVERLAY_TOOLS, overlayToolInfo } from '../../pdf/PdfOverlayPalette'
 import { DRAW_TOOLS, isDrawTool, setLastDrawTool, setOverlayTool, useLastDrawTool, useOverlayTool } from '../../pdf/overlayToolStore'
 import type { OverlayTool } from '../../pdf/PdfOverlayLayer'
@@ -10,12 +12,12 @@ import { getAppPrefs } from '../appPrefs'
 import { HighlighterToolbarControl } from '../../pdf/HighlighterTool'
 import { readerToolReducer, type ReaderToolAction, type ReaderToolState } from '../../core/readerTools'
 import { ReaderToolbar } from '../documents/ReaderToolbar'
-import { CleanViewButton, PdfPageLayoutButtons, PdfSplitPicker, type PdfPageLayout } from '../documents/PdfLayoutControls'
+import { DisplayMenuButton, PdfPageLayoutButtons, PdfSplitPicker, type DisplayMode, type PdfPageLayout } from '../documents/PdfLayoutControls'
 import type { PdfSplitLayoutId } from '../../core/pdfSplit'
 import '../../ui/pdf-followup.css'
+import '../../ui/toolbar-redesign.css'
 import { t } from '../../i18n'
 import { PaneIdContext } from './workspaceContext'
-import { MemoTargetChip } from '../notes/MemoTargetChip'
 import { readPaneToolbarMemory, writePaneToolbarMemory } from './paneToolbarMemory'
 import { modalDialogOpen } from '../../ui/modalOpen'
 import '../../ui/markdown-edit.css'
@@ -48,15 +50,17 @@ interface PaneToolbarProps {
   readonly github?: { readonly name: string; readonly behind: number; readonly onAction: (action: 'fetch' | 'pull' | 'versions' | 'open') => void }
   /** PDF 파일을 클립보드에 복사(탐색기·메일·메신저에 붙여 넣으면 파일이 들어간다) */
   readonly onCopyFile?: () => void
-  /** PDF 쪽 배치(한 장·두 장·세 장·연속). 주면 도구줄 앞에 단추 넷이 나온다 */
+  /** PDF 쪽 배치(한 장·두 장·세 장·연속). 주면 한·두·세 장 묶음과 연속 보기 단추가 나온다 */
   readonly pageLayout?: PdfPageLayout
   readonly onPageLayoutChange?: (layout: PdfPageLayout) => void
-  /** 깨끗이 보기(내 표시 모두 감추기) */
+  /** 깨끗이 보기(내 표시 모두 감추기): 「표시 ▾」 메뉴의 「숨기기」 */
   readonly cleanView?: boolean
   readonly onCleanViewChange?: (clean: boolean) => void
-  /** 열린 노트 표시만 보기(PDF). 주면 눈 단추 옆에 깔때기 단추가 나온다 */
+  /** 열린 노트 표시만 보기(PDF). 주면 「표시 ▾」 메뉴에 「열린 노트 것만」 이 나온다 */
   readonly onlyOpenNotes?: boolean
   readonly onOnlyOpenNotesChange?: (on: boolean) => void
+  /** 「표시 ▾」 메뉴에서 고른 값을 한 번에 알린다(주면 위 두 변경 함수 대신 쓴다: 둘을 잇달아 부르면 앞 값이 덮이므로) */
+  readonly onDisplayChange?: (next: { readonly clean: boolean; readonly onlyOpenNotes: boolean }) => void
   /** 화면 나누기 배치. 주면 배치 고르는 단추가 나온다 */
   readonly splitLayout?: PdfSplitLayoutId
   readonly onSplitLayoutChange?: (id: PdfSplitLayoutId) => void
@@ -126,6 +130,7 @@ export function PaneToolbar({
   onCleanViewChange,
   onlyOpenNotes,
   onOnlyOpenNotesChange,
+  onDisplayChange,
   splitLayout,
   onSplitLayoutChange,
   onEditPages,
@@ -157,9 +162,11 @@ export function PaneToolbar({
       <button
         key={id}
         type="button"
-        className={`reader-tool-button toolbar-tool-btn pdf-compact-tool${extraClass === '' ? '' : ` ${extraClass}`}${active ? ' reader-tool-button-active toolbar-tool-btn-active' : ''}`}
+        className={`reader-tool-button toolbar-tool-btn pdf-compact-tool${extraClass === '' ? '' : ` ${extraClass}`}${active ? ' reader-tool-button-active toolbar-tool-btn-active tb-current' : ''}`}
         aria-label={t(info.label)}
-        title={`${t(info.label)} (${info.shortcut})`}
+        // 이름만 title 에: 단축키는 말풍선이 aria-keyshortcuts 로 키 모양으로 그린다
+        title={t(info.label)}
+        aria-keyshortcuts={info.shortcut}
         aria-pressed={active}
         onClick={(event) => {
           // 누른 단추에 초점 테두리가 남아 두 도구가 켜진 것처럼 보이지 않게
@@ -246,23 +253,52 @@ export function PaneToolbar({
   }, [moreOpen])
   useEffect(() => { if (overflowLevel === 0) setMoreOpen(null) }, [overflowLevel])
 
+  const displayMode: DisplayMode = cleanView === true ? 'hide' : onlyOpenNotes === true && onOnlyOpenNotesChange !== undefined ? 'notes' : 'all'
+  const changeDisplay = (next: DisplayMode) => {
+    const clean = next === 'hide'
+    const only = next === 'notes' || (next === 'hide' && onlyOpenNotes === true)
+    if (onDisplayChange !== undefined) {
+      onDisplayChange({ clean, onlyOpenNotes: only })
+      return
+    }
+    if (clean !== (cleanView === true)) onCleanViewChange?.(clean)
+    if (onOnlyOpenNotesChange !== undefined && only !== (onlyOpenNotes === true)) onOnlyOpenNotesChange(only)
+  }
+  const hasShowMenu = cleanView !== undefined && onCleanViewChange !== undefined
+  const hasPageTools = (pageLayout !== undefined && onPageLayoutChange !== undefined) || (splitLayout !== undefined && onSplitLayoutChange !== undefined) || onEditPages !== undefined
   const layoutGroup = (
     <>
+      {hasShowMenu ? (
+        <>
+          <DisplayMenuButton mode={displayMode} withNotes={onOnlyOpenNotesChange !== undefined} onChange={changeDisplay} buttonClassName="toolbar-tool-btn pdf-compact-tool" />
+          {hasPageTools ? <span className="pane-toolbar-divider" aria-hidden="true" /> : null}
+        </>
+      ) : null}
       {pageLayout !== undefined && onPageLayoutChange !== undefined ? (
-        <PdfPageLayoutButtons layout={pageLayout} onChange={onPageLayoutChange} buttonClassName="toolbar-tool-btn pdf-compact-tool" clean={cleanView} onCleanChange={onCleanViewChange} onlyOpenNotes={onlyOpenNotes} onOnlyOpenNotesChange={onOnlyOpenNotesChange} />
-      ) : cleanView !== undefined && onCleanViewChange !== undefined ? (
-        // 쪽 배치가 없는 문서(Markdown)도 깨끗이 보기는 같다
-        <CleanViewButton clean={cleanView} onChange={onCleanViewChange} buttonClassName="toolbar-tool-btn pdf-compact-tool" />
+        <PdfPageLayoutButtons layout={pageLayout} onChange={onPageLayoutChange} buttonClassName="toolbar-tool-btn pdf-compact-tool" />
       ) : null}
       {splitLayout !== undefined && onSplitLayoutChange !== undefined ? (
         <PdfSplitPicker value={splitLayout} onChange={onSplitLayoutChange} buttonClassName="toolbar-tool-btn pdf-compact-tool" />
       ) : null}
+      {onEditPages !== undefined ? (
+        <button
+          type="button"
+          className="toolbar-tool-btn pdf-compact-tool pane-edit-pages"
+          aria-label={t('쪽 편집')}
+          title={t('쪽 편집')}
+          onClick={onEditPages}
+        >
+          <EditPagesIcon size={15} />
+        </button>
+      ) : null}
     </>
   )
-  const hasLayoutGroup = pageLayout !== undefined || splitLayout !== undefined || cleanView !== undefined
-  // PDF 위에 쓰는 도구: 박스 메모, 편집 도구 넷(글 상자·펜·지우개·선 — 누르면 바로 그 도구로), 쪽 편집
+  const hasLayoutGroup = hasShowMenu || hasPageTools
+  // PDF 위에 쓰는 도구: 형광펜, 박스 메모, 편집 도구(글 상자·그리기 ▾·지우개·그림 넣기·여백 필기)
   const writeGroup = kind === 'pdf' || kind === 'markdown' ? (
     <>
+      {/* 형광펜은 PDF·Markdown 모두 문서 오른쪽 위의 떠 있는 형광펜 도구로(색·지우개) */}
+      <HighlighterToolbarControl active={mode === 'highlight'} onActiveChange={(on) => onModeChange(on ? 'highlight' : 'text')} buttonClassName="toolbar-tool-btn pdf-compact-tool" />
       <ReaderToolbar
         state={state}
         dispatch={dispatch}
@@ -288,7 +324,7 @@ export function PaneToolbar({
               setDrawMenu(drawMenu === null ? { x: rect.left, y: rect.bottom + 6 } : null)
             }}
           >
-            <CaretDown size={9} weight="bold" aria-hidden="true" />
+            <PenCaretIcon size={10} />
           </button>
         </div>
         {toolButton('eraser')}
@@ -304,7 +340,7 @@ export function PaneToolbar({
                 imageInputRef.current?.click()
               }}
             >
-              <ImageSquare size={17} aria-hidden="true" />
+              <InsertImageIcon size={17} />
             </button>
             <input
               ref={imageInputRef}
@@ -326,7 +362,7 @@ export function PaneToolbar({
         {onMarginWritingChange === undefined ? null : (
           <button
             type="button"
-            className={`toolbar-tool-btn pdf-compact-tool pane-margin-writing${marginWriting === true ? ' toolbar-tool-btn-active' : ''}`}
+            className={`toolbar-tool-btn pdf-compact-tool pane-margin-writing${marginWriting === true ? ' toolbar-tool-btn-active tb-toggle-on' : ''}`}
             aria-label={t('여백 필기')}
             title={t('켜면 쪽 좌우 여백에도 쓰고 그립니다. 여백 필기는 앱 안에서만 보입니다.')}
             aria-pressed={marginWriting === true}
@@ -335,7 +371,7 @@ export function PaneToolbar({
               onMarginWritingChange(marginWriting !== true)
             }}
           >
-            <ArrowsOutLineHorizontal size={17} aria-hidden="true" />
+            <MarginWritingIcon size={17} />
           </button>
         )}
       </div>
@@ -355,38 +391,10 @@ export function PaneToolbar({
           ]}
         />
       )}
-      {onEditPages !== undefined ? (
-        <>
-          <span className="pane-toolbar-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="toolbar-tool-btn pdf-compact-tool pane-edit-pages"
-            aria-label={t('쪽 편집')}
-            title={t('쪽 편집')}
-            onClick={onEditPages}
-          >
-            <SquaresFour size={17} aria-hidden="true" />
-          </button>
-        </>
-      ) : null}
     </>
   ) : null
   const docGroup = (
     <>
-      {versionLabel !== undefined && onOpenVersions !== undefined ? (
-        <button
-          type="button"
-          className="toolbar-tool-btn pdf-compact-tool pane-version-chip"
-          aria-label={t('버전 고르기: 지금 {label}', { label: versionLabel })}
-          title={t('버전 고르기: 이 탭만 바뀝니다')}
-          aria-haspopup="menu"
-          onClick={(event) => onOpenVersions(event.currentTarget.getBoundingClientRect())}
-        >
-          <StackSimple size={14} aria-hidden="true" />
-          <span>{versionLabel}</span>
-          <CaretDown size={9} weight="bold" aria-hidden="true" />
-        </button>
-      ) : null}
       {github !== undefined ? <GithubToolbarButton github={github} /> : null}
       {onOpenSources !== undefined ? (
         <button
@@ -396,7 +404,7 @@ export function PaneToolbar({
           title={t('원본 출처')}
           onClick={onOpenSources}
         >
-          <LinkSimple size={15} aria-hidden="true" />
+          <SourceLinkIcon size={15} />
           {sourceCount > 0 ? <span className="pane-sources-count">{sourceCount}</span> : null}
         </button>
       ) : null}
@@ -408,7 +416,7 @@ export function PaneToolbar({
           title={kind === 'pdf' ? t('PDF 파일 복사') : t('파일 복사')}
           onClick={onCopyFile}
         >
-          <Copy size={15} aria-hidden="true" />
+          <CopyFileIcon size={15} />
         </button>
       ) : null}
       {onPrint !== undefined ? (
@@ -424,8 +432,8 @@ export function PaneToolbar({
       ) : null}
     </>
   )
-  const hasDocGroup = (versionLabel !== undefined && onOpenVersions !== undefined) || onOpenSources !== undefined || onCopyFile !== undefined || onPrint !== undefined || github !== undefined
-  // 너비가 모자라면 덜 쓰는 묶음부터 「⋯」 안으로: 1 = 쪽 배치·화면 나누기, 2 = 판·출처·복사·인쇄, 3 = 박스 메모·편집 도구·쪽 편집, 4 = 읽기 도구(손 · 글 · 영역 · 형광펜) — 단추가 반쯤 잘려 보이는 일이 없도록 통째로 접는다
+  const hasDocGroup = onOpenSources !== undefined || onCopyFile !== undefined || onPrint !== undefined || github !== undefined
+  // 너비가 모자라면 덜 쓰는 묶음부터 「⋯」 안으로: 1 = 표시·쪽 배치·화면 나누기·쪽 편집, 2 = 출처·복사·인쇄, 3 = 형광펜·박스 메모·편집 도구, 4 = 읽기 도구(손 · 글 · 영역) — 단추가 반쯤 잘려 보이는 일이 없도록 통째로 접는다
   const inMenu = (group: 1 | 2 | 3 | 4) => overflowLevel >= group
   const readerGroup = (
     <>
@@ -441,14 +449,33 @@ export function PaneToolbar({
         toolsClassName="pdf-mode-toggle-row"
         buttonClassName="toolbar-tool-btn pdf-compact-tool"
       />
-      {kind === 'pdf' || kind === 'markdown' ? (
-        <HighlighterToolbarControl active={mode === 'highlight'} onActiveChange={(on) => onModeChange(on ? 'highlight' : 'text')} buttonClassName="toolbar-tool-btn pdf-compact-tool" />
-      ) : null}
     </>
   )
+  // 버전 칩: 상단바의 주인 칩 바로 뒤에 놓는다(상단바 자리가 없는 시험 · 단독에서는 칸 안 도구줄 맨 앞에 그대로)
+  const topBar = useContext(TopBarToolbarContext)
+  const [versionHost, setVersionHost] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const host = topBar?.element?.parentElement?.querySelector<HTMLElement>('.topbar-version-slot') ?? null
+    setVersionHost((now) => (now === host ? now : host))
+  })
+  const versionChip = versionLabel !== undefined && onOpenVersions !== undefined ? (
+    <button
+      type="button"
+      className="pane-version-chip tb-ver"
+      aria-label={t('버전 고르기: 지금 {label}', { label: versionLabel })}
+      title={t('버전 고르기: 이 탭만 바뀝니다')}
+      aria-haspopup="menu"
+      onClick={(event) => onOpenVersions(event.currentTarget.getBoundingClientRect())}
+    >
+      <VersionStackIcon size={15} />
+      <span>{versionLabel}</span>
+      <PenCaretIcon size={10} className="tb-caret" />
+    </button>
+  ) : null
 
   return (
     <>
+      {topBar === null ? versionChip : versionHost !== null && versionChip !== null ? createPortal(versionChip, versionHost) : null}
       <div className="pane-toolbar-left" ref={leftRef}>
         {markdownEdit === undefined ? null : <MarkdownModeSwitch mode={markdownEdit.mode} onChange={markdownEdit.onChange} editAllowed={markdownEdit.editAllowed} onAllowEdit={markdownEdit.onAllowEdit} />}
         {markdownEdit !== undefined && !editing ? <span className="pane-toolbar-divider" aria-hidden="true" /> : null}
@@ -497,8 +524,6 @@ export function PaneToolbar({
           </div>
         ) : null}
       </div>
-      {/* 도구줄 맨 끝(앱 묶음 앞): 새 메모가 갈 노트. 같은 색에 보이는 노트 칸이 없거나 칸이 좁으면 없다 */}
-      <MemoTargetChip />
     </>
   )
 }

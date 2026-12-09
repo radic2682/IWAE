@@ -1,4 +1,5 @@
 import { createImageUrlCache, fileStamp } from '../../core/blobUrlCache'
+import { notifyMemoArrival } from '../workspace/memoLink'
 import { createPinPressTracker } from '../../pdf/pinGesture'
 import { defaultHighlightColorId } from '../../core/highlightColors'
 import { isOpenableDocumentPath, type DocumentFormat } from '../../core/documentFormat'
@@ -748,6 +749,7 @@ export function MarkdownPane({
     }
     onBoxHighlightCreated?.(updatePersistentPdfHighlight(draft, { note: '', noteHtml: '' }))
     noteApi.updateNoteAt(notePath, (note) => insertBlock(note, memoBlock(draft.id), note.blocks.length))
+    notifyMemoArrival(workspace, paneId, notePath, 'region', null)
     const shortcut = shortcutText('toggleNoteBeside')
     const name = workspace.memoNoteTitleOf?.(notePath) ?? memoNoteTitleOf(notePath)
     announceAction(shortcut === undefined ? t('캡처를 「{note}」 노트에 넣었습니다', { note: name }) : t('캡처를 「{note}」 노트에 넣었습니다. {keys} 키로 노트를 엽니다', { note: name, keys: shortcut }))
@@ -767,6 +769,7 @@ export function MarkdownPane({
     onBoxHighlightCreated?.(updatePersistentPdfHighlight(draft, { note: content.text, noteHtml: content.html }))
     const insert = (note: MemoNote) => insertBlock(note, memoBlock(draft.id, ticket), index)
     noteApi.updateNoteAt(notePath, insert)
+    notifyMemoArrival(workspace, paneId, notePath, draft.kind === 'region' ? 'region' : 'memo', null)
   }
   usePublishRoutedMemoDraft(draftMemo, draftNotePath, {
     save: saveRoutedDraft,

@@ -1,0 +1,45 @@
+/*
+ * 서식 띠(둘째 줄) 안의 공용 서식 줄(FormatBar): 첫째 줄(toolbar-redesign.css)과 같은 말씨로 다시 칠한다.
+ * 모두 .doc-format-strip 안에서만 — 노트·캔버스·박스 메모 편집줄의 서식 줄은 그대로다.
+ * 앞의 서식 줄 규칙(format-bar.css: 두 번 쓴 클래스 · 다크 규칙)을 이기도록 :root 와 띠 클래스를 겹쳐 쓴다.
+ */
+:root .doc-format-strip.doc-format-strip .format-bar { flex-wrap: nowrap; gap: 0; }
+
+/* 묶음 사이: 첫째 줄 구분선처럼 1px · 16px, 앞뒤 8px */
+:root .doc-format-strip.doc-format-strip .format-bar-cluster { gap: 2px; }
+:root .doc-format-strip.doc-format-strip .format-bar-cluster + .format-bar-cluster { margin-left: 8px; padding-left: 9px; }
+:root .doc-format-strip.doc-format-strip .format-bar-cluster + .format-bar-cluster::before { top: 6px; bottom: 6px; background: var(--divider); }
+
+/* 아이콘 단추 28px · 둥근 6px · 꺼진 것은 바탕 없음, 올리면 옅은 바탕 */
+:root .doc-format-strip.doc-format-strip .format-bar-btn.format-bar-btn { border-radius: 6px; color: var(--text); }
+:root .doc-format-strip.doc-format-strip .format-bar-btn.format-bar-btn svg { width: 18px; height: 18px; }
+:root .doc-format-strip.doc-format-strip .format-bar-btn.format-bar-btn:is(:hover, :focus-visible):not(:disabled) { background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text-strong); }
+/* 켜고 끄는 단추(굵게 · 테두리 · 서식 가져오기): 옅은 바탕 + 아래 강조색 점 */
+:root .doc-format-strip.doc-format-strip .format-bar-btn.format-bar-btn.format-bar-btn-on,
+:root .doc-format-strip.doc-format-strip .format-bar-btn.format-bar-btn[aria-expanded='true'] { background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text-strong); }
+:root .doc-format-strip.doc-format-strip .format-bar-btn.format-bar-btn.format-bar-btn-on::after {
+  content: ''; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent);
+}
+/* 색 단추(글자 색 · 채우기): 아이콘 밑 색 막대 */
+:root .doc-format-strip.doc-format-strip .format-bar-color-current { right: 8px; bottom: 4px; left: 8px; }
+
+/* 드롭다운(글꼴 · 크기): 테두리 없이 조용하게. 꼬리표는 도구줄의 작은 ▾ */
+:root .doc-format-strip.doc-format-strip .format-bar-select.format-bar-select {
+  height: 28px; gap: 4px; padding: 0 6px 0 8px; border-color: transparent; border-radius: 6px; background: transparent;
+  color: var(--text-strong); font-size: 12px; font-weight: 500;
+}
+:root .doc-format-strip.doc-format-strip .format-bar-select.format-bar-select:hover:not(:disabled),
+:root .doc-format-strip.doc-format-strip .format-bar-select.format-bar-select.app-select-open { border-color: transparent; background: color-mix(in srgb, var(--text-strong) 8%, transparent); }
+:root .doc-format-strip.doc-format-strip .format-bar-select.format-bar-select:focus-visible { border-color: var(--accent); }
+:root .doc-format-strip.doc-format-strip :is(.app-select-caret, .format-bar-size-caret svg) { width: 10px; height: 10px; opacity: .6; }
+:root .doc-format-strip.doc-format-strip .format-bar-font.format-bar-font { width: auto; min-width: 0; max-width: 168px; gap: 6px; }
+:root .doc-format-strip.doc-format-strip .format-bar-size { height: 28px; padding: 0 2px 0 8px; border-radius: 6px; font-size: 12px; }
+:root .doc-format-strip.doc-format-strip .format-bar-size:hover:not(.format-bar-size-disabled),
+:root .doc-format-strip.doc-format-strip .format-bar-size-open { background: color-mix(in srgb, var(--text-strong) 8%, transparent); }
+:root .doc-format-strip.doc-format-strip .format-bar-size input { font-size: 12px; color: var(--text-strong); field-sizing: content; width: auto; min-width: 2ch; text-align: left; }
+:root .doc-format-strip.doc-format-strip .format-bar-size-unit { font-size: 12px; }
+:root .doc-format-strip.doc-format-strip .format-bar-size .format-bar-size-caret { width: 18px; height: 24px; border-radius: 5px; }
+
+/* 서식 줄 손잡이: 첫째 줄 손잡이와 같은 점 여섯 개, 옅게 */
+:root .doc-format-strip.doc-format-strip .format-bar-grip.format-bar-grip { color: color-mix(in srgb, var(--text) 45%, transparent); }
+:root .doc-format-strip.doc-format-strip .format-bar-grip.format-bar-grip:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text-strong); }

@@ -283,8 +283,6 @@ export const GROUP_5: Readonly<Record<string, string>> = {
   '초록 채널: 같은 색 칸끼리 연동합니다. 눌러서 색 바꾸기, 다른 칸으로 끌어서 연결': 'Green channel: panes of the same color stay linked. Click to change color, drag onto another pane to link.',
   '주황 채널: 같은 색 칸끼리 연동합니다. 눌러서 색 바꾸기, 다른 칸으로 끌어서 연결': 'Orange channel: panes of the same color stay linked. Click to change color, drag onto another pane to link.',
   '채널 없음: 다른 칸과 연동하지 않습니다. 눌러서 색 바꾸기, 다른 칸으로 끌어서 연결': 'No channel: not linked to any pane. Click to change color, drag onto another pane to link.',
-  // MemoTargetChip (새 메모가 갈 노트)
-  '→ {name}': '→ {name}',
 
   // markdownCapture, sampleVaultDesktop
   'Markdown 캡처 크기가 올바르지 않습니다.': 'Invalid Markdown capture size.',

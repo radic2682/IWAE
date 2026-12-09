@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { patchToolStyle, setFormatSampling, useFormatSampling, useOverlayTool, useToolStyle } from '../../pdf/overlayToolStore'
 import { applySamplePick } from '../../pdf/formatSamplerPdf'
 import { HighlighterStrip } from '../../pdf/HighlighterTool'
-import { ChatTeardropText } from '@phosphor-icons/react'
+import { BoxMemoIcon } from '../../ui/icons/toolIcons'
 import { BOX_DEFAULT_WIDTH, placeBoxMemo, type MemoBox } from '../../core/boxMemo'
 import type { OverlayPatch, PdfOverlay } from '../../core/pdfOverlays'
 import { MARGIN_FRACTION } from '../../core/marginWriting'
@@ -348,7 +348,7 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
       {mode === 'box' || editingBoxId !== null || draftBox !== null ? (
         <PdfFloatPalette
           label={t('박스 메모')}
-          icon={<ChatTeardropText size={15} aria-hidden="true" />}
+          icon={<BoxMemoIcon size={18} />}
           hint={editingBoxId === null && draftBox === null ? t('끌어서 박스 만들기') : undefined}
           onDone={() => {
             const active = document.activeElement

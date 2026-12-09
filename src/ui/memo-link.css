@@ -1,0 +1,37 @@
+/* ── 문서 칸 ↔ 노트 칸 이어짐 표시: 상단바 노트 칩 · 노트 탭 받는 곳 표시 · 들어온 메모 반짝임과 알림 ── */
+
+/* 주인 칩 뒤 화살표(문서 → 노트) */
+.topbar-link-arrow { flex: 0 0 auto; display: inline-flex; align-items: center; margin: 0 1px 0 -2px; color: color-mix(in srgb, var(--text) 55%, transparent); }
+
+/* 노트 칩: 주인 칩과 같은 모양, 누를 수 있는 단추일 뿐 */
+.topbar-owner-chip.topbar-link-chip { margin: 0; padding-top: 0; padding-bottom: 0; border: 0; border-radius: 6px; font: inherit; font-size: 12.5px; cursor: default; }
+.topbar-owner-chip.topbar-link-chip:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-strong) 9%, transparent); }
+.topbar-owner-chip.topbar-link-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 단추도 앞 칩과 같은 간격(뒤 구분선 자리 포함)을 가진다 */
+.topbar-owner-chip.topbar-link-chip { margin-right: var(--space-2); }
+
+/* 노트 탭 제목 뒤 받는 곳 표시: 쟁반 아이콘 20x18 */
+.pane-top-tab-receiving { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; margin-left: 6px; border-radius: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); vertical-align: middle; }
+
+/* 칸 윤곽: 새 메모가 들어온 노트 칸(0.9초) · 노트 칩에 마우스를 올린 동안의 두 칸 */
+.pane-card[data-memo-link='arrive'] { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent); animation: memo-arrive-ring 900ms ease-out both; }
+.pane-card[data-memo-link='hover'] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
+@keyframes memo-arrive-ring { 0%, 70% { opacity: 1; } 100% { opacity: 1; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent); } }
+
+/* 들어온 메모 알림: 노트 칸 오른쪽 위. 2.4초 동안 떠 있다가 마지막에 흐려진다 */
+.memo-arrival-toast {
+  position: absolute; z-index: 50; top: 46px; right: 14px; display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px;
+  border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--text-strong); background: var(--chrome); pointer-events: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 6px 18px var(--shadow-soft);
+  animation: memo-arrival-toast 2400ms ease both;
+}
+.memo-arrival-toast svg { color: var(--accent); }
+@keyframes memo-arrival-toast {
+  0% { opacity: 0; transform: translateY(-4px); }
+  8% { opacity: 1; transform: none; }
+  88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-card[data-memo-link='arrive'], .memo-arrival-toast { animation: none; }
+}

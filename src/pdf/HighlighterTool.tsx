@@ -1,8 +1,8 @@
-import { Eraser, Highlighter } from '@phosphor-icons/react'
 import { t } from '../i18n'
 import { useHighlightColors } from '../app/documents/highlightColorStyle'
 import { highlightColorLabel } from '../core/highlightColors'
 import { useHighlightTool } from './highlightToolStore'
+import { EraserIcon, HighlighterIcon } from '../ui/icons/toolIcons'
 import { DocFormatStrip, StripSep, StripToggle } from './PdfOverlayPalette'
 
 /**
@@ -19,7 +19,7 @@ export function HighlighterToolbarControl({ active, onActiveChange, buttonClassN
     <div className="pane-highlighter" role="group" aria-label={t('형광펜')}>
       <button
         type="button"
-        className={`${buttonClassName}${active ? ' toolbar-tool-btn-active' : ''}`}
+        className={`${buttonClassName}${active ? ' toolbar-tool-btn-active tb-current' : ''}`}
         aria-label={t('형광펜')}
         title={t('형광펜')}
         aria-pressed={active}
@@ -29,7 +29,7 @@ export function HighlighterToolbarControl({ active, onActiveChange, buttonClassN
           onActiveChange(!active)
         }}
       >
-        <Highlighter size={17} weight={active ? 'bold' : 'regular'} aria-hidden="true" />
+        <HighlighterIcon size={17} />
       </button>
     </div>
   )
@@ -41,7 +41,7 @@ export function HighlighterStrip({ onDone }: { readonly onDone: () => void }) {
   const colors = useHighlightColors()
   return (
     <DocFormatStrip
-      icon={<Highlighter size={15} aria-hidden="true" />}
+      icon={<HighlighterIcon size={18} />}
       label={t('형광펜')}
       onClose={() => { setTool({ erase: false }); onDone() }}
       hint={tool.erase ? t('형광펜을 누르면 지웁니다') : t('글을 끌면 칠합니다')}
@@ -62,7 +62,7 @@ export function HighlighterStrip({ onDone }: { readonly onDone: () => void }) {
       </span>
       <StripSep />
       <StripToggle on={tool.erase} label={t('형광펜 지우개')} onChange={(erase) => setTool({ erase })}>
-        <Eraser size={15} weight={tool.erase ? 'fill' : 'regular'} aria-hidden="true" />
+        <EraserIcon size={18} />
       </StripToggle>
     </DocFormatStrip>
   )

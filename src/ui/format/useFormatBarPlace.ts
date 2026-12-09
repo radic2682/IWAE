@@ -13,10 +13,11 @@ const CARD_INSET_PX = 4
 
 export function detectHostKind(element: Element | null): FormatHostKind {
   if (element === null) return 'notes'
+  // 글 상자 띠(떠 있는 도구줄 카드의 아래 줄로 들어가 있어도)는 상단바 도구줄이 아니라 자기 자리를 가진다
+  if (element.closest('.doc-format-strip, .pdf-box-format-slot') !== null) return 'textbox'
   // 상단바 도구줄 안: 손잡이도 자리도 상단바(도구줄 묶음)가 가진다. 이 줄은 그냥 그 안에서 묶음을 그린다
   if (element.closest('.topbar-toolbar-host') !== null) return 'toolbar'
   if (element.closest('[data-format-fold-host], .canvas-memo-format-slot') !== null) return 'canvas'
-  if (element.closest('.doc-format-strip, .pdf-box-format-slot') !== null) return 'textbox'
   return 'notes'
 }
 

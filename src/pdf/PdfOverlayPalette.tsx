@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, ArrowUpRight, ArrowsHorizontal, BoundingBox, Circle, Eraser, Eyedropper, ImageSquare, LineSegment, PaintBucket, PencilSimple, Rectangle, Square, TextAa, Trash, X } from '@phosphor-icons/react'
 import { dashOf, dashPatch, isOverlayColor, isTextFill, LINE_WIDTHS, normalizeTextSize, OVERLAY_COLORS, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_SIZE_STEP, TEXT_SIZES, type OverlayColor, type OverlayDash, type OverlayPatch, type PdfOverlay } from '../core/pdfOverlays'
 import type { OverlayStyle, OverlayTool } from './PdfOverlayLayer'
 import { OVERLAY_FONTS, overlayFontLabel } from '../core/overlayFonts'
 import { setFormatSampling, useFormatSampling, type ToolStyle } from './overlayToolStore'
 import { FormatBar, FormatButton, type FormatSwatch } from '../ui/format/FormatBar'
 import { t } from '../i18n'
+import { TopBarToolbarContext, ownsTopBarToolbar } from '../app/topBarToolbar'
+import { PaneIdContext } from '../app/workspace/workspaceContext'
+import {
+  ArrowToolIcon, BorderBoxIcon, CloseXIcon, DeleteMarkIcon, EllipseToolIcon, EraserIcon, EyedropperIcon, FillBucketIcon, HeadBothIcon, HeadEndIcon, HeadNoneIcon,
+  InsertImageIcon, LineToolIcon, PenCaretIcon, PenIcon, RectToolIcon, RedactToolIcon, TextBoxIcon, TextColorIcon,
+} from '../ui/icons/toolIcons'
 import '../ui/pdf-overlay.css'
+import '../ui/toolbar-redesign.css'
+import '../ui/doc-strip.css'
 
 /**
  * 도구 서식 띠: 문서 도구줄 바로 아래에 붙는 한 줄(문서를 가리지 않는다). 편집 도구·형광펜·박스 메모가 같은 띠를 쓴다.
@@ -36,6 +43,10 @@ export function DocFormatStrip({ icon, label, onClose, hint, children }: {
   }, [])
   // 띠는 문서 칸(.pane-frame)에 붙인다: 쪽 칸(.pdf-split-cell)은 넘침을 잘라 내고, 문서는 띠 밑에서 시작해야 한다
   const [host, setHost] = useState<HTMLElement | null>(null)
+  // 도구줄이 떠 있고 이 칸이 만지는 칸이면 띠는 칸이 아니라 떠 있는 도구줄 카드의 아래 줄로 들어간다(한 카드). 붙으면 다시 칸 맨 위로 돌아온다
+  const topBar = useContext(TopBarToolbarContext)
+  const pane = useContext(PaneIdContext)
+  const cardSlot = topBar?.stripElement != null && ownsTopBarToolbar(topBar.activePane, pane) ? topBar.stripElement : null
   const anchorRef = useCallback((element: HTMLSpanElement | null) => {
     setHost(element?.closest<HTMLElement>('.pane-frame') ?? null)
   }, [])
@@ -81,7 +92,7 @@ export function DocFormatStrip({ icon, label, onClose, hint, children }: {
       element.removeEventListener('scroll', measure)
       element.removeEventListener('wheel', onWheel)
     }
-  }, [hint, children, host])
+  }, [hint, children, host, cardSlot])
   const hintText = typeof hint === 'string' ? hint : null
   const chipTitle = t('{label} 끄기', { label }) + (!fit.hint && hintText !== null ? ` · ${hintText}` : '')
   const strip = (
@@ -90,18 +101,19 @@ export function DocFormatStrip({ icon, label, onClose, hint, children }: {
         <span className="doc-strip-chip-icon" aria-hidden="true">{icon}</span>
         <span>{label}</span>
       </button>
+      <span className="doc-strip-sep doc-strip-sep-lead" aria-hidden="true" />
       <div className="doc-strip-body">{children}</div>
       {hint === undefined ? null : <span className={`doc-strip-hint${fit.hint ? '' : ' doc-strip-hint-off'}`}>{hint}</span>}
       <kbd className={`doc-strip-kbd${fit.kbd ? '' : ' doc-strip-kbd-off'}`}>Esc</kbd>
       <button type="button" className="doc-strip-close" aria-label={t('{label} 닫기', { label })} title={t('닫기 (Esc)')} onClick={onClose}>
-        <X size={14} aria-hidden="true" />
+        <CloseXIcon size={14} strokeWidth={1.8} />
       </button>
     </div>
   )
   return (
     <>
       <span ref={anchorRef} hidden />
-      {host === null ? strip : createPortal(strip, host)}
+      {cardSlot !== null ? createPortal(strip, cardSlot) : host === null ? strip : createPortal(strip, host)}
     </>
   )
 }
@@ -139,9 +151,9 @@ export function StripSwatches({ value, onChange, colors = OVERLAY_COLORS, custom
 
 export function StripWidths({ value, onChange }: { readonly value: number; readonly onChange: (width: number) => void }) {
   return (
-    <span className="doc-strip-seg" role="group" aria-label={t('선 굵기')}>
+    <span className="doc-strip-seg tb-seg" role="group" aria-label={t('선 굵기')}>
       {LINE_WIDTHS.map((width) => (
-        <button key={width} type="button" className={`doc-strip-opt${value === width ? ' doc-strip-opt-on' : ''}`} aria-label={t('굵기 {width}', { width })} aria-pressed={value === width} title={t('굵기 {width}', { width })} onClick={() => onChange(width)}>
+        <button key={width} type="button" className={`doc-strip-opt tb-seg-btn${value === width ? ' doc-strip-opt-on tb-seg-on' : ''}`} aria-label={t('굵기 {width}', { width })} aria-pressed={value === width} title={t('굵기 {width}', { width })} onClick={() => onChange(width)}>
           <i className="doc-strip-line" style={{ height: Math.max(width, 1) }} />
         </button>
       ))}
@@ -156,9 +168,9 @@ const DASHES: readonly { value: OverlayDash; label: string }[] = [
 ]
 export function StripDash({ value, onChange }: { readonly value: OverlayDash; readonly onChange: (dash: OverlayDash) => void }) {
   return (
-    <span className="doc-strip-seg" role="group" aria-label={t('선 모양')}>
+    <span className="doc-strip-seg tb-seg" role="group" aria-label={t('선 모양')}>
       {DASHES.map((item) => (
-        <button key={item.value} type="button" className={`doc-strip-opt${value === item.value ? ' doc-strip-opt-on' : ''}`} aria-label={t(item.label)} aria-pressed={value === item.value} title={t(item.label)} onClick={() => onChange(item.value)}>
+        <button key={item.value} type="button" className={`doc-strip-opt tb-seg-btn${value === item.value ? ' doc-strip-opt-on tb-seg-on' : ''}`} aria-label={t(item.label)} aria-pressed={value === item.value} title={t(item.label)} onClick={() => onChange(item.value)}>
           <i className={`doc-strip-line doc-strip-line-${item.value}`} />
         </button>
       ))}
@@ -169,14 +181,14 @@ export function StripDash({ value, onChange }: { readonly value: OverlayDash; re
 type Heads = 'none' | 'end' | 'both'
 export function StripHeads({ value, onChange }: { readonly value: Heads; readonly onChange: (heads: Heads) => void }) {
   const items: readonly { value: Heads; label: string; icon: ReactNode }[] = [
-    { value: 'none', label: '화살촉 없음', icon: <LineSegment size={15} /> },
-    { value: 'end', label: '끝에 화살촉', icon: <ArrowRight size={15} /> },
-    { value: 'both', label: '양쪽 화살촉', icon: <ArrowsHorizontal size={15} /> },
+    { value: 'none', label: '화살촉 없음', icon: <HeadNoneIcon size={18} /> },
+    { value: 'end', label: '끝에 화살촉', icon: <HeadEndIcon size={18} /> },
+    { value: 'both', label: '양쪽 화살촉', icon: <HeadBothIcon size={18} /> },
   ]
   return (
-    <span className="doc-strip-seg" role="group" aria-label={t('화살촉')}>
+    <span className="doc-strip-seg tb-seg" role="group" aria-label={t('화살촉')}>
       {items.map((item) => (
-        <button key={item.value} type="button" className={`doc-strip-opt${value === item.value ? ' doc-strip-opt-on' : ''}`} aria-label={t(item.label)} aria-pressed={value === item.value} title={t(item.label)} onClick={() => onChange(item.value)}>
+        <button key={item.value} type="button" className={`doc-strip-opt tb-seg-btn${value === item.value ? ' doc-strip-opt-on tb-seg-on' : ''}`} aria-label={t(item.label)} aria-pressed={value === item.value} title={t(item.label)} onClick={() => onChange(item.value)}>
           {item.icon}
         </button>
       ))}
@@ -196,7 +208,7 @@ export function StripColorDot({ value, label, onChange, fallback }: { readonly v
 
 export function StripToggle({ on, label, onChange, children }: { readonly on: boolean; readonly label: string; readonly onChange: (on: boolean) => void; readonly children: ReactNode }) {
   return (
-    <button type="button" className={`doc-strip-toggle${on ? ' doc-strip-opt-on' : ''}`} aria-label={label} aria-pressed={on} title={label} onClick={() => onChange(!on)}>
+    <button type="button" className={`doc-strip-toggle${on ? ' doc-strip-opt-on tb-toggle-on' : ''}`} aria-label={label} aria-pressed={on} title={label} onClick={() => onChange(!on)}>
       {children}
     </button>
   )
@@ -204,14 +216,14 @@ export function StripToggle({ on, label, onChange, children }: { readonly on: bo
 
 /** 편집 도구 일곱(도구줄에는 글 상자 · 그리기 ▾ · 지우개로 나온다). 단축키는 글 고르는 칸 밖에서 */
 export const OVERLAY_TOOLS: readonly { id: OverlayTool; label: string; shortcut: string; icon: (size: number, active: boolean) => ReactNode }[] = [
-  { id: 'text', label: '글 상자', shortcut: 'T', icon: (size, active) => <TextAa size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
-  { id: 'pen', label: '펜', shortcut: 'P', icon: (size, active) => <PencilSimple size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
-  { id: 'line', label: '선', shortcut: 'L', icon: (size, active) => <LineSegment size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
-  { id: 'arrow', label: '화살표', shortcut: 'A', icon: (size, active) => <ArrowUpRight size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
-  { id: 'rect', label: '네모', shortcut: 'R', icon: (size, active) => <Square size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
-  { id: 'ellipse', label: '동그라미', shortcut: 'O', icon: (size, active) => <Circle size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
-  { id: 'redact', label: '가리기', shortcut: 'X', icon: (size, active) => <Rectangle size={size} weight={active ? 'fill' : 'duotone'} aria-hidden="true" /> },
-  { id: 'eraser', label: '지우개', shortcut: 'E', icon: (size, active) => <Eraser size={size} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
+  { id: 'text', label: '글 상자', shortcut: 'T', icon: (size) => <TextBoxIcon size={size} /> },
+  { id: 'pen', label: '펜', shortcut: 'P', icon: (size) => <PenIcon size={size} /> },
+  { id: 'line', label: '선', shortcut: 'L', icon: (size) => <LineToolIcon size={size} /> },
+  { id: 'arrow', label: '화살표', shortcut: 'A', icon: (size) => <ArrowToolIcon size={size} /> },
+  { id: 'rect', label: '네모', shortcut: 'R', icon: (size) => <RectToolIcon size={size} /> },
+  { id: 'ellipse', label: '동그라미', shortcut: 'O', icon: (size) => <EllipseToolIcon size={size} /> },
+  { id: 'redact', label: '가리기', shortcut: 'X', icon: (size) => <RedactToolIcon size={size} /> },
+  { id: 'eraser', label: '지우개', shortcut: 'E', icon: (size) => <EraserIcon size={size} /> },
 ]
 export const overlayToolInfo = (id: OverlayTool) => OVERLAY_TOOLS.find((item) => item.id === id) ?? OVERLAY_TOOLS[0]!
 
@@ -302,7 +314,7 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
 
   return (
     <DocFormatStrip
-      icon={selected?.kind === 'image' ? <ImageSquare size={15} aria-hidden="true" /> : info.icon(15, false)}
+      icon={selected?.kind === 'image' ? <InsertImageIcon size={18} /> : info.icon(18, false)}
       label={label}
       onClose={onDone}
       hint={sampling && target === 'text' ? t('서식을 가져올 글 상자나 PDF 글자를 누르세요. Esc로 취소') : selected === null && TOOL_HINT[tool] !== undefined ? t(TOOL_HINT[tool]!) : undefined}
@@ -311,6 +323,7 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
         <FormatBar
           label={t('글 상자 서식')}
           className="doc-strip-format"
+          caret={<PenCaretIcon size={10} className="app-select-caret" />}
           fontFamily={{ value: font, options: fontOptions, onChange: (value) => set({ textFont: value }, { font: value === '' ? undefined : value }) }}
           fontSize={{
             value: textSize,
@@ -324,10 +337,10 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
             title: t('글자 크기 (pt), ↑↓로 0.5씩'),
           }}
           marks={{ bold: { active: bold, onToggle: () => set({ bold: !bold }, { bold: !bold }) } }}
-          textColor={{ value: color, colors: TEXT_COLORS, custom: true, onChange: (next) => { if (isOverlayColor(next)) set({ color: next }, { color: next }) } }}
+          textColor={{ value: color, colors: TEXT_COLORS, custom: true, icon: <TextColorIcon size={18} />, onChange: (next) => { if (isOverlayColor(next)) set({ color: next }, { color: next }) } }}
           highlight={{
             label: t('바탕색'),
-            icon: <PaintBucket size={16} aria-hidden="true" />,
+            icon: <FillBucketIcon size={18} />,
             value: textFill === 'none' ? undefined : textFill,
             colors: TEXT_FILLS,
             custom: true,
@@ -339,7 +352,7 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
               key: 'border',
               node: (
                 <>
-                  <FormatButton label={t('테두리')} active={border} onPress={() => set({ border: !border }, { border: !border })}><BoundingBox size={16} aria-hidden="true" /></FormatButton>
+                  <FormatButton label={t('테두리')} active={border} onPress={() => set({ border: !border }, { border: !border })}><BorderBoxIcon size={18} /></FormatButton>
                   {border ? (
                     <StripColorDot value={borderColor === '' ? null : borderColor} fallback={color} label={t('테두리 색 직접 고르기')} onChange={(next) => set({ textBorderColor: next }, { borderColor: next })} />
                   ) : null}
@@ -348,7 +361,7 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
             },
             {
               key: 'sample',
-              node: <FormatButton label={t('서식 가져오기')} active={sampling} onPress={() => setFormatSampling(!sampling)}><Eyedropper size={16} weight={sampling ? 'bold' : 'regular'} aria-hidden="true" /></FormatButton>,
+              node: <FormatButton label={t('서식 가져오기')} active={sampling} onPress={() => setFormatSampling(!sampling)}><EyedropperIcon size={18} /></FormatButton>,
             },
           ]}
         />
@@ -370,14 +383,14 @@ export function PdfOverlayPalette({ tool, style, onStyleChange, selected = null,
             )} />
           ) : null}
           {target === 'shape' ? (
-            <StripToggle on={shapeFill} label={t('안을 옅게 칠하기')} onChange={(next) => set({ fill: next }, { fill: next ? true : undefined })}><PaintBucket size={15} aria-hidden="true" /></StripToggle>
+            <StripToggle on={shapeFill} label={t('안을 옅게 칠하기')} onChange={(next) => set({ fill: next }, { fill: next ? true : undefined })}><FillBucketIcon size={18} /></StripToggle>
           ) : null}
         </>
       )}
       {selected !== null && onRemoveSelected !== undefined ? (
         <>
           <StripSep />
-          <button type="button" className="doc-strip-toggle" aria-label={t('고른 것 지우기')} title={t('지우기 (Delete)')} onClick={onRemoveSelected}><Trash size={15} aria-hidden="true" /></button>
+          <button type="button" className="doc-strip-toggle" aria-label={t('고른 것 지우기')} title={t('지우기 (Delete)')} onClick={onRemoveSelected}><DeleteMarkIcon size={18} /></button>
         </>
       ) : null}
     </DocFormatStrip>

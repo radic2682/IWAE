@@ -15,6 +15,8 @@ export interface TopBarToolbarSlot {
   readonly element: HTMLElement | null
   /** 지금 만지는 칸(없으면 null) */
   readonly activePane: PaneId | null
+  /** 도구줄이 떠 있을 때 카드 아래 줄(서식 띠 자리). 붙어 있거나 상단바가 아니면 없다 */
+  readonly stripElement?: HTMLElement | null
 }
 
 export const TopBarToolbarContext = createContext<TopBarToolbarSlot | null>(null)

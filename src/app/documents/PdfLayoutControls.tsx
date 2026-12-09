@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, Eye, EyeSlash, File, Funnel, Rows } from '@phosphor-icons/react'
 import { PDF_SPLIT_LAYOUTS, pdfSplitLayout, type PdfSplitLayout, type PdfSplitLayoutId } from '../../core/pdfSplit'
 import type { LayoutPresetDef, LayoutPresetId } from '../workspace/layoutPresets'
 import type { PdfSpread } from '../../core/pdfViewPrefs'
 import { t } from '../../i18n'
 import { useMenuKeyboard } from '../../ui/useMenuKeyboard'
+import { ContextMenu } from '../../ui/ContextMenu'
+import { ContinuousIcon, HideMarksIcon, OnePageIcon, PenCaretIcon, ShowIcon, ShowOpenNotesIcon, SplitScreenIcon, ThreePagesToolIcon, TwoPagesIcon } from '../../ui/icons/toolIcons'
 
 export interface PdfPageLayout {
   readonly spread: PdfSpread
@@ -76,24 +77,18 @@ export function SplitLayoutIcon({ layout, size = 16 }: { readonly layout: PdfSpl
   )
 }
 
-/** PDF 위 줄의 쪽 배치(한 장·두 장·세 장·연속) 단추 */
-export function PdfPageLayoutButtons({ layout, onChange, buttonClassName, clean, onCleanChange, onlyOpenNotes, onOnlyOpenNotesChange }: {
+/** PDF 위 줄의 쪽 배치: 한 장·두 장·세 장은 하나만 고르는 묶음(고른 것이 떠 보인다), 연속 보기는 켜고 끄는 단추 */
+export function PdfPageLayoutButtons({ layout, onChange, buttonClassName }: {
   readonly layout: PdfPageLayout
   readonly onChange: (layout: PdfPageLayout) => void
   readonly buttonClassName: string
-  /** 깨끗이 보기(내 표시 모두 감추기). 주면 맨 앞에 눈 단추가 나온다 */
-  readonly clean?: boolean
-  readonly onCleanChange?: (clean: boolean) => void
-  /** 열린 노트 표시만 보기. 주면 눈 단추 바로 옆에 깔때기 단추가 나온다 */
-  readonly onlyOpenNotes?: boolean
-  readonly onOnlyOpenNotesChange?: (on: boolean) => void
 }) {
-  const button = (label: string, pressed: boolean, next: PdfPageLayout, icon: ReactNode, title = label) => (
+  const button = (label: string, pressed: boolean, next: PdfPageLayout, icon: ReactNode, extraClass: string) => (
     <button
       type="button"
-      className={`${buttonClassName}${pressed ? ' toolbar-tool-btn-active' : ''}`}
+      className={`${buttonClassName}${pressed ? ` toolbar-tool-btn-active ${extraClass}` : ''}`}
       aria-label={label}
-      title={title}
+      title={label}
       aria-pressed={pressed}
       onClick={() => onChange(next)}
     >
@@ -102,26 +97,19 @@ export function PdfPageLayoutButtons({ layout, onChange, buttonClassName, clean,
   )
   return (
     <div className="pdf-page-layout-tools" role="group" aria-label={t('쪽 배치')}>
-      {onCleanChange === undefined ? null : (
-        <>
-          <CleanViewButton clean={clean === true} onChange={onCleanChange} buttonClassName={buttonClassName} />
-          {onOnlyOpenNotesChange === undefined ? null : <OnlyOpenNotesButton on={onlyOpenNotes === true} onChange={onOnlyOpenNotesChange} buttonClassName={buttonClassName} />}
-          <span className="pane-toolbar-divider" aria-hidden="true" />
-        </>
-      )}
-      {button(t('한 장 보기'), layout.spread === 'single', { ...layout, spread: 'single' }, <File size={15} aria-hidden="true" />)}
-      {button(t('두 장 보기'), layout.spread === 'double', { ...layout, spread: 'double' }, <BookOpen size={15} aria-hidden="true" />)}
-      {button(t('세 장 보기'), layout.spread === 'triple', { ...layout, spread: 'triple' }, <ThreePagesIcon size={15} />)}
-      <span className="pane-toolbar-divider" aria-hidden="true" />
-      {button(t('연속 보기'), layout.continuous, { ...layout, continuous: !layout.continuous }, <Rows size={15} aria-hidden="true" />,
-        t('연속 보기'))}
+      <div className="tb-seg" role="group" aria-label={t('쪽 보기')}>
+        {button(t('한 장 보기'), layout.spread === 'single', { ...layout, spread: 'single' }, <OnePageIcon size={15} />, 'tb-seg-on')}
+        {button(t('두 장 보기'), layout.spread === 'double', { ...layout, spread: 'double' }, <TwoPagesIcon size={15} />, 'tb-seg-on')}
+        {button(t('세 장 보기'), layout.spread === 'triple', { ...layout, spread: 'triple' }, <ThreePagesToolIcon size={15} />, 'tb-seg-on')}
+      </div>
+      {button(t('연속 보기'), layout.continuous, { ...layout, continuous: !layout.continuous }, <ContinuousIcon size={15} />, 'tb-toggle-on')}
     </div>
   )
 }
 
 /** 화면 나누기 단추. 누르면 배치 그림 목록이 펼쳐진다 */
 export function PdfSplitPicker({
-  value, onChange, buttonClassName, layouts = PDF_SPLIT_LAYOUTS, label = t('화면 나누기'), head = t('화면 나누기: 같은 PDF의 다른 쪽을 함께 봅니다'), align = 'right', activeClassName = 'toolbar-tool-btn-active', shortcut, presets,
+  value, onChange, buttonClassName, layouts = PDF_SPLIT_LAYOUTS, label = t('화면 나누기'), head = t('화면 나누기: 같은 PDF의 다른 쪽을 함께 봅니다'), align = 'right', activeClassName = 'toolbar-tool-btn-active tb-toggle-on', shortcut, presets,
 }: {
   /** 지금 배치. 예전 배치 중 어느 것과도 모양이 다르면(직접 나눈 칸) null */
   readonly value: PdfSplitLayoutId | null
@@ -173,7 +161,7 @@ export function PdfSplitPicker({
             : { top: rect.bottom + 6, right: Math.max(window.innerWidth - rect.right, 8) }))
         }}
       >
-        <SplitLayoutIcon layout={split && current !== null ? current : pdfSplitLayout('cols2')} size={15} />
+        <SplitScreenIcon size={15} />
       </button>
       {open !== null ? createPortal(
         <div ref={menuRef} className="pdf-split-menu" role="menu" aria-label={label} style={{ top: open.top, ...(open.right === undefined ? { left: open.left } : { right: open.right }) }}>
@@ -226,34 +214,54 @@ export function PdfSplitPicker({
   )
 }
 
-/** 깨끗이 보기(눈 단추): 내가 단 표시(형광펜·메모·책갈피)를 모두 감춘다. PDF·Markdown 이 같이 쓴다 */
-export function CleanViewButton({ clean, onChange, buttonClassName }: { readonly clean: boolean; readonly onChange: (clean: boolean) => void; readonly buttonClassName: string }) {
-  return (
-    <button
-      type="button"
-      className={`${buttonClassName}${clean ? ' toolbar-tool-btn-active' : ''}`}
-      aria-label={clean ? t('표시 다시 보이기') : t('표시 모두 숨기기')}
-      title={clean ? t('표시 다시 보이기') : t('표시 모두 숨기기 (형광펜, 메모, 책갈피)')}
-      aria-pressed={clean}
-      onClick={() => onChange(!clean)}
-    >
-      {clean ? <EyeSlash size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-    </button>
-  )
-}
+/** 표시 보기 방식: 내가 단 표시(형광펜·메모·책갈피)를 모두 보일지, 열린 노트 것만 보일지, 모두 숨길지 */
+export type DisplayMode = 'all' | 'notes' | 'hide'
 
-/** 열린 노트 표시만 보기(깔때기 단추): 열린 노트의 형광펜·메모만 PDF 에 둔다. 보기만 거르며 데이터는 그대로 */
-export function OnlyOpenNotesButton({ on, onChange, buttonClassName }: { readonly on: boolean; readonly onChange: (on: boolean) => void; readonly buttonClassName: string }) {
+/**
+ * 「표시 ▾」 단추: 눈 + 「표시」 + 꼬리표. 누르면 모두 보기 · 열린 노트 것만(열린 노트 필터가 있는 PDF 만) · 숨기기 중 하나를 고르는 메뉴.
+ * 깨끗이 보기(숨기기)와 열린 노트 표시만 보기를 한 단추로 합친 것이다. PDF·Markdown 이 같이 쓴다
+ */
+export function DisplayMenuButton({ mode, withNotes, onChange, buttonClassName }: {
+  readonly mode: DisplayMode
+  /** 「열린 노트 것만」 을 고를 수 있는가(열린 노트 표시만 보기를 가진 PDF) */
+  readonly withNotes: boolean
+  readonly onChange: (mode: DisplayMode) => void
+  readonly buttonClassName: string
+}) {
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null)
+  const entries = [
+    { key: 'all', icon: <ShowIcon size={16} />, label: t('모두 보기'), value: 'all' as const },
+    ...(withNotes ? [{ key: 'notes', icon: <ShowOpenNotesIcon size={16} />, label: t('열린 노트 것만'), value: 'notes' as const }] : []),
+    { key: 'hide', icon: <HideMarksIcon size={16} />, label: t('숨기기'), value: 'hide' as const },
+  ]
   return (
-    <button
-      type="button"
-      className={`${buttonClassName} pdf-only-open-notes${on ? ' toolbar-tool-btn-active' : ''}`}
-      aria-label={t('열린 노트 표시만 보기')}
-      title={t('켜면 같은 색 칸에 열린 노트의 형광펜과 메모만 PDF에 보입니다')}
-      aria-pressed={on}
-      onClick={() => onChange(!on)}
-    >
-      <Funnel size={15} weight={on ? 'fill' : 'regular'} aria-hidden="true" />
-    </button>
+    <>
+      <button
+        type="button"
+        className={`${buttonClassName} tb-show`}
+        aria-label={t('표시')}
+        title={t('내 표시(형광펜, 메모, 책갈피) 보기')}
+        aria-haspopup="menu"
+        aria-expanded={place !== null}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          setPlace(place === null ? { x: rect.left, y: rect.bottom + 6 } : null)
+        }}
+      >
+        <ShowIcon size={16} />
+        <span>{t('표시')}</span>
+        <PenCaretIcon size={10} className="tb-caret" />
+      </button>
+      {place === null ? null : (
+        <ContextMenu
+          x={place.x}
+          y={place.y}
+          label={t('표시')}
+          autoFocus
+          onClose={() => setPlace(null)}
+          entries={entries.map((entry) => ({ key: entry.key, icon: entry.icon, label: entry.label, check: entry.value === mode, onSelect: () => onChange(entry.value) }))}
+        />
+      )}
+    </>
   )
 }

@@ -1,5 +1,6 @@
 import type { Dispatch } from 'react'
-import { Hand, Highlighter, MagnifyingGlass, Selection, CursorText, Translate, ChatTeardropText, PencilSimpleLine } from '@phosphor-icons/react'
+import { MagnifyingGlass, Translate, PencilSimpleLine } from '@phosphor-icons/react'
+import { BoxMemoIcon, HandToolIcon, HighlighterIcon, RegionCaptureIcon, TextSelectIcon } from '../../ui/icons/toolIcons'
 import type { ReaderPrimaryMode, ReaderToolAction, ReaderToolState } from '../../core/readerTools'
 import '../../ui/pdf-followup.css'
 import { t } from '../../i18n'
@@ -18,13 +19,13 @@ interface ReaderToolbarProps {
 }
 
 const TOOL_DEFINITIONS = {
-  pan: { label: '손 도구', icon: Hand },
-  'text-select': { label: '텍스트 선택', icon: CursorText },
-  'region-select': { label: '영역 선택', icon: Selection },
-  highlight: { label: '형광펜', icon: Highlighter },
-  translate: { label: '번역', icon: Translate },
-  'box-memo': { label: '박스 메모', icon: ChatTeardropText },
-  edit: { label: 'PDF 편집', icon: PencilSimpleLine },
+  pan: { label: '손 도구', icon: () => <HandToolIcon size={17} /> },
+  'text-select': { label: '텍스트 선택', icon: () => <TextSelectIcon size={17} /> },
+  'region-select': { label: '영역 선택', icon: () => <RegionCaptureIcon size={17} /> },
+  highlight: { label: '형광펜', icon: () => <HighlighterIcon size={17} /> },
+  translate: { label: '번역', icon: (active: boolean) => <Translate size={17} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
+  'box-memo': { label: '박스 메모', icon: () => <BoxMemoIcon size={17} /> },
+  edit: { label: 'PDF 편집', icon: (active: boolean) => <PencilSimpleLine size={17} weight={active ? 'bold' : 'regular'} aria-hidden="true" /> },
 } as const
 
 export function ReaderToolbar({
@@ -72,13 +73,12 @@ export function ReaderToolbar({
         {modes.map((mode) => {
           const definition = TOOL_DEFINITIONS[mode]
           const label = t(modeLabels?.[mode] ?? definition.label)
-          const Icon = definition.icon
           const active = state.primary === mode
           return (
             <button
               key={mode}
               type="button"
-              className={`reader-tool-button${buttonClassName ? ` ${buttonClassName}` : ''}${active ? ' reader-tool-button-active toolbar-tool-btn-active' : ''}`}
+              className={`reader-tool-button${buttonClassName ? ` ${buttonClassName}` : ''}${active ? ' reader-tool-button-active toolbar-tool-btn-active tb-current' : ''}`}
               aria-label={label}
               title={label}
               data-tour={mode === 'region-select' ? 'region-capture' : undefined}
@@ -89,7 +89,7 @@ export function ReaderToolbar({
                 dispatch({ type: 'toggle', mode })
               }}
             >
-              <Icon size={17} weight={active ? 'bold' : 'regular'} aria-hidden="true" />
+              {definition.icon(active)}
               {showLabels ? <span className="pdf-compact-tool-label">{label}</span> : null}
             </button>
           )

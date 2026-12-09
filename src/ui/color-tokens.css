@@ -147,3 +147,6 @@
   --clip-paper: #f4f1ea;
   --clip-shadow: 0 1px 2px rgb(0 0 0 / 50%), 0 8px 20px rgb(0 0 0 / 35%);
 }
+
+/* 도구줄 「현재 도구」 꽉 찬 칸 위 아이콘: 밝은 테마는 흰색, 어두운 테마는 짙은 남색 */
+:root { --tb-on-current: #fff; --tb-on-current-dark: #0c1a26; }

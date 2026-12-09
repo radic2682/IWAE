@@ -1,0 +1,132 @@
+/*
+ * 문서 도구줄(상단바 자리 · 「⋯」 안): 켜진 모양이 셋으로 갈린다.
+ *   현재 도구(손 · 선택 · 캡처 · 형광펜 · 박스 메모 · 글 상자 · 펜 · 지우개) = 강조색 꽉 찬 칸 (.tb-current)
+ *   쪽 배치(한 · 두 · 세 장)                                           = 묶음 안에서 떠 보이는 칸 (.tb-seg > .tb-seg-on)
+ *   켜고 끄는 단추(연속 보기 · 여백 필기 · 화면 나누기)                    = 옅은 바탕 + 아래 강조색 점 (.tb-toggle-on)
+ * 꺼진 단추는 테두리도 바탕도 없다. 앞의 일반 단추 규칙(workspace-surface · pdf-followup · whale-theme)보다 앞서도록 선택자를 겹쳐 쓴다.
+ */
+/* 꺼진 단추 */
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) :where(.toolbar-tool-btn, .pdf-compact-tool) { color: var(--text); }
+.pane-toolbar-more-panel.pane-toolbar-more-panel .toolbar-tool-btn { border-color: transparent; }
+
+/* 묶음 사이 틈: 단추 사이 2px, 구분선 앞뒤 6px(=8px) */
+.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot :is(.pane-toolbar-left, .pane-toolbar-right, .reader-toolbar, .pdf-inline-tools, .pdf-mode-toggle-row, .pdf-page-layout-tools) { gap: 2px; }
+.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot .pane-toolbar-divider,
+.pane-toolbar-more-panel.pane-toolbar-more-panel .pane-toolbar-divider { margin: 0 6px; }
+
+/* 현재 도구 */
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-current,
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-current:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--accent);
+  color: var(--tb-on-current);
+}
+:root[data-theme='dark'] :is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-current,
+:root[data-theme='dark'] :is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-current:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--tb-on-current-dark);
+}
+/* 그리기 ▾ 묶음은 따로 칠하지 않는다: 펜이 현재 도구면 펜 단추만 꽉 찬다 */
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .pane-draw-split.pane-draw-split-on { background: transparent; box-shadow: none; }
+
+/* 쪽 배치 묶음(한 · 두 · 세 장) */
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-seg,
+.doc-format-strip .tb-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text-strong) 7%, transparent);
+}
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-seg > .toolbar-tool-btn.pdf-compact-tool,
+.doc-format-strip .tb-seg > .tb-seg-btn {
+  width: 28px;
+  min-width: 28px;
+  height: 24px;
+  border-radius: 5px;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-seg > .toolbar-tool-btn.pdf-compact-tool.tb-seg-on,
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-seg > .toolbar-tool-btn.pdf-compact-tool.tb-seg-on:is(:hover, :focus-visible):not(:disabled),
+.doc-format-strip .tb-seg > .tb-seg-btn.tb-seg-on,
+.doc-format-strip .tb-seg > .tb-seg-btn.tb-seg-on:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--page-white);
+  color: var(--text-strong);
+  box-shadow: 0 1px 2px rgb(var(--rgb-black) / 22%), 0 0 0 .5px rgb(var(--rgb-black) / 12%);
+}
+:root[data-theme='dark'] :is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-seg > .toolbar-tool-btn.pdf-compact-tool.tb-seg-on,
+:root[data-theme='dark'] :is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-seg > .toolbar-tool-btn.pdf-compact-tool.tb-seg-on:is(:hover, :focus-visible):not(:disabled),
+:root[data-theme='dark'] .doc-format-strip .tb-seg > .tb-seg-btn.tb-seg-on,
+:root[data-theme='dark'] .doc-format-strip .tb-seg > .tb-seg-btn.tb-seg-on:is(:hover, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--text-strong) 15%, var(--chrome));
+}
+
+/* 서식 띠(둘째 줄) 분절 묶음의 단추: 올리면 옅은 바탕 (켜진 것은 위 규칙) */
+.doc-format-strip .tb-seg > .tb-seg-btn:not(.tb-seg-on):hover { background: color-mix(in srgb, var(--text-strong) 8%, transparent); color: var(--text-strong); }
+
+/* 켜고 끄는 단추: 옅은 바탕 + 아래 강조색 점 */
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-toggle-on {
+  position: relative;
+  background: color-mix(in srgb, var(--text-strong) 8%, transparent);
+  color: var(--text-strong);
+}
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-toggle-on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* 「표시 ▾」 */
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0 7px 0 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .toolbar-tool-btn.pdf-compact-tool.tb-show[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--text-strong) 10%, transparent);
+}
+:is(.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot, .pane-toolbar-more-panel.pane-toolbar-more-panel) .tb-show svg.tb-caret {
+  width: 10px;
+  height: 10px;
+  margin-left: 1px;
+  opacity: .6;
+}
+
+/* 버전 칩: 주인 칩 바로 뒤(상단바). 테두리 없이, 올리면 옅은 바탕 */
+.topbar-version-slot { position: relative; flex: 0 0 auto; display: flex; align-items: center; margin-right: var(--space-2); }
+.topbar-version-slot:empty { display: none; }
+.topbar-version-slot::after { content: ''; position: absolute; top: 7px; bottom: 7px; right: calc(var(--space-2) / -2 - 0.5px); width: 1px; background: var(--divider); }
+.tb-ver.tb-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+}
+.tb-ver.tb-ver:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-strong) 8%, transparent); }
+.tb-ver svg { flex: 0 0 auto; width: 15px; height: 15px; }
+.tb-ver svg.tb-caret { width: 10px; height: 10px; opacity: .6; }

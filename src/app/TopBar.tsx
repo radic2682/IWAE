@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import {
   CaretDown,
   DotsSixVertical,
@@ -24,8 +24,28 @@ import { DocumentFormatIcon } from './documents/DocumentFormatIcon'
 import { documentFormatLabel } from '../core/documentFormat'
 import { useToolbarClusterOutline, type ToolbarOwner } from './topBarToolbar'
 import { useToolbarFloat } from './toolbarFloat'
+import { MemoLinkChip, type TopBarMemoLink } from './notes/MemoLinkChip'
 import '../ui/screens.css'
 import { t } from '../i18n'
+
+/** 붙어 있는 도구줄 자리가 이보다 좁으면 이어진 노트 칩을 감춘다(px) */
+export const MEMO_LINK_MIN_HOST_PX = 420
+
+/** element 의 너비가 min 이상인가(또는 always 면 늘 참). 잴 수 없으면(시험 · 단독) 참 */
+function useWideEnough(ref: RefObject<HTMLElement | null>, min: number, always: boolean): boolean {
+  const [wide, setWide] = useState(true)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (always || element === null) { setWide(true); return undefined }
+    const measure = () => { const width = element.getBoundingClientRect().width; setWide(width === 0 || width >= min) }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ref, min, always])
+  return wide
+}
 
 /** 주인 칩의 접근성 이름: 「칸 2 · PDF 도구」 · 「떠 있는 칸 · Markdown 도구」(색 점 · 숫자 · 아이콘은 눈으로만 읽히므로) */
 export function ownerLabel(owner: ToolbarOwner): string {
@@ -72,6 +92,10 @@ interface TopBarProps {
   statusChip?: React.ReactNode
   /** 도구줄을 가진 칸이 만지는 칸일 때 그 주인: 색 점 · 칸 번호 · 문서 종류 아이콘 칩이 도구줄 앞에 붙는다(어느 칸의 도구인지 보이게). 없으면(빈 칸 · 캔버스) 칩도 구분선도 없다 */
   toolbarOwner?: ToolbarOwner | null
+  /** 주인 칩 뒤의 「→ 노트 칩」: 이 문서 칸의 새 메모가 가는 노트 칸. 없으면 그리지 않는다 */
+  memoLink?: TopBarMemoLink | null
+  /** 떠 있는 도구줄 카드 아래 칸(서식 띠가 한 카드의 아래 줄로 들어오는 자리)의 요소를 App 에 알린다. 떠 있을 때만 요소가 있고 아니면 null */
+  stripSlotRef?: (element: HTMLElement | null) => void
 }
 
 /**
@@ -93,6 +117,8 @@ export function TopBar({
   screens,
   toolbarSlotRef,
   toolbarOwner = null,
+  memoLink = null,
+  stripSlotRef,
   statusChip = null,
 }: TopBarProps) {
   // 앱 묶음(창 단추 앞): 번역기 단추는 어느 칸을 만지든 늘 있다(번역을 켜 둔 때만)
@@ -104,6 +130,11 @@ export function TopBar({
   const toolbarGripRef = useRef<HTMLButtonElement | null>(null)
   const toolbarDockRef = useRef<HTMLDivElement | null>(null)
   const toolbarFloat = useToolbarFloat(toolbarHostRef, toolbarGripRef, toolbarDockRef)
+  // 붙어 있는 도구줄 자리가 좁으면 이어진 노트 칩을 감춘다(좁은 자리의 도구를 밀지 않는다). 떠 있는 카드는 폭이 내용만큼이라 늘 보인다
+  const memoLinkRoomy = useWideEnough(toolbarHostRef, MEMO_LINK_MIN_HOST_PX, toolbarFloat.floating)
+  const stripSlotValueRef = useRef(stripSlotRef)
+  stripSlotValueRef.current = stripSlotRef
+  const setStripSlot = useCallback((element: HTMLElement | null) => stripSlotValueRef.current?.(element), [])
   const [sessionMenu, setSessionMenu] = useState<{ left: number; top: number } | null>(null)
   const sessionRef = useRef<HTMLButtonElement | null>(null)
   // 접두키 + s: 세션 메뉴를 연다
@@ -270,6 +301,9 @@ export function TopBar({
               {toolbarOwner.kind === 'markdown' ? <DocumentFormatIcon format={toolbarOwner.format ?? 'markdown'} size={16} /> : toolbarOwner.kind === 'memoNote' ? <NotePencil size={16} aria-hidden="true" /> : <FilePdf size={16} aria-hidden="true" />}
             </span>
           )}
+          {toolbarOwner === null || memoLink === null || !memoLinkRoomy ? null : <MemoLinkChip link={memoLink} />}
+          {/* 버전 칩 자리(주인 칩 바로 뒤): PDF 도구줄이 버전이 있는 문서일 때 포털로 그린다 */}
+          {toolbarOwner === null ? null : <div className="topbar-version-slot" />}
           <div className="pane-toolbar topbar-toolbar-slot" ref={toolbarSlotRef} />
           {toolbarFloat.floating && toolbarOwner !== null ? (
             <button
@@ -283,6 +317,7 @@ export function TopBar({
               <PushPin size={16} aria-hidden="true" />
             </button>
           ) : null}
+          {toolbarFloat.floating && toolbarOwner !== null ? <div ref={setStripSlot} className="topbar-strip-slot" /> : null}
         </div>
         {toolbarFloat.floating ? (
           // 떠 있는 동안 상단바에 남는 자리 틀: 남는 폭을 그대로 차지해 뒤의 것들(상태 칩 · 번역기)이 밀리지 않고, 다시 붙일 곳을 점선으로 보인다

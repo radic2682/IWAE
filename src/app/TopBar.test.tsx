@@ -156,7 +156,9 @@ describe('TopBar', () => {
       expect(chip.querySelector('.topbar-owner-number')?.textContent).toBe('2')
       expect(chip.querySelector('svg')).not.toBeNull()
       expect(container.querySelector('.topbar-toolbar-host')?.getAttribute('data-owner')).toBe('markdown')
-      expect(chip.nextElementSibling?.classList.contains('topbar-toolbar-slot')).toBe(true)
+      // 버전 칩 자리가 주인 칩 바로 뒤, 그 뒤가 도구줄 자리
+      expect(chip.nextElementSibling?.classList.contains('topbar-version-slot')).toBe(true)
+      expect(chip.nextElementSibling?.nextElementSibling?.classList.contains('topbar-toolbar-slot')).toBe(true)
       // 묶음 손잡이: 도구 묶음 맨 앞(주인 칩 앞)에 하나 있다(떼는 동작은 TopBar.toolbarFloat.test.tsx)
       const host = container.querySelector('.topbar-toolbar-host') as HTMLElement
       expect(host.firstElementChild?.classList.contains('topbar-toolbar-grip')).toBe(true)

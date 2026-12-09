@@ -1,5 +1,7 @@
 import { createPinPressTracker } from './pinGesture'
-import { ChatTeardropText, Plus } from '@phosphor-icons/react'
+import { notifyMemoArrival } from '../app/workspace/memoLink'
+import { Plus } from '@phosphor-icons/react'
+import { BoxMemoIcon } from '../ui/icons/toolIcons'
 import { otherNoteTipBody } from './otherNoteTip'
 import { useHighlightTool } from './highlightToolStore'
 import { patchToolStyle, useFormatSampling, useOverlayTool, useToolStyle } from './overlayToolStore'
@@ -698,6 +700,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     markFreshHighlight(highlight.id)
     reportCreated(updatePersistentPdfHighlight(highlight, { note: '', noteHtml: '' }))
     noteApi.updateNoteAt(notePath, (note) => insertBlock(note, memoBlock(highlight.id), note.blocks.length))
+    notifyMemoArrival(workspace, paneId, notePath, 'region', page + 1)
     const shortcut = shortcutText('toggleNoteBeside')
     const name = workspace.memoNoteTitleOf?.(notePath) ?? memoNoteTitleOf(notePath)
     announceAction(shortcut === undefined ? t('캡처를 「{note}」 노트에 넣었습니다', { note: name }) : t('캡처를 「{note}」 노트에 넣었습니다. {keys} 키로 노트를 엽니다', { note: name, keys: shortcut }))
@@ -749,6 +752,8 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     }
     const add = (path: string) => {
       noteApi.updateNoteAt(path, (note) => insertBlock(note, memoBlock(highlightId), note.blocks.length))
+      const made = persistentHighlights.find((item) => item.id === highlightId)
+      notifyMemoArrival(workspace, paneId, path, made?.kind === 'region' ? 'region' : 'memo', made === undefined ? null : made.anchor.page + 1)
       revealMemo(highlightId)
     }
     const routed = workspace.memoNoteTargetFor(paneId)
@@ -806,6 +811,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     reportCreated(updatePersistentPdfHighlight(draft, { note: content.text, noteHtml: content.html }))
     const insert = (note: MemoNote) => insertBlock(note, memoBlock(draft.id, ticket), index)
     noteApi.updateNoteAt(path, insert)
+    notifyMemoArrival(workspace, paneId, path, draft.kind === 'region' ? 'region' : 'memo', draft.anchor.page + 1)
   }
   usePublishRoutedMemoDraft(draftMemo, draftNotePath, {
     save: saveRoutedDraft,
@@ -1734,7 +1740,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
       {((primary && interactionMode === 'box') || editingBoxId !== null || draftBox !== null) && rotation === 0 ? (
         <PdfFloatPalette
           label={t('박스 메모')}
-          icon={<ChatTeardropText size={15} aria-hidden="true" />}
+          icon={<BoxMemoIcon size={18} />}
           hint={editingBoxId === null && draftBox === null ? t('끌어서 박스 만들기') : undefined}
           onDone={() => {
             // 쓰던 박스가 있으면 저장하고 모드를 끝낸다

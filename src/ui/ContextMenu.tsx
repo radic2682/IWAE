@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Check } from '@phosphor-icons/react'
 import { fitMenuInViewport } from './fitMenu'
 import { createPortal } from 'react-dom'
 import './context-menu.css'
@@ -15,6 +16,8 @@ export interface ContextMenuItem {
   readonly disabled?: boolean
   /** 지금 고른 것(칠해 둔다) */
   readonly current?: boolean
+  /** 고르는 목록의 항목: 고른 것 끝에 체크 표시(true) · 안 고른 것은 빈 자리(false) */
+  readonly check?: boolean
 }
 
 /** 구분선 또는 안내 한 줄 */
@@ -63,14 +66,15 @@ export function ContextMenu({ x, y, label, entries, onClose, autoFocus = false }
           <button
             key={entry.key}
             type="button"
-            role="menuitem"
+            role={entry.check === undefined ? 'menuitem' : 'menuitemradio'}
             disabled={entry.disabled}
             className={[entry.danger === true ? 'app-context-danger' : '', entry.current === true ? 'app-context-current' : ''].filter(Boolean).join(' ') || undefined}
-            aria-checked={entry.current === undefined ? undefined : entry.current}
+            aria-checked={entry.check ?? entry.current}
             onClick={() => { if (autoFocus) restoreFocus(); onClose(); entry.onSelect?.() }}
           >
             <span className="app-context-icon" aria-hidden="true">{entry.icon}</span>
             <span className="app-context-label">{entry.label}</span>
+            {entry.check === true ? <span className="app-context-check" aria-hidden="true"><Check size={13} weight="bold" /></span> : null}
             {entry.shortcut === undefined ? null : <kbd className="app-context-kbd">{entry.shortcut}</kbd>}
           </button>
         )

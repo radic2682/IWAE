@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TrayIcon } from '../../ui/icons/linkIcons'
 import { ArrowLineRight, ArrowSquareIn, ArrowSquareOut, ArrowsLeftRight, Broom, CaretDown, Check, ClipboardText, CopySimple, FilePdf, Files, Graph, NotePencil, X, XSquare } from '@phosphor-icons/react'
 import { DocumentFormatIcon } from '../documents/DocumentFormatIcon'
 import { documentFormatOf } from '../../core/documentFormat'
@@ -65,6 +66,8 @@ interface PaneTabsMenuProps {
   secondary?: string | null
   /** 보는 탭의 제목 뒤에 붙일 것(메모 노트의 「노트 열기」 ⌄ 단추). 보는 탭에만 붙는다 */
   renderTabExtra?: (tab: Tab) => ReactNode
+  /** 이 탭이 받는 곳이면 제목 뒤에 붙는 작은 쟁반 표시의 풍선 도움말(문서 칸의 메모를 받는 노트 탭). 받는 탭이 아니면 null */
+  receivingTitle?: (tab: Tab) => string | null
   /** 탭 이름을 그 자리에서 바꾼다(제목을 두 번 누르면). 주면 그 탭 종류에서만 바꾸기가 켜진다 */
   onRenameTab?: (tab: Tab, title: string) => void
   /** 이름 바꾸기를 지원하는 탭인가(기본: 지원 안 함) */
@@ -89,7 +92,7 @@ function TabKindIcon({ kind, id }: { kind: Tab['kind']; id: string }) {
 }
 
 /** 브라우저처럼 열린 항목마다 상단바에 탭 하나를 둔다. */
-export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, paneId, onMoveTab, moveTargets, focused = true, onDuplicateTab, onEditPages, onDetachTab, onReattach, onReorderTab, onMoveTabAt, onDockTab, dockEdges, rootDockShare, onDockRoot, onTearOffTab, onClosePane, channel = null, onCycleChannel, onPinTab, paneNumber, secondary = null, renderTabExtra, onRenameTab, canRenameTab }: PaneTabsMenuProps) {
+export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, paneId, onMoveTab, moveTargets, focused = true, onDuplicateTab, onEditPages, onDetachTab, onReattach, onReorderTab, onMoveTabAt, onDockTab, dockEdges, rootDockShare, onDockRoot, onTearOffTab, onClosePane, channel = null, onCycleChannel, onPinTab, paneNumber, secondary = null, renderTabExtra, receivingTitle, onRenameTab, canRenameTab }: PaneTabsMenuProps) {
   const channelDot = onCycleChannel === undefined ? null : (
     <>
       <ChannelDot channel={channel} onCycle={onCycleChannel} pane={paneId} />
@@ -390,6 +393,8 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
                 ) : null}
                 {/* 상태 점: 미리보기 탭일 때만(고치면 고정되어 사라진다) */}
                 {tab.preview === true ? <span className="pane-top-tab-dot" title={t('미리보기 탭')} aria-hidden="true" /> : null}
+                {/* 받는 곳 표시: 같은 색 문서 칸의 새 메모가 이 노트로 온다 */}
+                {(() => { const receiving = receivingTitle?.(tab) ?? null; return receiving === null ? null : <span className="pane-top-tab-receiving" data-memo-receiving="" title={receiving} role="img" aria-label={receiving}><TrayIcon size={14} /></span> })()}
               </button>
               )}
               {active && renaming !== tab.id && renderTabExtra !== undefined ? renderTabExtra(tab) : null}

@@ -601,6 +601,7 @@ export function DocumentView(props: DocumentViewProps) {
       onCleanViewChange={(clean) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, clean })}
       onlyOpenNotes={tab.kind === 'pdf' ? props.pdfViewPrefs.onlyOpenNotes === true : undefined}
       onOnlyOpenNotesChange={tab.kind === 'pdf' ? (on) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, onlyOpenNotes: on }) : undefined}
+      onDisplayChange={({ clean, onlyOpenNotes }) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, clean, ...(tab.kind === 'pdf' ? { onlyOpenNotes } : {}) })}
       splitLayout={tab.kind === 'pdf' && meta !== null ? split.layout : tab.kind === 'markdown' ? markdownSplit : undefined}
       onSplitLayoutChange={tab.kind === 'markdown' ? setMarkdownSplit : setSplitLayout}
       markdownEdit={markdownEditable ? { mode: viewMode, onChange: setViewMode, editAllowed, onAllowEdit: () => setViewMode('wysiwyg') } : undefined}

@@ -4,6 +4,9 @@ import { usePaneReaction } from './paneReaction'
 import { TAB_DRAG_THRESHOLD_PX } from './tabDrag'
 import { TopBarToolbarContext, eventInTopBarSlot } from '../topBarToolbar'
 import { focusCameFromKeyboard } from './paneFocus'
+import '../../ui/memo-link.css'
+import { memoArrivalText, usePaneMemoArrival, usePaneMemoLinkRing } from './memoLink'
+import { TrayIcon } from '../../ui/icons/linkIcons'
 
 /** 지금 기다리는 탭 누름 하나의 정리(새 누름이 오면 먼저 것을 접는다) */
 let cancelPendingPress: (() => void) | null = null
@@ -67,6 +70,8 @@ export function PaneCard({ paneId, channel, active, empty = false, className = '
   readonly children: ReactNode
 }) {
   const reacting = usePaneReaction(paneId)
+  const memoLink = usePaneMemoLinkRing(paneId)
+  const arrival = usePaneMemoArrival(paneId)
   const toolbarSlot = useContext(TopBarToolbarContext)?.element ?? null
   return (
     <div
@@ -78,11 +83,19 @@ export function PaneCard({ paneId, channel, active, empty = false, className = '
       data-channel={channel ?? 'none'}
       data-empty={empty ? '' : undefined}
       data-reacting={reacting ?? undefined}
+      data-memo-link={memoLink ?? undefined}
     >
       {empty ? (
         <svg className="pane-slot-outline" aria-hidden="true" focusable="false"><rect /></svg>
       ) : null}
       {children}
+      {/* 문서 칸에서 만든 메모가 이 노트에 들어왔다: 오른쪽 위에 잠깐 알린다(빨리 이어 들어오면 하나로 합친다) */}
+      {arrival === null ? null : (
+        <div key={arrival.nonce} className="memo-arrival-toast" role="status" aria-live="polite">
+          <TrayIcon size={14} />
+          <span>{memoArrivalText(arrival)}</span>
+        </div>
+      )}
     </div>
   )
 }

@@ -22,6 +22,13 @@ export function dockZoneOf(rect: RectLike, minWidth = TOOLBAR_DOCK_MIN_W): RectL
   return rect.right - rect.left >= minWidth ? rect : { left: rect.right - minWidth, top: rect.top, right: rect.right, bottom: rect.bottom }
 }
 
+/** 카드 아래 줄(서식 띠 자리)이 카드 밖으로 내미는 높이. 띠가 없으면 0 */
+export function stripExtraOf(card: HTMLElement): number {
+  const slot = card.querySelector<HTMLElement>(':scope > .topbar-strip-slot')
+  if (slot === null || slot.childElementCount === 0) return 0
+  return Math.max(0, slot.getBoundingClientRect().height - 1)
+}
+
 export interface ToolbarDragView {
   readonly x: number
   readonly y: number
@@ -65,7 +72,9 @@ export function useToolbarFloat(hostRef: RefObject<HTMLElement | null>, gripRef:
       return
     }
     const rect = card.getBoundingClientRect()
-    const clamped = clampFloat(position.x, position.y, rect.width, rect.height, window.innerWidth, window.innerHeight)
+    // 서식 띠가 카드 아래 줄로 붙어 있으면 그 높이(위 줄 테두리와 겹치는 1px 은 뺀다)까지 한 카드로 가둔다
+    const strip = stripExtraOf(card)
+    const clamped = clampFloat(position.x, position.y, rect.width, rect.height + strip, window.innerWidth, window.innerHeight)
     card.style.left = `${clamped.x}px`
     card.style.top = `${clamped.y}px`
   }, [hostRef])
@@ -75,6 +84,8 @@ export function useToolbarFloat(hostRef: RefObject<HTMLElement | null>, gripRef:
     const card = hostRef.current
     const observer = typeof ResizeObserver === 'undefined' || card === null ? null : new ResizeObserver(apply)
     if (card !== null) observer?.observe(card)
+    const stripEl = card?.querySelector(':scope > .topbar-strip-slot')
+    if (stripEl != null) observer?.observe(stripEl)
     window.addEventListener('resize', apply)
     return () => { observer?.disconnect(); window.removeEventListener('resize', apply) }
   }, [floating, hostRef, apply])

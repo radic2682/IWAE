@@ -95,6 +95,8 @@ export interface FormatBarProps {
   readonly slots?: Partial<Record<'lists' | 'color', ReactNode>>
   /** 맨 뒤에 따로 붙는 묶음들(캔버스의 블록 배경색, 글 상자의 테두리 · 서식 가져오기) */
   readonly extras?: readonly FormatExtra[]
+  /** 드롭다운(문단 모양 · 글꼴 · 크기)의 꼬리표 아이콘. 안 넘기면 기본 ▾ */
+  readonly caret?: ReactNode
   /** 명령을 하나 실행한 뒤(노트: 빈 칸 안내를 다시 본다) */
   readonly onCommand?: () => void
 }
@@ -545,6 +547,7 @@ export function FormatBar(props: FormatBarProps) {
                 ariaLabel={t('문단 모양')}
                 title={t('문단 모양')}
                 keepFocus
+                caret={props.caret}
                 disabled={disabled}
                 value={props.block.value}
                 options={props.block.options}
@@ -557,13 +560,14 @@ export function FormatBar(props: FormatBarProps) {
                 ariaLabel={t('글꼴')}
                 title={t('글꼴')}
                 keepFocus
+                caret={props.caret}
                 disabled={disabled}
                 value={props.fontFamily.value}
                 options={props.fontFamily.options}
                 onChange={(value) => { props.fontFamily?.onChange(value); onCommand?.() }}
               />
             )}
-            {props.fontSize === undefined ? null : <FormatSizeField {...props.fontSize} disabled={disabled || props.fontSize.disabled === true} />}
+            {props.fontSize === undefined ? null : <FormatSizeField {...props.fontSize} caret={props.caret} disabled={disabled || props.fontSize.disabled === true} />}
           </>
         )
       case 'marks':

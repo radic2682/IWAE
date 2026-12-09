@@ -11,3 +11,4 @@
 .app-context-menu > .app-context-note { padding: 4px 9px 6px; font-size: 11.5px; line-height: 1.45; }
 .app-context-menu .app-context-danger { color: var(--danger); }
 .app-context-menu > button.app-context-current { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.app-context-menu .app-context-check { display: inline-flex; flex: 0 0 auto; color: var(--accent); }

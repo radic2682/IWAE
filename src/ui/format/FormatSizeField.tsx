@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CaretDown } from '@phosphor-icons/react'
 import { t } from '../../i18n'
@@ -31,7 +32,7 @@ function defaultNormalize(size: number, min: number, max: number, step: number):
  * 글자 크기 칸: 아무 값이나 쓰고(Enter · 칸을 떠나면 정한다), ↑↓ 로 한 칸(Shift 는 열 칸)씩, ▾ 로 자주 쓰는 크기를 고른다.
  * 목록은 앱 드롭다운(Select)과 같은 모양이다.
  */
-export function FormatSizeField({ value, onChange, min, max, step, unit, presets, normalize, title, disabled = false }: FormatSizeConfig) {
+export function FormatSizeField({ value, onChange, min, max, step, unit, presets, normalize, title, disabled = false, caret }: FormatSizeConfig & { readonly caret?: ReactNode }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState<{ left: number; top: number; width: number } | null>(null)
@@ -118,7 +119,7 @@ export function FormatSizeField({ value, onChange, min, max, step, unit, presets
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => setOpen((on) => !on)}
       >
-        <CaretDown size={12} weight="bold" aria-hidden="true" />
+        {caret ?? <CaretDown size={12} weight="bold" aria-hidden="true" />}
       </button>
       {open && place !== null ? createPortal(
         <div ref={listRef} id={listId} role="listbox" aria-label={t('자주 쓰는 크기')} className="app-select-list format-bar-size-list" style={{ left: place.left, top: place.top, minWidth: place.width }}>

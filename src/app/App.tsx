@@ -140,6 +140,7 @@ import { PaneIdContext, WorkspaceContext, type WorkspaceLink } from './workspace
 import { emitPointSignal, subscribePointSignal, type DeliveredSignal, type PointTarget } from './workspace/workspaceSignal'
 import { activeKindOf, isNoteSurface, memoNoteTargetFor, memoNoteTargetPaneFor,needForMemo, needForPlace, resolvePointSignal, visibleNotePathsIn } from './workspace/workspaceRouting'
 import { TopBar, type SidebarMode } from './TopBar'
+import type { TopBarMemoLink } from './notes/MemoLinkChip'
 import { OutlinePanel, ThumbnailPanel } from './sidebar/SidePanels'
 import { MarkdownOutline, MarkdownSectionPreview } from './documents/MarkdownOutline'
 import { VaultPicker } from './vault/VaultPicker'
@@ -770,6 +771,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const [paletteOpen, setPaletteOpen] = useState(false)
   // 상단바의 도구줄 자리: 지금 만지는 칸의 도구줄이 포털로 여기에 그려진다
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
+  // 도구줄이 떠 있을 때 카드 아래 줄(서식 띠가 한 카드로 들어오는 자리)
+  const [toolbarStripSlot, setToolbarStripSlot] = useState<HTMLElement | null>(null)
   const [keysHelpOpen, setKeysHelpOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
@@ -2912,7 +2915,20 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   // 상단바 도구줄의 주인 칩(색 점 · 칸 번호 · 문서 종류): 도구줄이 있는 종류(PDF · MD · 메모 노트)를 보는 칸이 만지는 칸일 때만
   const ownerTab = activeTab(tabsOf(panes, activePaneId))
   const toolbarOwner = toolbarOwnerOf(ownerTab, channelOf(channels, activePaneId), paneOrder.indexOf(activePaneId) < 0 || floatIds.includes(activePaneId) ? null : leaves(layoutRoot).indexOf(activePaneId))
-  const toolbarSlotValue = useMemo(() => ({ element: toolbarSlot, activePane: activePaneId }), [toolbarSlot, activePaneId])
+  const toolbarSlotValue = useMemo(() => ({ element: toolbarSlot, activePane: activePaneId, stripElement: toolbarStripSlot }), [toolbarSlot, toolbarStripSlot, activePaneId])
+  // 이어진 노트: 지금 만지는 문서(PDF · MD) 칸의 새 메모가 가는 노트 칸. 상단바의 「→ 노트 칩」과 그 노트 탭의 받는 곳 표시가 같이 쓴다
+  const paneNumberOf = (pane: PaneId): number | null => (paneOrder.indexOf(pane) < 0 || floatIds.includes(pane) ? null : leaves(layoutRoot).indexOf(pane))
+  const memoLinkNotePane = ownerTab?.kind === 'pdf' || ownerTab?.kind === 'markdown' ? workspaceLink.memoNoteTargetPaneFor?.(activePaneId) ?? null : null
+  const memoLinkPath = memoLinkNotePane === null ? null : workspaceLink.memoNoteTargetFor(activePaneId)
+  const memoLink: TopBarMemoLink | null = memoLinkNotePane === null || memoLinkPath === null
+    ? null
+    : { docPane: activePaneId, notePane: memoLinkNotePane, number: paneNumberOf(memoLinkNotePane), channel: channelOf(channels, memoLinkNotePane), title: memoNoteTitleOf(memoLinkPath) }
+  const memoReceivingTitle = (pane: PaneId, tab: Tab): string | null => {
+    if (memoLink === null || memoLinkPath === null || pane !== memoLink.notePane || tab.id !== memoLinkPath) return null
+    const docNumber = paneNumberOf(memoLink.docPane)
+    if (ownerTab?.kind === 'pdf') return docNumber === null ? t('PDF의 메모를 받는 노트') : t('{n}번 칸 PDF의 메모를 받는 노트', { n: docNumber })
+    return docNumber === null ? t('문서의 메모를 받는 노트') : t('{n}번 칸 문서의 메모를 받는 노트', { n: docNumber })
+  }
   // 도구줄의 번역기 단추: 번역을 켜 둘 때만 있다
   const translatorService = useMemo<TranslatorService | null>(() => (translation.settings.enabled
     ? {
@@ -3947,6 +3963,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       paneNumber={index}
       secondary={paneSecondary(pane)}
       // 메모 노트 탭: 제목 뒤 ⌄ 에서 노트 열기 · 제목을 두 번 눌러 이름 바꾸기(예전엔 노트 탭 안의 제목 줄이었다)
+      receivingTitle={(tab) => memoReceivingTitle(pane, tab)}
       renderTabExtra={(tab) => (tab.kind === 'memoNote' ? <NoteHeadMenu api={memoNoteApi} path={tab.id} /> : null)}
       canRenameTab={(tab) => tab.kind === 'memoNote'}
       onRenameTab={(tab, title) => {
@@ -4653,6 +4670,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             : undefined}
           toolbarSlotRef={setToolbarSlot}
           toolbarOwner={toolbarOwner}
+          memoLink={memoLink}
+          stripSlotRef={setToolbarStripSlot}
           statusChip={<PrefixChip phase={prefix.phase} prefixText={prefixHint} confirmText={confirmKindRef.current === 'quit' ? t('앱을 닫을까요? y/n') : t('화면을 닫을까요? y/n')} />}
           screens={SPLIT_PANES_ENABLED && !isDetachedWindow ? {
             items: screens,

@@ -160,6 +160,44 @@
 .topbar-toolbar-host[data-floating][data-owner][style]::before { display: none; }
 .topbar-toolbar-host[data-floating] > .topbar-toolbar-slot.pane-toolbar { flex: 0 1 auto; width: auto; }
 .topbar-toolbar-dock-btn { flex: 0 0 auto; margin-left: 6px; }
+/* 떠 있는 카드 + 서식 띠(펜 · 글 상자 · 형광펜 줄) = 한 카드. 띠는 카드 안의 아래 줄 자리(.topbar-strip-slot, TopBar 가 떠 있는 동안만 둔다)로 포털로 들어와
+   카드 바로 아래(위 줄 테두리 1px 과 겹쳐)에 같은 폭 · 같은 바탕 · 같은 테두리로 붙는다. 두 줄 사이는 가는 선 한 줄, 그림자는 두 줄을 감싸는 한 겹(::after), 카드의 아래 모서리는 띠가 가진다.
+   띠가 칸 안에 없으므로 그 칸의 40px 비움(--doc-head-h: .pane-frame:has(.doc-format-strip))도 저절로 없다 */
+.topbar-strip-slot { display: none; }
+.topbar-strip-slot:not(:empty) {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: -1px;
+  right: -1px;
+  display: flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 3px;
+  overflow: hidden;
+  border: 1px solid var(--divider-strong);
+  border-top-color: color-mix(in srgb, var(--divider-strong) 70%, transparent);
+  border-radius: 0 0 var(--r-md) var(--r-md);
+  background: var(--paper);
+}
+.topbar-strip-slot > .doc-format-strip { --strip-bg: var(--paper); position: static; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 3px 0 5px; border: 0; background: transparent; }
+.topbar-toolbar-host.topbar-toolbar-host[data-floating]:has(> .topbar-strip-slot:not(:empty)) {
+  border-bottom-color: transparent;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: none;
+}
+.topbar-toolbar-host[data-floating]:has(> .topbar-strip-slot:not(:empty))::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1px -1px -38px -1px;
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 24px var(--shadow-soft);
+  pointer-events: none;
+}
+.topbar-toolbar-host[data-floating][data-dragging]:has(> .topbar-strip-slot:not(:empty))::after { box-shadow: 0 12px 32px rgb(var(--rgb-black) / 35%), 0 2px 6px rgb(var(--rgb-black) / 15%); }
 /* 떠 있는 동안 상단바에 남는 자리 틀: 도구줄 자리가 쓰던 폭을 그대로 차지하고(뒤의 것이 밀리지 않는다), 주인이 있을 때만 점선 칸으로 다시 붙일 곳을 보인다 */
 .topbar-toolbar-placeholder { flex: 1 1 0; min-width: 0; overflow: hidden; align-self: stretch; display: flex; align-items: center; margin-left: var(--space-2); }
 .topbar-toolbar-placeholder[data-owned]::before { content: ''; flex: 0 0 auto; box-sizing: border-box; width: 28px; height: 28px; border: 1px dashed var(--divider-strong); border-radius: var(--r-sm); opacity: .6; }
@@ -449,12 +487,6 @@
 .pane-bottom-bar .pdf-bottom-page input { height: var(--icon-btn); box-sizing: border-box; }
 /* 쪽 편집 중에는 그 칸의 아래 막대(쪽·확대 단추)를 숨긴다. 막대가 위에 떠서 쪽 편집 화면의 저장·취소 단추를 가렸다 */
 .pane-focus-scope:has(> .page-edit-backdrop) .pane-bottom-bar { visibility: hidden; }
-
-/* 새 메모가 갈 노트 칩(PDF · MD 도구줄 맨 끝): 흐린 작은 글, 약 160px 에서 말줄임. 폭이 모자라면 먼저 줄어든다(넘침 단계를 올리지 않는다) */
-.topbar-toolbar-host .topbar-toolbar-slot .pane-memo-target { flex: 0 1 auto; min-width: 0; max-width: 160px; margin: 0 0 0 var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--r-sm); background: transparent; font: inherit; font-size: 12px; line-height: var(--icon-btn); color: var(--text-muted); white-space: nowrap; cursor: pointer; }
-.topbar-toolbar-host .topbar-toolbar-slot .pane-memo-target:hover { color: var(--text-strong); }
-.topbar-toolbar-host .topbar-toolbar-slot .pane-memo-target:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; color: var(--text-strong); }
-.pane-memo-target-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 
 /* 색 점을 끌어 다른 칸에 놓을 때: 놓을 칸의 테두리가 놓으면 될 색(끈 칸의 색)을 100% 로 미리 보인다(채널 색 규칙보다 뒤 · 더 구체적) */
 body .panes .pane-card[data-link-preview='blue'] { border-color: var(--channel-blue); }
