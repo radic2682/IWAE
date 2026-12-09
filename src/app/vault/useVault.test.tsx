@@ -29,6 +29,7 @@ import {
   VaultFileCorruptError,
 } from '../../bridge/vault'
 import { useVault } from './useVault'
+import { createMarkdownDocument } from '../../bridge/markdownCreate'
 import { leaves, shapeOf } from '../../core/layoutTree'
 import { tabsOf } from '../workspace/tabs'
 import { setWindowModeForTest } from '../../core/windowMode'
@@ -45,6 +46,7 @@ import {
   createVaultFolder,
   duplicateVaultEntry,
   moveVaultEntry,
+  renameVaultEntry,
   trashVaultEntry,
 } from '../../bridge/vaultFiles'
 
@@ -101,6 +103,7 @@ vi.mock('@tauri-apps/plugin-fs', () => fsMock)
 vi.mock('@tauri-apps/api/path', () => ({ join: async (...parts: string[]) => parts.join('/').replace(/\/{2,}/gu, '/') }))
 vi.mock('./useVaultWatcher', () => ({ useVaultWatcher: vi.fn() }))
 vi.mock('../../pdf/pdfOcrText', () => ({ recognizePdfPageText: vi.fn() }))
+vi.mock('../../bridge/markdownCreate', () => ({ createMarkdownDocument: vi.fn() }))
 vi.mock('../../bridge/vaultFiles', () => ({
   convertReferenceToCopy: vi.fn(),
   copyVaultEntryPath: vi.fn(),
@@ -958,6 +961,53 @@ describe('useVault — 시작 복원', () => {
 
     act(() => result.current.setItemIcon(goodEntry.docId, null))
     expect(result.current.itemIcons).toEqual({})
+  })
+
+  it('「편집 허용」은 파일의 안정 id 로 적어 저장하고, 이름·위치가 바뀌어도 그대로 따라간다', async () => {
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    const readme = vi.mocked(useVaultWatcher).mock.lastCall?.[0].index.find((entry) => entry.path === 'HTTP/README.md')
+    expect(readme).toBeDefined()
+    expect(result.current.editableMarkdown.size).toBe(0)
+    vi.mocked(writeVaultMetadata).mockClear()
+
+    act(() => result.current.allowMarkdownEdit('HTTP/README.md'))
+    expect([...result.current.editableMarkdown]).toEqual([readme!.id])
+    await waitFor(() => expect(writeVaultMetadata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ editableMarkdown: [readme!.id] }),
+    ))
+    // 같은 파일을 다시 허락해도 늘지 않는다
+    act(() => result.current.allowMarkdownEdit(readme!.id))
+    expect(result.current.editableMarkdown.size).toBe(1)
+    // 이름을 바꿔도(같은 id) 허락은 그대로다
+    vi.mocked(renameVaultEntry).mockResolvedValue({ ...readme!, path: 'HTTP/바뀐 이름.md', displayName: '바뀐 이름' })
+    await act(async () => { await result.current.renameEntry(readme!.id, '바뀐 이름') })
+    expect([...result.current.editableMarkdown]).toEqual([readme!.id])
+  })
+
+  it('저장된 허락은 Vault 를 다시 열면 그대로 읽는다', async () => {
+    vi.mocked(readVaultMetadata).mockResolvedValue({ version: 1, markdownTheme: 'light', fileActivity: {}, itemIcons: {}, editableMarkdown: ['kept-id'] })
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    expect([...result.current.editableMarkdown]).toEqual(['kept-id'])
+  })
+
+  it('「새 Markdown 만들기」로 만든 파일은 만들 때 고쳐도 되는 파일로 적힌다', async () => {
+    vi.mocked(createMarkdownDocument).mockResolvedValue('HTTP/새 글.md')
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    vi.mocked(readVaultIndex).mockResolvedValue({
+      version: 1,
+      entries: [{ id: 'created-md', kind: 'markdown', storage: 'vault', path: 'HTTP/새 글.md', displayName: '새 글', contentHash: '', size: 0, modifiedAt: null, addedAt: '2026-09-27T00:00:00.000Z', missing: false }],
+    })
+    vi.mocked(writeVaultMetadata).mockClear()
+    await act(async () => { await result.current.createMarkdownAt('HTTP', '새 글') })
+    expect(result.current.editableMarkdown.has('created-md')).toBe(true)
+    await waitFor(() => expect(writeVaultMetadata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ editableMarkdown: ['created-md'] }),
+    ))
   })
 
   it('읽던 쪽은 화면 상태에 바로 반영하고 저장은 몰아서 한 번만 한다', async () => {

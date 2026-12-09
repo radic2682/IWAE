@@ -22,4 +22,20 @@ describe('Markdown 보기 방식 고르개', () => {
     fireEvent.click(screen.getByRole('button', { name: '나란히' }))
     expect(onChange).toHaveBeenCalledWith('split')
   })
+
+  it('가져온 파일은 읽기와 「편집 허용」만 보이고, 편집 · 원문 · 나란히는 없다', () => {
+    render(<MarkdownModeSwitch mode="read" onChange={vi.fn()} editAllowed={false} onAllowEdit={vi.fn()} />)
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['읽기', '편집 허용'])
+    expect(screen.queryByRole('button', { name: '원문' })).toBeNull()
+    const allow = screen.getByRole('button', { name: '편집 허용' })
+    expect(allow.getAttribute('title')).toBe('이 파일을 IWAE에서 고칠 수 있게 합니다')
+    expect(allow.className).toContain('md-allow-edit')
+  })
+
+  it('「편집 허용」을 누르면 알린다', () => {
+    const onAllowEdit = vi.fn()
+    render(<MarkdownModeSwitch mode="read" onChange={vi.fn()} editAllowed={false} onAllowEdit={onAllowEdit} />)
+    fireEvent.click(screen.getByRole('button', { name: '편집 허용' }))
+    expect(onAllowEdit).toHaveBeenCalledTimes(1)
+  })
 })

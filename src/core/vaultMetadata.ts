@@ -11,6 +11,8 @@ export interface VaultMetadata extends Record<string, unknown> {
   itemColors?: Record<string, FolderColor>
   /** 왼쪽 바 「노트」를 사람이 끌어 정한 차례(노트 경로). 여기 없는 노트는 뒤에 이름순으로 붙는다 */
   noteOrder?: string[]
+  /** IWAE 에서 고쳐도 된다고 한 Markdown 파일 id. 안 적힌(가져온) 파일은 읽기만 된다. 키는 안정 id 라 이름·위치를 바꿔도 따라간다 */
+  editableMarkdown?: string[]
 }
 
 export interface VaultFileActivity {
@@ -69,6 +71,9 @@ export function parseVaultMetadata(value: unknown): VaultMetadata {
     ...(source.itemColors === undefined ? {} : { itemColors: parseItemColors(source.itemColors) }),
     ...(Array.isArray(source.noteOrder)
       ? { noteOrder: [...new Set(source.noteOrder.filter((path): path is string => typeof path === 'string' && path !== ''))] }
+      : {}),
+    ...(Array.isArray(source.editableMarkdown)
+      ? { editableMarkdown: [...new Set(source.editableMarkdown.filter((id): id is string => typeof id === 'string' && id !== ''))] }
       : {}),
   }
 }
@@ -137,4 +142,10 @@ export function setNoteOrder(metadata: VaultMetadata, order: readonly string[]):
 
 export function setFileReadingPosition(metadata: VaultMetadata, id: string, page: number): VaultMetadata {
   return fileActivity(metadata, id, { lastPage: page })
+}
+
+/** 이 Markdown 파일을 IWAE 에서 고쳐도 된다고 적는다(이미 적혀 있으면 그대로) */
+export function allowMarkdownEdit(metadata: VaultMetadata, id: string): VaultMetadata {
+  const current = metadata.editableMarkdown ?? []
+  return current.includes(id) ? metadata : { ...metadata, editableMarkdown: [...current, id] }
 }

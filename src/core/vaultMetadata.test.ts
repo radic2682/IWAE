@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  allowMarkdownEdit,
   folderIconKey,
   setFileReadingPosition,
   parseVaultMetadata,
@@ -108,3 +109,19 @@ describe('reading position', () => {
   })
 })
 
+
+describe('고쳐도 되는 Markdown', () => {
+  it('안정 id 로 적고, 같은 id 를 다시 적어도 늘지 않으며, 다시 읽어도 그대로다', () => {
+    const once = allowMarkdownEdit(parseVaultMetadata({}), 'file-1')
+    expect(allowMarkdownEdit(once, 'file-1')).toBe(once)
+    const twice = allowMarkdownEdit(once, 'file-2')
+    expect(parseVaultMetadata(JSON.parse(JSON.stringify(twice))).editableMarkdown).toEqual(['file-1', 'file-2'])
+  })
+
+  it('적은 것이 없으면 키가 없고, 겹치거나 잘못된 값은 버리며, 다른 값은 건드리지 않는다', () => {
+    expect(parseVaultMetadata({}).editableMarkdown).toBeUndefined()
+    expect(parseVaultMetadata({ editableMarkdown: ['a', 3, 'a', ''] }).editableMarkdown).toEqual(['a'])
+    const next = allowMarkdownEdit(setItemIcon(parseVaultMetadata({}), 'a', '📄'), 'a')
+    expect(next.itemIcons).toEqual({ a: '📄' })
+  })
+})

@@ -141,6 +141,7 @@ import { markdownPdfHtml, markdownPdfKey } from '../../core/markdownPdf'
 import { createSearchRecordBuilder, type VaultSearchMetadata, type VaultSearchPage, type VaultSearchRecord } from '../../core/vaultSearch'
 import { createWriteBehind, flushAllWriteBehind, type WriteBehind } from '../../core/writeBehind'
 import {
+  allowMarkdownEdit as updateAllowMarkdownEdit,
   parseVaultMetadata,
   recordFileOpened as updateFileOpened,
   setFileFavorite as updateFileFavorite,
@@ -624,6 +625,8 @@ export function useVault(options: UseVaultOptions = {}) {
   const [fileActivity, setFileActivity] = useState<Readonly<Record<string, VaultFileActivity>>>({})
   const [itemIcons, setItemIcons] = useState<Readonly<Record<string, string>>>({})
   const [noteOrder, setNoteOrderState] = useState<readonly string[]>([])
+  /** IWAE 에서 고쳐도 된다고 한 Markdown 파일 id(IWAE 에서 만든 파일 + 「편집 허용」을 누른 파일). 없는 파일은 읽기만 된다 */
+  const [editableMarkdown, setEditableMarkdown] = useState<ReadonlySet<string>>(() => new Set())
   const [itemColors, setItemColors] = useState<Readonly<Record<string, FolderColor>>>({})
   const [recentVaultPaths, setRecentVaultPaths] = useState<readonly string[]>([])
   const [extractedSearchText, setExtractedSearchText] = useState<Readonly<Record<string, string>>>({})
@@ -722,6 +725,7 @@ export function useVault(options: UseVaultOptions = {}) {
       setItemIcons(metadata.itemIcons)
       setItemColors(metadata.itemColors ?? {})
       setNoteOrderState(metadata.noteOrder ?? [])
+      setEditableMarkdown(new Set(metadata.editableMarkdown ?? []))
       setExtractedSearchText({})
       setExtractedSearchPages({})
       setSearchIndexProgress({ indexed: 0, total: 0 })
@@ -979,6 +983,13 @@ export function useVault(options: UseVaultOptions = {}) {
     setNoteOrderState(order)
     persistMetadataUpdate((metadata) => updateNoteOrder(metadata, order))
   }, [persistMetadataUpdate])
+
+  /** 이 Markdown 파일을 IWAE 에서 고쳐도 된다고 적는다(파일 id 나 경로. 안정 id 로 바꿔 Vault 에 저장한다) */
+  const allowMarkdownEdit = useCallback((idOrPath: string) => {
+    const id = vaultIndex.find((entry) => entry.id === idOrPath || entry.path === idOrPath)?.id ?? idOrPath
+    setEditableMarkdown((current) => (current.has(id) ? current : new Set([...current, id])))
+    persistMetadataUpdate((metadata) => updateAllowMarkdownEdit(metadata, id), true)
+  }, [persistMetadataUpdate, vaultIndex])
 
   const setItemColor = useCallback((key: string, color: FolderColor | null) => {
     setItemColors((current) => {
@@ -1978,10 +1989,16 @@ export function useVault(options: UseVaultOptions = {}) {
   const createMarkdownAt = useCallback(async (folderPath: string, name: string) => {
     if (vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
     const path = await createMarkdownDocument(vault.root, folderPath, name)
+    // IWAE 에서 만든 파일은 처음부터 고쳐도 된다. 색인에 오르기 전에 열려도 되게 경로로 먼저 적고, 오른 뒤에는 안정 id 로도 적는다
+    setEditableMarkdown((current) => new Set([...current, path]))
     requestMarkdownEdit(path)
     await refreshVaultFiles(vault)
+    const createdId = (await readVaultIndex(vault).catch(() => null))?.entries.find((entry) => entry.path === path)?.id
+    const created = createdId ?? path
+    setEditableMarkdown((current) => new Set([...current, created]))
+    persistMetadataUpdate((metadata) => updateAllowMarkdownEdit(metadata, created), true)
     await openVaultFlowRef.current(path)
-  }, [refreshVaultFiles, vault])
+  }, [persistMetadataUpdate, refreshVaultFiles, vault])
 
   /** 「편집」이 파일을 저장했다: 앱이 아는 문서 글과 검색 글을 바로 맞춘다(파일 감시가 오기를 기다리지 않는다) */
   const applyMarkdownSaved = useCallback((path: string, text: string) => {
@@ -2430,6 +2447,11 @@ export function useVault(options: UseVaultOptions = {}) {
           setItemIcons(metadata.itemIcons)
           setItemColors(metadata.itemColors ?? {})
           setNoteOrderState(metadata.noteOrder ?? [])
+          setEditableMarkdown((current) => {
+            const next = new Set(metadata.editableMarkdown ?? [])
+            // 이 창이 방금 허락해 아직 저장 전인 것은 지우지 않는다
+            return next.size === current.size && [...next].every((id) => current.has(id)) ? current : new Set([...current, ...next])
+          })
           // 읽던 쪽·마지막으로 연 때는 이 창이 방금 정한 값을 지우지 않는다(다른 창은 즐겨찾기만 따라온다)
           setFileActivity((current) => {
             const next: Record<string, VaultFileActivity> = { ...metadata.fileActivity }
@@ -2545,6 +2567,8 @@ export function useVault(options: UseVaultOptions = {}) {
     setFileDirty,
     setFileFavorite,
     itemIcons,
+    editableMarkdown,
+    allowMarkdownEdit,
     noteOrder,
     setNoteOrder,
     itemColors,
