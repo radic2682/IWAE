@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { blockedImagePlaceholder, placeholderImages } from '../../../core/flowRender'
 import { renderMarkdownWithLines } from '../../../core/markdown'
 import { type MarkdownThemeId } from '../../../core/markdownTheme'
 import { t } from '../../../i18n'
 import { useMarkdownImageViewer } from '../MarkdownImageViewer'
+import { MarkdownScrollbar } from '../MarkdownScrollbar'
+import { useZoomAnchor } from '../useZoomAnchor'
+import { useDomHeadings } from './scrollHeadings'
 import { makeImageResolver, markdownThemeVars } from './MarkdownWysiwyg'
 
 /** 나란히 보기의 오른쪽: 읽기 화면과 같은 글을 그대로 보여 준다(고칠 수 없다). 고친 글이 멎은 뒤에 다시 그린다 */
@@ -15,12 +18,16 @@ export interface MarkdownPreviewProps {
   readonly zoom: number
   readonly title: string
   readonly articleRef: MutableRefObject<HTMLElement | null>
+  /** Ctrl+휠 배율의 포인터 자리(useZoomAnchor) */
+  readonly zoomPointerRef?: MutableRefObject<{ readonly x: number; readonly y: number } | null>
   readonly onScroll: () => void
 }
 
 const PREVIEW_DELAY_MS = 120
 
-export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, articleRef, onScroll }: MarkdownPreviewProps) {
+export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, articleRef, onScroll, zoomPointerRef }: MarkdownPreviewProps) {
+  const fallbackPointer = useRef<{ readonly x: number; readonly y: number } | null>(null)
+  useZoomAnchor(articleRef, zoom, zoomPointerRef ?? fallbackPointer)
   const [shown, setShown] = useState(text)
   const imageViewer = useMarkdownImageViewer()
   useEffect(() => {
@@ -28,6 +35,7 @@ export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, art
     return () => window.clearTimeout(handle)
   }, [text])
   const html = useMemo(() => placeholderImages(renderMarkdownWithLines(shown)), [shown])
+  const headings = useDomHeadings(articleRef, zoom)
   const resolve = useMemo(() => makeImageResolver(path, vaultRoot), [path, vaultRoot])
   useEffect(() => {
     const article = articleRef.current
@@ -57,6 +65,7 @@ export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, art
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      <MarkdownScrollbar scrollRef={articleRef} headings={headings} measureKey={zoom} />
       {imageViewer.element}
     </div>
   )

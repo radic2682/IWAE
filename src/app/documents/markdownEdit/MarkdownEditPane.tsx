@@ -16,6 +16,7 @@ import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatSt
 import { MarkdownSourceEditor } from './MarkdownSourceEditor'
 import { MarkdownSplit } from './MarkdownSplit'
 import { MarkdownWysiwyg, markdownThemeVars } from './MarkdownWysiwyg'
+import { useCtrlWheelZoom } from './useCtrlWheelZoom'
 import '../../../ui/markdown-edit.css'
 
 /**
@@ -23,12 +24,17 @@ import '../../../ui/markdown-edit.css'
  * 사용자가 고치지 않은 파일은 쓰지 않는다. 방식을 바꿔도 글은 그대로 이어진다(세션이 지금 글을 쥐고 있다).
  */
 export interface MarkdownEditPaneProps {
+  /** 아래 막대의 절 이동(제목 목록은 오른쪽 막대와 같다): 지금 절 알리기 · 가자는 요청 */
+  readonly onSectionsChange?: (current: number, count: number) => void
+  readonly sectionRequest?: { readonly index: number; readonly nonce: number } | null
   /** 탭 경로(Vault 상대 경로 · 참조 문서의 절대 경로) */
   readonly path: string
   readonly vaultRoot: string
   readonly title: string
   readonly theme: MarkdownThemeId
   readonly zoom: number
+  /** Ctrl+휠로 배율을 바꾼다(읽기 화면과 같다) */
+  readonly onZoomChange?: (value: number) => void
   readonly mode: MarkdownEditMode
   readonly onModeChange: (mode: MarkdownEditMode) => void
   /** 앱이 아는 이 문서의 글(파일 감시가 밖의 변경을 알려 온다) */
@@ -119,7 +125,7 @@ export function MarkdownEditPane(props: MarkdownEditPaneProps) {
   return <ReadyPane {...props} session={loaded.session} absolutePath={loaded.absolutePath} />
 }
 
-function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom, mode, onModeChange, externalText, autoFocus = false }: MarkdownEditPaneProps & { readonly session: MarkdownEditSession; readonly absolutePath: string }) {
+function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom, onZoomChange, mode, onModeChange, externalText, autoFocus = false, onSectionsChange, sectionRequest }: MarkdownEditPaneProps & { readonly session: MarkdownEditSession; readonly absolutePath: string }) {
   const [state, setState] = useState<EditSessionState>(session.state)
   useEffect(() => {
     setState(session.state)
@@ -153,6 +159,10 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
   useEffect(() => { setLossyDismissed(false) }, [state.revision])
 
   const handleRef = useRef<EditorHandle | null>(null)
+  // Ctrl+휠 배율: 편집 · 원문 · 나란히 어디서든 읽기 화면처럼
+  const paneRef = useRef<HTMLDivElement | null>(null)
+  const zoomPointerRef = useRef<{ readonly x: number; readonly y: number } | null>(null)
+  useCtrlWheelZoom(paneRef, zoom, onZoomChange, zoomPointerRef)
   const [format, setFormat] = useState<FormatState>(IDLE_FORMAT_STATE)
   const onReady = useCallback((handle: EditorHandle | null) => { handleRef.current = handle }, [])
   const onState = useCallback((next: FormatState) => setFormat((current) => (sameState(current, next) ? current : next)), [])
@@ -185,6 +195,10 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
     }
   }, [absolutePath])
   const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const pickImage = useCallback(() => { imageInputRef.current?.click() }, [])
+  // 글자 수 · 단어 수(편집 화면에서만)
+  const [stats, setStats] = useState<{ readonly chars: number; readonly words: number } | null>(null)
+  useEffect(() => { if (mode !== 'wysiwyg') setStats(null) }, [mode])
 
   const run = (command: FormatCommand) => handleRef.current?.run(command)
   const table = (operation: TableOperation) => handleRef.current?.table(operation)
@@ -229,6 +243,11 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
           },
         ]}
       />
+      {mode === 'wysiwyg' && stats !== null ? (
+        <span className="md-edit-count" aria-label={t('글자 수와 단어 수')} title={t('글자 수(공백 빼고) · 단어 수')}>
+          {t('{chars}자 · {words}단어', { chars: stats.chars.toLocaleString('en-US'), words: stats.words.toLocaleString('en-US') })}
+        </span>
+      ) : null}
       <span className="md-edit-status" role="status" data-state={state.error !== null ? 'error' : state.saving ? 'saving' : state.dirty ? 'dirty' : edited ? 'saved' : 'idle'}>
         {state.error !== null ? t('저장하지 못했습니다') : state.saving ? t('저장 중…') : state.dirty ? t('저장 안 됨') : edited ? t('저장됨') : ''}
       </span>
@@ -252,16 +271,16 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key.toLowerCase() === 's' || event.key.toLowerCase() === 'k')) event.stopPropagation()
   }
 
-  const common = { autoFocus, onEdit, onState, onReady, onImageFiles: (files: readonly File[]) => { void insertImageFiles(files) }, onSave, onLinkKey: openLink }
+  const common = { autoFocus, onEdit, onState, onReady, onImageFiles: (files: readonly File[]) => { void insertImageFiles(files) }, onSave, onLinkKey: openLink, onPickImage: pickImage, onStats: setStats, onSectionsChange, sectionRequest }
   const key = `${mode}:${state.revision}`
   const body = mode === 'wysiwyg'
-    ? <MarkdownWysiwyg key={key} seed={seed} path={path} vaultRoot={vaultRoot} title={title} theme={theme} zoom={zoom} {...common} />
+    ? <MarkdownWysiwyg key={key} seed={seed} path={path} vaultRoot={vaultRoot} title={title} theme={theme} zoom={zoom} zoomPointerRef={zoomPointerRef} {...common} />
     : mode === 'source'
-      ? <MarkdownSourceEditor key={key} seed={seed} {...common} />
-      : <MarkdownSplit key={key} source={{ seed, ...common }} preview={{ path, vaultRoot, theme, zoom, title }} />
+      ? <MarkdownSourceEditor key={key} seed={seed} zoom={zoom} {...common} />
+      : <MarkdownSplit key={key} source={{ seed, zoom, ...common }} preview={{ path, vaultRoot, theme, zoom, title, zoomPointerRef }} />
 
   return (
-    <div className="md-edit-pane" data-md-edit-pane={path} data-mode={mode} style={markdownThemeVars(theme, zoom)} onKeyDownCapture={onKeyDownCapture}>
+    <div ref={paneRef} className="md-edit-pane" data-md-edit-pane={path} data-mode={mode} style={markdownThemeVars(theme, zoom)} onKeyDownCapture={onKeyDownCapture}>
       {strip}
       {linkPrompt === null ? null : (
         <form

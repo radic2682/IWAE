@@ -168,4 +168,28 @@ describe('Markdown 고치기 칸', () => {
     await waitFor(() => expect(bridge.write).toHaveBeenCalledTimes(1))
     expect(bridge.write.mock.calls[0]?.[2]).toBe('닫기 전에 고침')
   })
+
+  it('Ctrl+휠은 Markdown 배율을 바꾼다(원문에서도)', async () => {
+    const onZoomChange = vi.fn()
+    pane('source', { onZoomChange })
+    await waitSource()
+    const root = document.querySelector('.md-edit-pane') as HTMLElement
+    await waitFor(() => {
+      fireEvent.wheel(root, { deltaY: -100, ctrlKey: true })
+      expect(onZoomChange).toHaveBeenCalledWith(110)
+    })
+    onZoomChange.mockClear()
+    fireEvent.wheel(root, { deltaY: 100 })
+    expect(onZoomChange).not.toHaveBeenCalled()
+  })
+
+  it('고른 글을 끌어 옮기지 않는다(dragstart 를 막는다)', async () => {
+    pane('wysiwyg')
+    const dom = await waitFor(() => { const e = document.querySelector('.md-edit-article'); if (e === null) throw new Error('x'); return e })
+    const editor = (dom as unknown as { editor: import('@tiptap/core').Editor }).editor
+    editor.commands.setTextSelection({ from: 1, to: 3 })
+    const event = new Event('dragstart', { cancelable: true, bubbles: true })
+    dom.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
 })

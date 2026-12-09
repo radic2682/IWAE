@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useRef, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import { isImageFile } from '../../../core/markdownImage'
 import { applySourceFormat, continueListOnEnter, indentOnTab, lineFormatAt, type TextState } from '../../../core/markdownSourceEdit'
 import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatState } from './editorHandle'
 import { t } from '../../../i18n'
+import { MarkdownScrollbar, type ScrollbarHeading } from '../MarkdownScrollbar'
+import { measureLineTops } from './measureLines'
+import { sourceHeadings, useSectionNav } from './scrollHeadings'
 
 /** 「원문」: Markdown 글자를 그대로 고치는 칸. 글자 하나도 바꾸지 않고, 서식 단추는 기호를 감싸거나 끼워 넣는다 */
 export interface MarkdownSourceEditorProps {
   /** 처음 올릴 파일 글 */
   readonly seed: string
   readonly autoFocus: boolean
+  /** Markdown 배율(%): 글자 크기에 곱한다 */
+  readonly zoom?: number
   readonly onEdit: (getText: () => string) => void
   /** 글이 바뀔 때마다(줄바꿈을 \n 으로 맞춘 글: 나란히 보기의 미리보기) */
   readonly onText?: (text: string) => void
@@ -17,6 +22,9 @@ export interface MarkdownSourceEditorProps {
   readonly onImageFiles: (files: readonly File[]) => void
   readonly onSave: () => void
   readonly onLinkKey: () => void
+  /** 아래 막대의 절 이동: 지금 절 알리기 · 가자는 요청 */
+  readonly onSectionsChange?: (current: number, count: number) => void
+  readonly sectionRequest?: { readonly index: number; readonly nonce: number } | null
   readonly onScroll?: () => void
   readonly areaRef?: MutableRefObject<HTMLTextAreaElement | null>
 }
@@ -62,6 +70,41 @@ export function MarkdownSourceEditor(props: MarkdownSourceEditorProps) {
   const latest = useRef(props)
   latest.current = props
   const areaOf = (): HTMLTextAreaElement | null => ownRef.current
+  // 오른쪽 막대의 제목들: 글이 바뀌면 잠깐 뒤에, 크기가 바뀌면 다시 잰다
+  const [headings, setHeadings] = useState<readonly ScrollbarHeading[]>([])
+  useSectionNav(ownRef, headings, props.onSectionsChange, props.sectionRequest)
+  const [version, setVersion] = useState(0)
+  const timer = useRef(0)
+  const recompute = useCallback(() => {
+    timer.current = 0
+    const area = ownRef.current
+    if (area === null) return
+    const tops = measureLineTops(area, area.value)
+    setHeadings(sourceHeadings(area.value, tops, Number.parseFloat(getComputedStyle(area).paddingTop) || 0))
+    setVersion((value) => value + 1)
+  }, [])
+  const scheduleRecompute = useCallback(() => {
+    if (timer.current !== 0) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(recompute, 200)
+  }, [recompute])
+  const zoom = props.zoom ?? 100
+  // 배율을 바꿔도 보던 자리(스크롤 비율)를 지킨다
+  const ratio = useRef(0)
+  const lastZoom = useRef(zoom)
+  useLayoutEffect(() => {
+    const area = ownRef.current
+    if (area === null || lastZoom.current === zoom) return
+    lastZoom.current = zoom
+    area.scrollTop = ratio.current * Math.max(area.scrollHeight - area.clientHeight, 0)
+  }, [zoom])
+  useEffect(() => {
+    const area = ownRef.current
+    recompute()
+    if (area === null || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(scheduleRecompute)
+    observer.observe(area)
+    return () => { observer.disconnect(); window.clearTimeout(timer.current) }
+  }, [initial, zoom, recompute, scheduleRecompute])
   const read = (): TextState | null => {
     const area = areaOf()
     return area === null ? null : { text: area.value, start: area.selectionStart, end: area.selectionEnd }
@@ -163,6 +206,7 @@ export function MarkdownSourceEditor(props: MarkdownSourceEditorProps) {
           latest.current.onEdit(() => (eol === '\r\n' ? area.value.replace(/\n/gu, '\r\n') : area.value))
           latest.current.onText?.(area.value)
           publish()
+          scheduleRecompute()
         }}
         onKeyDown={onKeyDown}
         onKeyUp={publish}
@@ -171,8 +215,13 @@ export function MarkdownSourceEditor(props: MarkdownSourceEditorProps) {
         onPaste={onPaste}
         onDragOver={onDragOver}
         onDrop={onDrop}
-        onScroll={() => latest.current.onScroll?.()}
+        onScroll={(event) => {
+          const area = event.currentTarget
+          ratio.current = area.scrollTop / Math.max(area.scrollHeight - area.clientHeight, 1)
+          latest.current.onScroll?.()
+        }}
       />
+      <MarkdownScrollbar scrollRef={ownRef} headings={headings} measureKey={version} />
     </div>
   )
 }

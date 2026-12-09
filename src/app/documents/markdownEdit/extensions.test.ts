@@ -86,3 +86,90 @@ describe('Tiptap 편집기를 거쳐도 글이 그대로다', () => {
     expect(composeMarkdown(opened.front, editor.getJSON() as DocNode, opened.eol)).toBe(source)
   })
 })
+
+describe('코드 블록', () => {
+  const mount = (source: string): { host: HTMLElement; opened: ReturnType<typeof openForEditing> } => {
+    const host = document.createElement('div')
+    const opened = openForEditing(source)
+    editor = new Editor({ element: host, extensions: markdownEditExtensions(), content: opened.doc })
+    return { host, opened }
+  }
+
+  it.each(['```ts', '```c++', '```ts title="a.ts"', '```mermaid', '```'])('정보 문자열이 그대로 돌아온다: %s', (fence) => {
+    const source = `${fence}\nx\n\`\`\`\n`
+    expect(throughEditor(source)).toBe(source)
+  })
+
+  it('알려진 언어는 색칠하고(정보 문자열이 더 길어도 첫 낱말로), 언어가 없거나 모르면 색칠하지 않는다', () => {
+    expect(mount('```ts\nconst a: number = 1\n```\n').host.querySelector('.hljs-keyword')).not.toBeNull()
+    editor?.destroy()
+    expect(mount('```typescript title="a"\nconst a = 1\n```\n').host.querySelector('.hljs-keyword')).not.toBeNull()
+    editor?.destroy()
+    expect(mount('```\nconst a = 1\n```\n').host.querySelector('[class*="hljs"]')).toBeNull()
+    editor?.destroy()
+    expect(mount('```mermaid\ngraph TD\n```\n').host.querySelector('[class*="hljs"]')).toBeNull()
+  })
+
+  it.each(['js', 'ts', 'json', 'bash', 'powershell', 'python', 'rust', 'html', 'css', 'markdown', 'sql', 'yaml', 'c', 'cpp', 'java', 'go'])('%s 를 색칠할 수 있다', (language) => {
+    const samples: Record<string, string> = {
+      js: 'const a = 1', ts: 'const a: number = 1', json: '{"a": 1, "b": true}', bash: 'if [ -f a ]; then echo hi; fi', powershell: 'Get-ChildItem -Path . | Where-Object { $true }',
+      python: 'def f(x):\n    return x', rust: 'fn main() { let a = 1; }', html: '<div class="a">x</div>', css: 'a { color: red; }', markdown: '# 제목\n**굵게**', sql: 'SELECT * FROM a WHERE b = 1',
+      yaml: 'a: 1\nb: true', c: 'int main() { return 0; }', cpp: 'class A { public: int x; };', java: 'public class A { int x = 1; }', go: 'func main() { x := 1 }',
+    }
+    const { host } = mount(`\`\`\`${language}\n${samples[language]}\n\`\`\`\n`)
+    expect(host.querySelector('[class*="hljs"]')).not.toBeNull()
+  })
+
+  it('오른쪽 위 고르개로 언어를 바꾸면 울타리가 바뀐다', () => {
+    const { host, opened } = mount('```ts\nlet a\n```\n')
+    const select = host.querySelector<HTMLSelectElement>('.md-code-lang-select')!
+    expect(select.value).toBe('ts')
+    select.value = 'rust'
+    select.dispatchEvent(new Event('change'))
+    expect(composeMarkdown(opened.front, editor!.getJSON() as DocNode, opened.eol)).toBe('```rust\nlet a\n```\n')
+    select.value = ''
+    select.dispatchEvent(new Event('change'))
+    expect(composeMarkdown(opened.front, editor!.getJSON() as DocNode, opened.eol)).toBe('```\nlet a\n```\n')
+  })
+
+  it('고르개가 모르는 언어(mermaid)도 목록에 남겨 지킨다', () => {
+    const { host } = mount('```mermaid\ngraph TD\n```\n')
+    const select = host.querySelector<HTMLSelectElement>('.md-code-lang-select')!
+    expect(select.value).toBe('mermaid')
+    expect([...select.options].map((option) => option.value)).toContain('mermaid')
+  })
+
+  it('Tab 은 코드 안에 들여쓰기를 넣는다', () => {
+    const { opened } = mount('```\n\n```\n')
+    editor!.commands.setTextSelection(2)
+    editor!.view.someProp('handleKeyDown', (handler) => handler(editor!.view, new KeyboardEvent('keydown', { key: 'Tab' })))
+    expect(composeMarkdown(opened.front, editor!.getJSON() as DocNode, opened.eol)).toBe('```\n  \n```\n')
+  })
+})
+
+describe('안내 글(placeholder)', () => {
+  const placeholders = (host: HTMLElement): string[] => [...host.querySelectorAll('[data-placeholder]')].map((node) => node.getAttribute('data-placeholder') ?? '')
+
+  it('빈 문서는 제목을 쓰거나 / 를 치라고 안내한다', () => {
+    const host = document.createElement('div')
+    editor = new Editor({ element: host, extensions: markdownEditExtensions(), content: openForEditing('').doc })
+    expect(placeholders(host)).toEqual(["제목을 쓰거나 '/'로 블록을 넣으세요"])
+  })
+
+  it('커서가 놓인 빈 문단에 / 안내가 뜬다(커서가 없는 빈 문단에는 없다)', () => {
+    const host = document.createElement('div')
+    editor = new Editor({ element: host, extensions: markdownEditExtensions(), content: openForEditing('글\n').doc })
+    editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph' })
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    expect(placeholders(host)).toContain("'/'를 눌러 블록 넣기")
+    editor.commands.setTextSelection(2)
+    expect(placeholders(host).filter((text) => text !== '')).toEqual([])
+  })
+
+  it('빈 제목은 커서와 상관없이 제목 N 이 보인다', () => {
+    const host = document.createElement('div')
+    editor = new Editor({ element: host, extensions: markdownEditExtensions(), content: openForEditing('# 글\n\n## \n\n### \n').doc })
+    editor.commands.setTextSelection(2)
+    expect(placeholders(host).filter((text) => text !== '')).toEqual(['제목 2', '제목 3'])
+  })
+})

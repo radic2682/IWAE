@@ -24,6 +24,7 @@ const fixtures: Readonly<Record<string, string>> = {
   표_정렬: '| 왼 | 가운데 | 오른 |\n| :--- | :---: | ---: |\n| a | b | c |\n',
   표_안_굵게: '| 항목 | 설명 |\n| --- | --- |\n| **a** | `b` |\n',
   코드_울타리: '```ts\nconst a = 1\n\nfunction f() {}\n```\n',
+  코드_정보_문자열: '```ts title="a.ts"\nlet a\n```\n\n```c++\nint a;\n```\n\n```powershell\nGet-Date\n```\n',
   코드_언어_없음: '```\nplain\n```\n',
   코드_안_백틱: '````\n```\ninner\n```\n````\n',
   링크: '[링크](https://example.com) 와 [문서](docs/a.md#제목) 와 [제목 붙음](https://a.b "설명").\n',

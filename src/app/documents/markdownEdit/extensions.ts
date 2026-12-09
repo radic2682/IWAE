@@ -1,4 +1,5 @@
 import { Extension, Node } from '@tiptap/core'
+import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import Code from '@tiptap/extension-code'
 import Image from '@tiptap/extension-image'
@@ -7,6 +8,8 @@ import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import { sanitizeFlowHtml } from '../../../core/markdown'
 import { t } from '../../../i18n'
+import { EditorCodeBlock } from './codeBlock'
+import { MarkdownTyping } from './typing'
 
 /**
  * 「편집」 보기의 Tiptap 확장. Markdown 의 GFM 만 다룬다: 제목 · 목록(중첩) · 할 일 · 표 · 코드 울타리 · 링크 · 그림 · 인용 · 수평선 · 인라인 코드 · 취소선.
@@ -177,10 +180,22 @@ function editorImage(resolve: ImageResolver | undefined) {
   })
 }
 
+/**
+ * 빈 문서 · 커서가 있는 빈 블록 · 빈 제목에 흐리게 보이는 안내.
+ * 목록 · 표 칸 안의 빈 문단은 글이 어수선해져서 CSS 에서 감춘다(안내 글 자체는 달아 둔다).
+ */
+export function placeholderText({ node, editor, hasAnchor }: { node: { type: { name: string }; attrs: Record<string, unknown> }; editor: { isEmpty: boolean }; hasAnchor: boolean }): string {
+  if (node.type.name === 'heading') return t('제목 {level}', { level: String(node.attrs.level ?? 1) })
+  if (node.type.name !== 'paragraph') return ''
+  if (editor.isEmpty) return t("제목을 쓰거나 '/'로 블록을 넣으세요")
+  return hasAnchor ? t("'/'를 눌러 블록 넣기") : ''
+}
+
 export function markdownEditExtensions(options: { readonly resolveImage?: ImageResolver } = {}) {
   return [
     StarterKit.configure({
       code: false,
+      codeBlock: false,
       underline: false,
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: { openOnClick: false, autolink: false, linkOnPaste: true },
@@ -193,6 +208,7 @@ export function markdownEditExtensions(options: { readonly resolveImage?: ImageR
       },
     }),
     editorImage(options.resolveImage).configure({ inline: true, allowBase64: true }),
+    EditorCodeBlock.configure({ enableTabIndentation: true, tabSize: 2 }),
     Table.configure({ resizable: false }),
     TableRow,
     TableHeader,
@@ -203,5 +219,7 @@ export function markdownEditExtensions(options: { readonly resolveImage?: ImageR
     HtmlInline,
     HtmlBlock,
     FidelityAttributes,
+    MarkdownTyping,
+    Placeholder.configure({ showOnlyCurrent: false, includeChildren: true, placeholder: placeholderText }),
   ]
 }

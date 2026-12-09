@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
 import { Editor, type Extensions } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 import { composeMarkdown, openForEditing, type DocNode } from '../../../core/markdownEditCodec'
 import { isImageFile } from '../../../core/markdownImage'
 import { resolveImageFile } from '../../../core/imageRef'
@@ -7,7 +8,14 @@ import { resolveRelativePath } from '../../../core/markdown'
 import { getMarkdownTheme, type MarkdownThemeId } from '../../../core/markdownTheme'
 import { loadMarkdownImage } from '../MarkdownPane'
 import { useMarkdownImageViewer } from '../MarkdownImageViewer'
+import { MarkdownScrollbar } from '../MarkdownScrollbar'
+import { useZoomAnchor } from '../useZoomAnchor'
+import { useDomHeadings, useSectionNav } from './scrollHeadings'
+import { BlockHandle } from './BlockHandle'
+import { countText } from './blockMove'
+import { EditorOverlays, type OverlayKeyHandler } from './EditorOverlays'
 import { markdownEditExtensions } from './extensions'
+import { openMarkdownLink } from './linkOpen'
 import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatState, type TableOperation } from './editorHandle'
 
 /** 「편집」: 읽기 화면과 같은 글꼴 · 여백으로 보이면서 바로 고치는 칸(Tiptap). 글을 고쳤을 때만 onEdit 이 불린다 */
@@ -27,6 +35,15 @@ export interface MarkdownWysiwygProps {
   readonly onImageFiles: (files: readonly File[]) => void
   readonly onSave: () => void
   readonly onLinkKey: () => void
+  /** 슬래시 메뉴의 「그림」: 그림 파일 고르기를 연다 */
+  readonly onPickImage?: () => void
+  /** 글자 수 · 단어 수(글이 바뀔 때마다 잠깐 뒤에) */
+  /** Ctrl+휠 배율의 포인터 자리(배율을 바꿔도 포인터 아래 글이 그대로 있게: useZoomAnchor) */
+  readonly zoomPointerRef?: MutableRefObject<{ readonly x: number; readonly y: number } | null>
+  /** 아래 막대의 절 이동: 지금 절 알리기 · 가자는 요청 */
+  readonly onSectionsChange?: (current: number, count: number) => void
+  readonly sectionRequest?: { readonly index: number; readonly nonce: number } | null
+  readonly onStats?: (stats: { readonly chars: number; readonly words: number }) => void
 }
 
 const isAbsolute = (path: string): boolean => /^(?:[a-z]:[\\/]|[\\/])/iu.test(path)
@@ -124,6 +141,15 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
   const { seed, path, vaultRoot, theme, zoom } = props
   const opened = useMemo(() => openForEditing(seed), [seed])
   const mountRef = useRef<HTMLDivElement | null>(null)
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const keys = useRef<OverlayKeyHandler | null>(null)
+  const [liveEditor, setLiveEditor] = useState<Editor | null>(null)
+  // 스크롤 상자는 편집기의 글 칸 자신이다(오른쪽 막대 · 배율 자리 지키기)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const fallbackPointer = useRef<{ readonly x: number; readonly y: number } | null>(null)
+  useZoomAnchor(scrollRef, zoom, props.zoomPointerRef ?? fallbackPointer)
+  const headings = useDomHeadings(scrollRef, zoom, liveEditor)
+  useSectionNav(scrollRef, headings, props.onSectionsChange, props.sectionRequest, liveEditor !== null)
   const latest = useRef(props)
   latest.current = props
   const imageViewer = useMarkdownImageViewer()
@@ -157,6 +183,33 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
           latest.current.onImageFiles(files)
           return true
         },
+        // Ctrl+클릭은 링크를 바로 연다(그냥 클릭은 커서만 놓는다)
+        handleDOMEvents: {
+          // 이미 고른 글 위에서 누르고 끌면 글을 끌어 옮기지 않고 새로 고르기 시작한다(블록 옮기기는 왼쪽 손잡이로)
+          mousedown: (view, event) => {
+            const { selection } = view.state
+            if (event.button !== 0 || event.shiftKey || selection.empty || !(selection instanceof TextSelection)) return false
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+            if (at === null) return false
+            if (at.pos < selection.from || at.pos > selection.to) return false
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at.pos)))
+            return false
+          },
+          // 그래도 글 끌기가 시작되면 막는다(그림 같은 노드 끌기는 그대로)
+          dragstart: (view, event) => {
+            if (!(view.state.selection instanceof TextSelection) || view.state.selection.empty) return false
+            event.preventDefault()
+            return true
+          },
+        },
+        handleClick: (_view, _pos, event) => {
+          if (!(event.ctrlKey || event.metaKey)) return false
+          const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
+          if (anchor === null) return false
+          event.preventDefault()
+          openMarkdownLink(anchor.getAttribute('href') ?? '', latest.current.path)
+          return true
+        },
         handleDrop: (_view, event) => {
           const files = Array.from(event.dataTransfer?.files ?? []).filter(isImageFile)
           if (files.length === 0) return false
@@ -165,6 +218,8 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
           return true
         },
         handleKeyDown: (_view, event) => {
+          // 슬래시 메뉴 · 떠 있는 상자가 먼저 키를 받는다(↑↓ Enter Tab Esc)
+          if (keys.current?.(event) === true) { event.preventDefault(); return true }
           if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
           const key = event.key.toLowerCase()
           if (key === 's' && !event.shiftKey) { event.preventDefault(); latest.current.onSave(); return true }
@@ -180,6 +235,14 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
     })
     const publish = () => latest.current.onState(formatStateOf(editor))
     editor.on('transaction', publish)
+    // 글자 수는 글이 바뀔 때 잠깐 모아서
+    let statsTimer: ReturnType<typeof setTimeout> | null = null
+    const publishStats = () => { statsTimer = null; latest.current.onStats?.(countText(editor.state)) }
+    const scheduleStats = () => { if (statsTimer === null) statsTimer = setTimeout(publishStats, 250) }
+    editor.on('update', scheduleStats)
+    publishStats()
+    scrollRef.current = editor.view.dom as HTMLElement
+    setLiveEditor(editor)
     const handle: EditorHandle = {
       focus: () => { editor.commands.focus() },
       run: (command) => runCommand(editor, command),
@@ -212,14 +275,24 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
     return () => {
       latest.current.onReady(null)
       latest.current.onState(IDLE_FORMAT_STATE)
+      if (statsTimer !== null) clearTimeout(statsTimer)
+      scrollRef.current = null
+      setLiveEditor(null)
       finalDoc = editor.getJSON() as DocNode
       editor.destroy()
     }
   }, [opened, path, vaultRoot])
   return (
-    <div className="markdown-pane-host md-edit-host" data-markdown-theme={theme} data-md-edit="wysiwyg" style={markdownThemeVars(theme, zoom)}>
+    <div ref={hostRef} className="markdown-pane-host md-edit-host" data-markdown-theme={theme} data-md-edit="wysiwyg" style={markdownThemeVars(theme, zoom)}>
       <div ref={mountRef} className="md-edit-mount" />
       {imageViewer.element}
+      {liveEditor === null ? null : (
+        <>
+          <MarkdownScrollbar scrollRef={scrollRef} headings={headings} measureKey={zoom} />
+          <EditorOverlays editor={liveEditor} hostRef={hostRef} path={path} keys={keys} onLinkEdit={() => latest.current.onLinkKey()} onPickImage={() => latest.current.onPickImage?.()} />
+          <BlockHandle editor={liveEditor} hostRef={hostRef} />
+        </>
+      )}
     </div>
   )
 }
