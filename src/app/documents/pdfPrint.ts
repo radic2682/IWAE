@@ -1,5 +1,6 @@
 import { pageImageUrl } from '../../bridge/pdf'
 import { inkPath, textFillColor, type PdfImageBox, type PdfLine, type PdfOverlay, type PdfTextBox } from '../../core/pdfOverlays'
+import { clipOverlaysToPages } from '../../core/marginWriting'
 import { overlayFontCss, PRINT_DEFAULT_FONT_CSS } from '../../core/overlayFonts'
 import { addTransientSheet } from '../runtimeStyle'
 
@@ -101,7 +102,8 @@ export async function printPdfPages(
     const image = document.createElement('img')
     image.alt = ''
     image.src = pageImageUrl(docId, page, PRINT_WIDTH)
-    const onPage = extras?.overlays.filter((item) => item.page === page) ?? []
+    // 여백 필기는 앱 안에서만 보인다: 쪽 밖은 찍지 않는다
+    const onPage = clipOverlaysToPages(extras?.overlays.filter((item) => item.page === page) ?? [], extras?.pageSizes ?? [])
     const size = extras?.pageSizes[page]
     if (onPage.length > 0 && size !== undefined && size[0] > 0 && size[1] > 0) {
       sheet.appendChild(printedPageWithOverlays(image, onPage, size, sheetWidthMm, sheetHeightMm, imageUrls))

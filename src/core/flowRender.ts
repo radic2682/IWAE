@@ -1,7 +1,6 @@
 import { t } from '../i18n'
 import type { DocumentFormat } from './documentFormat'
 import { renderMarkdown, sanitizeFlowHtml } from './markdown'
-import { markdownHeadings, markdownSectionPreviews } from './markdownHeadings'
 import { DROP_SELECTOR, flowPlainText, hasParserError } from './flowPlainText'
 
 export { flowPlainText }
@@ -434,7 +433,7 @@ export function renderFlowDocument(format: DocumentFormat, source: string): Flow
       case 'xml': result = renderXml(source); break
       case 'text': result = renderText(source); break
       // PDF 는 이 길로 오지 않는다. 오더라도 Markdown 처럼 그린다
-      default: result = { html: renderMarkdown(source), headings: markdownHeadings(source) }
+      default: { const html = renderMarkdown(source); result = { html, headings: headingsOfHtml(html) } }
     }
   } catch {
     // 파서 오류·스택 넘침 따위: 화면이 죽지 않게 글자 그대로 보인다
@@ -448,15 +447,17 @@ export function renderFlowDocument(format: DocumentFormat, source: string): Flow
   return result
 }
 
-/** 목차용 제목. Markdown 은 원문에서(예전과 같다), HTML 은 그린 본문에서 읽는다 */
+/**
+ * 목차용 제목: 화면에 그린 본문에서 읽는다. 읽기 화면의 제목 자리(DOM 의 h1~h3)와 차례가 늘 같아야 목차·아래 막대의 ‘지금 절’이 맞는다
+ * (원문 줄에서 읽으면 밑줄(===) 제목·인용 안 제목·원문 HTML 제목에서 차례가 어긋난다)
+ */
 export function flowHeadings(format: DocumentFormat, source: string): readonly FlowHeading[] {
-  return format === 'markdown' || format === 'pdf' ? markdownHeadings(source) : renderFlowDocument(format, source).headings
+  return renderFlowDocument(format, source).headings
 }
 
 /** 절 미리보기: h1–h3 로 나눈 절마다 제목과 첫 몇 줄 */
 export function flowSectionPreviews(format: DocumentFormat, source: string, lines = 4): FlowSectionPreview[] {
-  if (format === 'markdown' || format === 'pdf') return markdownSectionPreviews(source, lines)
-  if (format !== 'html') return []
+  if (format !== 'html' && format !== 'markdown' && format !== 'pdf') return []
   const template = document.createElement('template')
   template.innerHTML = renderFlowDocument(format, source).html
   const sections: { title: string; depth: number; excerpt: string[] }[] = []

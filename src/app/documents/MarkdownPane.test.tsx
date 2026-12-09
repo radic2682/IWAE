@@ -447,3 +447,36 @@ describe('MarkdownPane 그림 크게 보기', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('MarkdownPane 글 끌기', () => {
+  const selectParagraph = (text: string) => {
+    const range = document.createRange()
+    range.selectNodeContents(screen.getByText(text))
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    return range
+  }
+
+  it('읽기 화면 안에서 시작한 브라우저 끌기(글·링크·그림)는 막는다: 엉뚱한 곳으로 끌려 다니지 않게', () => {
+    render(<MarkdownPane title="memo" path="memo.md" source={'첫 문단\n\n[링크](https://example.com) 와 글'} />)
+    const article = screen.getByRole('article', { name: 'memo' })
+    expect(fireEvent.dragStart(article.querySelector('a')!)).toBe(false)
+    expect(fireEvent.dragStart(screen.getByText('첫 문단'))).toBe(false)
+  })
+
+  it('고른 글 위에서 다시 누르면 선택을 풀어 새로 고르기 시작한다(브라우저가 고른 글을 끌지 않게)', () => {
+    render(<MarkdownPane title="memo" path="memo.md" source={'첫 문단\n\n고를 글'} />)
+    const range = selectParagraph('고를 글')
+    range.getClientRects = () => [{ left: 10, right: 110, top: 10, bottom: 30, width: 100, height: 20, x: 10, y: 10, toJSON: () => ({}) }] as unknown as DOMRectList
+    fireEvent.mouseDown(screen.getByText('고를 글'), { button: 0, clientX: 50, clientY: 20 })
+    expect(window.getSelection()?.isCollapsed).toBe(true)
+  })
+
+  it('고른 글 밖을 누르면 선택을 건드리지 않는다', () => {
+    render(<MarkdownPane title="memo" path="memo.md" source={'첫 문단\n\n고를 글'} />)
+    const range = selectParagraph('고를 글')
+    range.getClientRects = () => [{ left: 10, right: 110, top: 10, bottom: 30, width: 100, height: 20, x: 10, y: 10, toJSON: () => ({}) }] as unknown as DOMRectList
+    fireEvent.mouseDown(screen.getByText('첫 문단'), { button: 0, clientX: 300, clientY: 200 })
+    expect(window.getSelection()?.isCollapsed).toBe(false)
+  })
+})

@@ -16,6 +16,14 @@ describe('PdfBottomBar', () => {
     expect(screen.queryByRole('button', { name: '두 장 보기' })).toBeNull()
   })
 
+  it('폭 맞춤이 켜져 있으면 폭 맞춤 버튼이 눌린 상태로 보인다', () => {
+    const props = { zoomPercent: 100, page: 1, pageCount: 3, onZoomIn: vi.fn(), onZoomOut: vi.fn(), onZoomChange: vi.fn(), onPageChange: vi.fn(), onFitWidth: vi.fn(), onFitPage: vi.fn() }
+    const view = render(<PdfBottomBar {...props} fitWidthActive />)
+    expect(screen.getByRole('button', { name: '폭 맞춤' }).getAttribute('aria-pressed')).toBe('true')
+    view.rerender(<PdfBottomBar {...props} fitWidthActive={false} />)
+    expect(screen.getByRole('button', { name: '폭 맞춤' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('이전·다음 페이지와 배율 슬라이더가 동작한다', () => {
     const onPageChange = vi.fn()
     const onZoomChange = vi.fn()

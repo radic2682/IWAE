@@ -75,6 +75,7 @@ import { Sidebar, SidebarFooter } from './sidebar/Sidebar'
 import { PaneShell } from './workspace/PaneShell'
 import { publishDocView, getDocView, liveDocViews, useDocViewSelector } from './documents/viewStateStore'
 import { PaneTabsWithPage, WithDocPage, WithMarkdownSection } from './documents/DocViewBound'
+import { isMarkdownEditAllowed } from '../core/markdownEditPermission'
 import { DocumentView, type DocumentViewController, type DocumentViewState } from './documents/DocumentView'
 import { DocumentSearchPanel, SearchScopeSwitch, useDocumentSearch } from './sidebar/DocumentSearchPanel'
 import { forgetPageEditDraft, setPageDragHost } from './documents/pageDrag'
@@ -525,6 +526,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     setFileFavorite,
     itemIcons,
     setItemIcon,
+    editableMarkdown,
+    allowMarkdownEdit,
     noteOrder,
     setNoteOrder,
     itemColors,
@@ -1369,6 +1372,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       { id: 'shortcuts', kind: 'action', label: t('단축키 보기'), shortcut: shortcutText('showShortcuts'), keywords: 'keyboard shortcuts help', run: act('showShortcuts') },
       { id: 'theme', kind: 'action', label: theme.resolvedTheme === 'dark' ? t('밝은 화면으로') : t('어두운 화면으로'), keywords: 'theme dark light', run: () => theme.setPreference(theme.resolvedTheme === 'dark' ? 'light' : 'dark') },
       ...(SPLIT_PANES_ENABLED ? [{ id: 'split', kind: 'action' as const, label: t('화면 나누기 바꾸기'), shortcut: shortcutText('toggleSinglePane'), keywords: 'split pane', run: act('toggleSinglePane') }] : []),
+      ...(activePdfDoc === null ? [] : [{ id: 'margin-writing', kind: 'action' as const, label: pdfViewPrefs.marginWriting === true ? t('여백 필기 끄기') : t('여백 필기 켜기'), keywords: 'margin writing notes sides 여백 필기 메모 좌우', run: () => updatePdfViewPrefs({ ...pdfViewPrefs, marginWriting: pdfViewPrefs.marginWriting !== true }) }]),
+      ...(activeMarkdownPath === null ? [] : [{ id: 'margin-writing-md', kind: 'action' as const, label: pdfViewPrefs.markdownMarginWriting === true ? t('여백 필기 끄기') : t('여백 필기 켜기'), keywords: 'margin writing notes sides 여백 필기 메모 좌우', run: () => updatePdfViewPrefs({ ...pdfViewPrefs, markdownMarginWriting: pdfViewPrefs.markdownMarginWriting !== true }) }]),
       ...(activePdfDoc === null ? [] : pdfToolPaletteCommands(activePdfDoc.docId)),
     ]
     const documents: PaletteCommand[] = searchRecords
@@ -2912,12 +2917,13 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const translatorService = useMemo<TranslatorService | null>(() => (translation.settings.enabled
     ? {
         providerLabel: translationCardSettings.providerLabel,
-        translate: async (text, sourceLanguage, targetLanguage) => {
-          const result = await translateText(text, sourceLanguage, targetLanguage)
-          return result === null ? null : { text: result.translatedText, model: result.model }
+        // 같은 글 · 언어 · 번역기는 번역 기록에서 꺼낸다(자동 번역이 같은 글을 되풀이해 보내지 않게). force 면 건너뛴다
+        translate: async (text, sourceLanguage, targetLanguage, options) => {
+          const translated = await translateWithCacheUsing(translateForCache, text, {}, options?.force === true, targetLanguage, sourceLanguage)
+          return translated === null ? null : { text: translated, model: translation.selectedModel ?? translation.settings.externalProvider }
         },
       }
-    : null), [translation.settings.enabled, translationCardSettings.providerLabel, translateText])
+    : null), [translation.settings.enabled, translation.selectedModel, translation.settings.externalProvider, translationCardSettings.providerLabel, translateForCache])
 
   const translateCanvasText = useCallback(async (text: string) => {
     const result = await translation.translate(text)
@@ -3085,7 +3091,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         outline={pdfToolsOutline[docId] ?? []}
         otherPdfs={others}
         marks={countMarks(docId, pdfHighlights.highlights, docOverlays)}
-        buildFlatten={(choice) => buildFlattenOp(docId, pdfHighlights.highlights, docOverlays, choice, getHighlightColors(), vault === null ? undefined : (src) => pdfImageAbsolutePath(vault.root, src))}
+        buildFlatten={(choice) => buildFlattenOp(docId, pdfHighlights.highlights, docOverlays, choice, getHighlightColors(), vault === null ? undefined : (src) => pdfImageAbsolutePath(vault.root, src), meta?.pageSizes)}
         onToolChange={(next) => setPdfToolsTarget({ docId, tool: next })}
         actions={{
           ocr: () => ocrDocument(docId),
@@ -4199,6 +4205,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         onNavigateForward={navigation.forward}
         markdownSource={tab.kind === 'markdown' ? markdownSources[tab.id] : undefined}
         markdownSourceFileId={searchRecordByPath.get(tab.id)?.id ?? tab.id}
+        markdownEditAllowed={tab.kind === 'markdown' && isMarkdownEditAllowed(editableMarkdown, searchRecordByPath.get(tab.id)?.id ?? tab.id, tab.id)}
+        onAllowMarkdownEdit={allowMarkdownEdit}
         vaultRoot={vault?.root}
         onMarkdownSaved={applyMarkdownSaved}
         onOpenMarkdownPath={openMarkdownPath}

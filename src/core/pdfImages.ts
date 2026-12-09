@@ -113,11 +113,11 @@ export interface ImageRect {
  * keepRatio 면 가로세로 비율을 지키고(더 많이 움직인 쪽을 따른다), 아니면(Shift) 자유롭게 바꾼다.
  * 쪽 밖으로 나가지 않고, 한 변은 IMAGE_BOX_MIN_SIZE 보다 작아지지 않는다(뒤집히지도 않는다).
  */
-export function resizeImageBox(box: ImageRect, corner: ImageCorner, dx: number, dy: number, keepRatio: boolean, page: PageSize): ImageRect {
+export function resizeImageBox(box: ImageRect, corner: ImageCorner, dx: number, dy: number, keepRatio: boolean, page: PageSize, xRange: readonly [number, number] = [0, page.width]): ImageRect {
   const left = corner === 'nw' || corner === 'sw'
   const top = corner === 'nw' || corner === 'ne'
   // 맞은편(붙든) 모서리에서 쪽 가장자리까지 늘어날 수 있는 길이
-  const roomW = left ? box.x + box.w : page.width - box.x
+  const roomW = left ? box.x + box.w - xRange[0] : xRange[1] - box.x
   const roomH = top ? box.y + box.h : page.height - box.y
   let w = box.w + (left ? -dx : dx)
   let h = box.h + (top ? -dy : dy)
@@ -138,10 +138,10 @@ export function resizeImageBox(box: ImageRect, corner: ImageCorner, dx: number, 
  * 「원래 크기」: 그림의 원래 픽셀 크기(96 dpi → points)로 되돌린다. 쪽보다 크면 쪽에 맞게만 줄이고,
  * 왼쪽 위 자리는 그대로 두되 쪽 밖으로 나가면 안으로 민다.
  */
-export function naturalImageBox(box: ImageRect, naturalPx: Size, page: PageSize): ImageRect {
+export function naturalImageBox(box: ImageRect, naturalPx: Size, page: PageSize, xRange: readonly [number, number] = [0, page.width]): ImageRect {
   const natural = { w: pixelsToPoints(Math.max(naturalPx.w, 1)), h: pixelsToPoints(Math.max(naturalPx.h, 1)) }
   const scale = Math.min(1, page.width / natural.w, page.height / natural.h)
   const w = natural.w * scale
   const h = natural.h * scale
-  return { x: clamp(box.x, 0, page.width - w), y: clamp(box.y, 0, page.height - h), w, h }
+  return { x: clamp(box.x, xRange[0], Math.max(xRange[1] - w, xRange[0])), y: clamp(box.y, 0, page.height - h), w, h }
 }

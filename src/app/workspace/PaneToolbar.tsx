@@ -1,7 +1,7 @@
 import { floatingExtraWidth } from '../../ui/format/floatingToolbar'
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, LinkSimple, StackSimple, CaretDown, Copy, DotsThree, SquaresFour, GithubLogo, ArrowsClockwise, DownloadSimple, ClockCounterClockwise, ArrowSquareOut, ImageSquare } from '@phosphor-icons/react'
+import { Printer, LinkSimple, StackSimple, CaretDown, Copy, DotsThree, SquaresFour, GithubLogo, ArrowsClockwise, DownloadSimple, ClockCounterClockwise, ArrowSquareOut, ImageSquare, ArrowsOutLineHorizontal } from '@phosphor-icons/react'
 import { OVERLAY_TOOLS, overlayToolInfo } from '../../pdf/PdfOverlayPalette'
 import { DRAW_TOOLS, isDrawTool, setLastDrawTool, setOverlayTool, useLastDrawTool, useOverlayTool } from '../../pdf/overlayToolStore'
 import type { OverlayTool } from '../../pdf/PdfOverlayLayer'
@@ -60,12 +60,21 @@ interface PaneToolbarProps {
   /** 화면 나누기 배치. 주면 배치 고르는 단추가 나온다 */
   readonly splitLayout?: PdfSplitLayoutId
   readonly onSplitLayoutChange?: (id: PdfSplitLayoutId) => void
+  /** 여백 필기(PDF·Markdown). 주면 편집 도구 옆에 「여백 필기」 켜고 끄는 단추가 나온다 */
+  readonly marginWriting?: boolean
+  readonly onMarginWritingChange?: (on: boolean) => void
   /** 쪽 편집(쪽 미리보기로 순서 바꾸기·끼워 넣기·빼기). 주면 쪽 편집 단추가 나온다 */
   readonly onEditPages?: () => void
   /** 그림 넣기(PDF). 주면 편집 도구 옆에 「그림 넣기」 단추가 나오고, 고른 그림 파일들을 이 함수에 넘긴다 */
   readonly onInsertImages?: (files: File[]) => void
   /** Markdown 보기 방식(읽기 · 편집 · 원문 · 나란히). 주면 도구줄 맨 앞에 고르개가 나오고, 고치는 방식이면 읽기 도구는 감춘다 */
-  readonly markdownEdit?: { readonly mode: MarkdownViewMode; readonly onChange: (mode: MarkdownViewMode) => void }
+  readonly markdownEdit?: {
+    readonly mode: MarkdownViewMode
+    readonly onChange: (mode: MarkdownViewMode) => void
+    /** false 면(IWAE 에서 만들지 않은 파일) 읽기와 「편집 허용」만 보인다. 빼면 허락된 것으로 본다 */
+    readonly editAllowed?: boolean
+    readonly onAllowEdit?: () => void
+  }
 }
 
 /**
@@ -121,6 +130,8 @@ export function PaneToolbar({
   onSplitLayoutChange,
   onEditPages,
   onInsertImages,
+  marginWriting,
+  onMarginWritingChange,
   markdownEdit,
 }: PaneToolbarProps) {
   const editing = markdownEdit !== undefined && markdownEdit.mode !== 'read'
@@ -312,6 +323,21 @@ export function PaneToolbar({
             />
           </>
         )}
+        {onMarginWritingChange === undefined ? null : (
+          <button
+            type="button"
+            className={`toolbar-tool-btn pdf-compact-tool pane-margin-writing${marginWriting === true ? ' toolbar-tool-btn-active' : ''}`}
+            aria-label={t('여백 필기')}
+            title={t('켜면 쪽 좌우 여백에도 쓰고 그립니다. 여백 필기는 앱 안에서만 보입니다.')}
+            aria-pressed={marginWriting === true}
+            onClick={(event) => {
+              event.currentTarget.blur()
+              onMarginWritingChange(marginWriting !== true)
+            }}
+          >
+            <ArrowsOutLineHorizontal size={17} aria-hidden="true" />
+          </button>
+        )}
       </div>
       {drawMenu === null ? null : (
         <ContextMenu
@@ -424,7 +450,7 @@ export function PaneToolbar({
   return (
     <>
       <div className="pane-toolbar-left" ref={leftRef}>
-        {markdownEdit === undefined ? null : <MarkdownModeSwitch mode={markdownEdit.mode} onChange={markdownEdit.onChange} />}
+        {markdownEdit === undefined ? null : <MarkdownModeSwitch mode={markdownEdit.mode} onChange={markdownEdit.onChange} editAllowed={markdownEdit.editAllowed} onAllowEdit={markdownEdit.onAllowEdit} />}
         {markdownEdit !== undefined && !editing ? <span className="pane-toolbar-divider" aria-hidden="true" /> : null}
         {inMenu(4) || editing ? null : readerGroup}
         {writeGroup !== null && !inMenu(3) && !inMenu(4) && !editing ? (

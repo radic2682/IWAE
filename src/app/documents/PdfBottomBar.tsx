@@ -30,6 +30,8 @@ interface PdfBottomBarProps {
   onPageChange: (value: number) => void
   onFitWidth: () => void
   onFitPage: () => void
+  /** 폭 맞춤이 켜진 상태(켜져 있으면 버튼이 눌린 모양). 모르면 생략 */
+  fitWidthActive?: boolean
   /** 쪽 높이를 창 높이에 맞춘다(가로로 긴 쪽은 옆으로 넘친다) */
   onFitHeight?: () => void
   /** 실제 크기(100% = 종이 크기) */
@@ -45,7 +47,7 @@ interface PdfBottomBarProps {
   onGoto?: (text: string) => Promise<boolean>
 }
 
-export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut, onZoomChange, onPageChange, onFitWidth, onFitPage, onFitHeight, onActualSize, canGoBack = false, canGoForward = false, onBack, onForward, extraControls, onGoto }: PdfBottomBarProps) {
+export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut, onZoomChange, onPageChange, onFitWidth, onFitPage, fitWidthActive, onFitHeight, onActualSize, canGoBack = false, canGoForward = false, onBack, onForward, extraControls, onGoto }: PdfBottomBarProps) {
   const [pageInput, setPageInput] = useState(String(page))
   const [zoomInput, setZoomInput] = useState(String(zoomPercent))
   // 오른쪽 끝의 CPU·메모리(설정에서 끌 수 있다). 잴 수 있는 데스크톱 앱에서만 자리를 둔다
@@ -226,7 +228,7 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
         {extraControls !== undefined ? <>{extraControls}<span className="bottombar-divider" /></> : null}
         {shown('fit') ? (
           <>
-            <button type="button" data-collapse="fit" className="bottombar-btn bottombar-fit" aria-label={t('폭 맞춤')} title={t('폭 맞춤')} onClick={onFitWidth}><ArrowsHorizontal size={16} aria-hidden="true" /></button>
+            <button type="button" data-collapse="fit" className="bottombar-btn bottombar-fit" aria-label={t('폭 맞춤')} aria-pressed={fitWidthActive} title={t('폭 맞춤')} onClick={onFitWidth}><ArrowsHorizontal size={16} aria-hidden="true" /></button>
             <button type="button" data-collapse="fit" className="bottombar-btn bottombar-fit" aria-label={t('페이지 맞춤')} title={t('페이지 맞춤')} onClick={onFitPage}><CornersOut size={16} aria-hidden="true" /></button>
           </>
         ) : null}

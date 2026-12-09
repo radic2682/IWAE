@@ -17,6 +17,9 @@ export interface BoxPageLayout {
   readonly left: number
   /** 쪽 폭(px) */
   readonly width: number
+  /** 여백 필기: 쪽 왼쪽·오른쪽에 붙은 여백 폭(px). 없으면 0 */
+  readonly marginLeft?: number
+  readonly marginRight?: number
 }
 
 interface PdfBoxMemosProps {

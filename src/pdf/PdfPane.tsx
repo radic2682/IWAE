@@ -22,6 +22,7 @@ import { getAppPrefs } from '../app/appPrefs'
 import { dominantPage, layoutPages, layoutSpread, pageUnitAt, spreadHeight, totalHeight, visibleRange, visibleRegions, type SpreadBox, type VisibleRegion } from './pageLayout'
 import { spreadColumns, type PdfRotation, type PdfSpread } from '../core/pdfViewPrefs'
 import { renderWidthFor } from './renderWidth'
+import { marginFractionOf, pageWidthInRow } from '../core/marginWriting'
 import { PageImage, prefetchPreviews } from './PageImage'
 import { stepZoom } from '../core/pdfZoom'
 import { pageTextIndex, pdfOutline, pdfPageLinks, type PdfLink, type PdfOutlineEntry } from '../bridge/pdf'
@@ -207,6 +208,8 @@ interface PdfPaneProps {
    * 나머지 칸은 같은 PDF 의 다른 쪽을 보여 주기만 한다
    */
   primary?: boolean
+  /** 여백 필기: 쪽 좌우(여러 장 보기는 줄의 바깥 양쪽)에 쪽 폭의 절반만큼 쓸 수 있는 여백을 둔다. 앱 안에서만 보인다 */
+  marginWriting?: boolean
   /** 깨끗이 보기(눈 단추): 내가 단 표시를 모두 감춘다 — 노트로 잇는 선도 같이 감춘다 */
   clean?: boolean
   /** 열린 노트 표시만 보기: 같은 색 창에 보이는 노트에 속한 형광펜·영역 메모만 보인다(보기 필터) */
@@ -265,7 +268,7 @@ export function pageHeightFitZoom(pageSize: readonly [number, number], viewport:
   return Math.max(10, Math.round((viewport.height / widthFitHeight) * 100))
 }
 
-export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF', zoomPercent = 100, zoomScale = 0, onPageChange, onVisibleRegions, pageRequest, onViewportChange, onZoomChange, onAnchorCreated, onPersistentHighlightCreated, onPersistentHighlightRemoved, persistentHighlights = [], highlightAnchor = null, aiPointer = null, onAiPointerDismiss, sourceHighlights = [], searchMatches = [], activeSearchMatchId = null, interactionMode = 'text', highlightColor, onInteractionModeChange, onHighlightColorChange, onSendToCanvas, onCopyWithSource, onSearchDocuments, onTranslateSelection, onSendTranslatedSelection, onLinkNavigate, onExternalLink, onPersistentHighlightUpdated, onPersistentHighlightsPatched, flashHighlightId = null, viewKey, onMovePin, overlays = [], onOverlayAdd, onOverlayUpdate, onOverlayRemove, searchJumpNonce = 0, spread = 'single', continuous = true, tone = 'none', rotation = 0, invert = false, primary = true, clean = false, onlyOpenNotes = false, pins = [], onAddPin, onUpdatePin, onRemovePin, onAddPage, vaultRoot, imagePasteActive = false, onImageInserterChange }: PdfPaneProps) {
+export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF', zoomPercent = 100, zoomScale = 0, onPageChange, onVisibleRegions, pageRequest, onViewportChange, onZoomChange, onAnchorCreated, onPersistentHighlightCreated, onPersistentHighlightRemoved, persistentHighlights = [], highlightAnchor = null, aiPointer = null, onAiPointerDismiss, sourceHighlights = [], searchMatches = [], activeSearchMatchId = null, interactionMode = 'text', highlightColor, onInteractionModeChange, onHighlightColorChange, onSendToCanvas, onCopyWithSource, onSearchDocuments, onTranslateSelection, onSendTranslatedSelection, onLinkNavigate, onExternalLink, onPersistentHighlightUpdated, onPersistentHighlightsPatched, flashHighlightId = null, viewKey, onMovePin, overlays = [], onOverlayAdd, onOverlayUpdate, onOverlayRemove, searchJumpNonce = 0, spread = 'single', continuous = true, tone = 'none', rotation = 0, invert = false, primary = true, marginWriting = false, clean = false, onlyOpenNotes = false, pins = [], onAddPin, onUpdatePin, onRemovePin, onAddPage, vaultRoot, imagePasteActive = false, onImageInserterChange }: PdfPaneProps) {
   useAiPointerDismiss(aiPointer !== null, onAiPointerDismiss)
   useEffect(() => {
     // OCR 엔진(수십 MB)은 스캔 쪽을 열었고 OCR 이 켜져 있을 때만, 화면이 한가할 때 미리 띄운다.
@@ -523,12 +526,21 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     () => quarterTurned ? pageSizes.map(([width, height]) => [height, width] as const) : pageSizes,
     [pageSizes, quarterTurned],
   )
-  const rawBoxes = useMemo<SpreadBox[]>(
-    () => spread !== 'single'
-      ? layoutSpread(layoutSizes, contentWidth, PAGE_GAP, spreadColumns(spread))
-      : layoutPages(layoutSizes, contentWidth, PAGE_GAP).map((box) => ({ ...box, left: 0, width: contentWidth })),
-    [contentWidth, layoutSizes, spread],
-  )
+  // 여백 필기: 쪽 줄(한 장·두 장·세 장) 좌우 바깥에 쪽 폭 비율만큼 여백. 돌려 보는 동안에는 덮개 층이 없어 여백도 두지 않는다
+  const marginFraction = marginFractionOf(marginWriting && rotation === 0)
+  const columnCount = spreadColumns(spread)
+  const rowPageWidth = pageWidthInRow(contentWidth, PAGE_GAP, columnCount, marginFraction)
+  const sideMargin = rowPageWidth * marginFraction
+  const rawBoxes = useMemo<SpreadBox[]>(() => {
+    if (marginFraction === 0) {
+      return spread !== 'single'
+        ? layoutSpread(layoutSizes, contentWidth, PAGE_GAP, columnCount)
+        : layoutPages(layoutSizes, contentWidth, PAGE_GAP).map((box) => ({ ...box, left: 0, width: contentWidth }))
+    }
+    // 쪽만 여백을 뺀 폭으로 놓고 줄 전체를 여백만큼 오른쪽으로 민다
+    const rowWidth = rowPageWidth * columnCount + PAGE_GAP * (columnCount - 1)
+    return layoutSpread(layoutSizes, rowWidth, PAGE_GAP, columnCount).map((box) => ({ ...box, left: box.left + sideMargin }))
+  }, [columnCount, contentWidth, layoutSizes, marginFraction, rowPageWidth, sideMargin, spread])
   // 넘겨 보기: 지금 화면(한 쪽 또는 한 쌍)만 문서 맨 위에 놓고 나머지는 그리지 않는다
   const paged = !continuous
   const [pagedIndex, setPagedIndex] = useState(() => Math.max((pageRequest?.page ?? 1) - 1, 0))
@@ -560,7 +572,19 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
       ? window.devicePixelRatio
       : 1
-  const renderWidth = renderWidthFor(contentWidth, ratio)
+  // 여백이 있으면 쪽 한 장의 폭을 따른다(여백 폭까지 렌더하지 않는다)
+  const renderWidth = renderWidthFor(marginFraction > 0 ? rowPageWidth : contentWidth, ratio)
+
+  /** 쪽 좌우 여백 폭(px). 줄의 맨 왼쪽 쪽은 왼쪽, 줄의 마지막 쪽은 오른쪽(줄이 덜 찼으면 빈 칸까지)에 여백이 붙는다. 여백 필기를 끄면 0 */
+  const marginsOf = (page: number): { marginLeft: number; marginRight: number } => {
+    if (marginFraction === 0) return { marginLeft: 0, marginRight: 0 }
+    const slot = page % columnCount
+    const lastOfRow = slot === columnCount - 1 || page === pageSizes.length - 1
+    return {
+      marginLeft: slot === 0 ? sideMargin : 0,
+      marginRight: lastOfRow ? sideMargin + (columnCount - 1 - slot) * (rowPageWidth + PAGE_GAP) : 0,
+    }
+  }
 
   /** 이 PDF 안의 메모로 옮기고 그 형광펜을 잠깐 깜빡인다 */
   const jumpToMemo = (highlight: PersistentPdfHighlight) => {
@@ -1084,16 +1108,17 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
   // Ctrl+휠이면 마우스 밑, 아니면 화면 가운데의 문서 지점(그 쪽 안의 같은 비율 자리)이 같은 화면 위치에 남도록
   // 그리기 전에(useLayoutEffect) 스크롤을 옮긴다. 쪽 수만 바뀔 때는 폭이 그대로라 예전에는 건너뛰어 자리를 잃었다.
   const zoomAnchorRef = useRef<{ x: number; y: number } | null>(null)
-  const previousLayoutRef = useRef<{ boxes: readonly SpreadBox[]; contentWidth: number; contentLeft: number; spread: PdfSpread } | null>(null)
+  const previousLayoutRef = useRef<{ boxes: readonly SpreadBox[]; contentWidth: number; contentLeft: number; spread: PdfSpread; marginFraction: number } | null>(null)
   useLayoutEffect(() => {
     const previous = previousLayoutRef.current
-    previousLayoutRef.current = { boxes, contentWidth, contentLeft, spread }
+    previousLayoutRef.current = { boxes, contentWidth, contentLeft, spread, marginFraction }
     const element = scrollerRef.current
     const anchor = zoomAnchorRef.current ?? { x: measured.width / 2, y: measured.height / 2 }
     zoomAnchorRef.current = null
     if (
       previous === null || element === null || previous.contentWidth <= 0 || contentWidth <= 0
-      || (previous.contentWidth === contentWidth && previous.spread === spread)
+      // 여백 필기를 켜고 끄면 칸 폭은 그대로인데 쪽 폭이 바뀐다 — 그때도 보던 자리를 지킨다
+      || (previous.contentWidth === contentWidth && previous.spread === spread && previous.marginFraction === marginFraction)
       || previous.boxes.length !== boxes.length || boxes.length === 0
     ) return
     // 바뀌기 전 자리는 마지막으로 기억한 스크롤 값으로 잰다. element.scrollTop 은 이미 새(더 짧아진) 문서 높이에
@@ -1117,7 +1142,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     element.scrollLeft = Math.max(0, newX - anchor.x)
     setScrollTop(element.scrollTop)
     setScrollLeft(element.scrollLeft)
-  }, [boxes, contentWidth, measured.height, measured.width])
+  }, [boxes, contentWidth, marginFraction, measured.height, measured.width])
   const scrollableHeight = Math.max(docHeight - measured.height, 0)
   const scrollbarHeight =
     docHeight > 0 ? Math.max((measured.height / docHeight) * measured.height, 48) : measured.height
@@ -1511,6 +1536,12 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
           ) : null}
         </>
       )
+      if (marginFraction > 0 && !rotated) {
+        // 확장된 종이: 쪽 좌우로 이어지는 옅은 여백(쪽이 끝나는 자리는 점선)
+        const margins = marginsOf(page)
+        if (margins.marginLeft > 0) pages.push(<div key={`margin-l-${page}`} className="pdf-margin-paper pdf-margin-paper-left" aria-hidden="true" style={{ top: `${slotTop}px`, left: `${slotLeft - margins.marginLeft}px`, width: `${margins.marginLeft}px`, height: `${box.height}px` }} />)
+        if (margins.marginRight > 0) pages.push(<div key={`margin-r-${page}`} className="pdf-margin-paper pdf-margin-paper-right" aria-hidden="true" style={{ top: `${slotTop}px`, left: `${slotLeft + box.width}px`, width: `${margins.marginRight}px`, height: `${box.height}px` }} />)
+      }
       pages.push(
         <div
           key={page}
@@ -1612,7 +1643,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
                 pageSizes={pageSizes}
                 layoutOf={(page) => {
                   const placedBox = boxes[page]
-                  return placedBox === undefined ? undefined : { top: placedBox.top, left: contentLeft + placedBox.left, width: placedBox.width }
+                  return placedBox === undefined ? undefined : { top: placedBox.top, left: contentLeft + placedBox.left, width: placedBox.width, ...marginsOf(page) }
                 }}
                 width={spacerWidth}
                 height={docHeight}
@@ -1640,11 +1671,12 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
               pageSizes={pageSizes}
               layoutOf={(page) => {
                 const placedBox = boxes[page]
-                return placedBox === undefined ? undefined : { top: placedBox.top, left: contentLeft + placedBox.left, width: placedBox.width }
+                return placedBox === undefined ? undefined : { top: placedBox.top, left: contentLeft + placedBox.left, width: placedBox.width, ...marginsOf(page) }
               }}
               width={spacerWidth}
               height={docHeight}
               editMode={interactionMode === 'edit'}
+              marginWriting={marginFraction > 0}
               tool={overlayTool}
               style={overlayStyle}
               onAdd={onOverlayAdd}

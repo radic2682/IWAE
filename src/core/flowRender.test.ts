@@ -292,6 +292,11 @@ describe('flowHeadings / flowSectionPreviews', () => {
     expect(flowHeadings('xml', '<h1>x</h1>')).toEqual([])
   })
 
+  it('Markdown 제목도 그린 본문에서 읽어 읽기 화면의 제목 차례와 늘 같다(밑줄·인용 안·원문 HTML·코드 안 # 줄)', () => {
+    const source = ['첫 제목', '=====', '', '> # 인용 안', '', '<h2>원문 제목</h2>', '', '```', '# 코드 안', '```', '', '## **굵게** 끝'].join('\n')
+    expect(flowHeadings('markdown', source).map((heading) => heading.title)).toEqual(['첫 제목', '인용 안', '원문 제목', '굵게 끝'])
+  })
+
   it('HTML 절 미리보기는 h1–h3 로 나눈다', () => {
     const sections = flowSectionPreviews('html', '<h1>가</h1><p>첫 줄</p><ul><li>항목</li></ul><h2>나</h2><p>둘째</p><h5>작은</h5>')
     expect(sections).toEqual([

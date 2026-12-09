@@ -3,6 +3,7 @@ import type { PersistentPdfHighlight } from '../pdf/persistentHighlight'
 import { t } from '../i18n'
 import { DEFAULT_HIGHLIGHT_COLORS, highlightExportRgb, type HighlightColorDef } from './highlightColors'
 import { isRedaction, type PdfOverlay } from './pdfOverlays'
+import { clipOverlaysToPages } from './marginWriting'
 
 
 /** 내 표시 굽기에 넣을 것 */
@@ -64,6 +65,8 @@ export function buildFlattenOp(
   colors: readonly HighlightColorDef[] = DEFAULT_HIGHLIGHT_COLORS,
   /** 그림 상자의 그림 경로를 컴퓨터의 절대 경로로 풀어 주는 함수(Vault 를 알 때) */
   imagePath?: ImagePathResolver,
+  /** 쪽마다 크기. 주면 여백 필기처럼 쪽 밖으로 나간 덮개는 쪽 경계에서 자르고 쪽에 닿지 않는 것은 뺀다 */
+  pageSizes?: readonly (readonly [number, number])[],
 ): Extract<PdfToolOp, { kind: 'flatten' }> {
   const mine = highlights.filter((highlight) => highlight.anchor.docId === docId)
   const textMarks: ExportPdfHighlight[] = choice.highlights
@@ -89,7 +92,7 @@ export function buildFlattenOp(
   return {
     kind: 'flatten',
     highlights: textMarks,
-    overlays: choice.overlays ? overlays.flatMap((overlay) => {
+    overlays: choice.overlays ? (pageSizes === undefined ? overlays : clipOverlaysToPages(overlays, pageSizes)).flatMap((overlay) => {
       const flat = overlayToFlat(overlay, imagePath)
       return flat === null ? [] : [flat]
     }) : [],

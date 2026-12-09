@@ -37,6 +37,13 @@ describe('pdfViewPrefs', () => {
     Storage.prototype.setItem = original
   })
 
+  it('remembers margin writing', () => {
+    writePdfViewPrefs({ spread: 'single', invert: false, marginWriting: true })
+    expect(readPdfViewPrefs()).toEqual({ spread: 'single', invert: false, marginWriting: true })
+    writePdfViewPrefs({ spread: 'single', invert: false })
+    expect(readPdfViewPrefs().marginWriting).toBeUndefined()
+  })
+
   it('rotates clockwise in quarter turns', () => {
     expect(nextRotation(0)).toBe(90)
     expect(nextRotation(270)).toBe(0)

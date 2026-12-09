@@ -6,14 +6,15 @@ import { createLine, createTextBox, type PdfOverlay } from '../core/pdfOverlays'
 
 const style: OverlayStyle = { color: '#d9363e', textSize: 12, lineWidth: 2, bold: false, textFill: 'none', border: false, textBorderColor: '', textFont: '', dash: 'solid', arrowStart: false, arrowEnd: true, fill: false }
 
-function mount(overlays: PdfOverlay[] = [], extra: { editMode?: boolean; tool?: OverlayTool } = {}) {
+function mount(overlays: PdfOverlay[] = [], extra: { editMode?: boolean; tool?: OverlayTool; marginWriting?: boolean } = {}) {
   const handlers = { onAdd: vi.fn(), onUpdate: vi.fn(), onRemove: vi.fn() }
   const view = render(
     <PdfOverlayLayer
       overlays={overlays}
       pageSizes={[[612, 792]]}
-      layoutOf={() => ({ top: 0, left: 0, width: 612 })}
-      width={612}
+      layoutOf={() => ({ top: 0, left: extra.marginWriting === true ? 306 : 0, width: 612, ...(extra.marginWriting === true ? { marginLeft: 306, marginRight: 306 } : {}) })}
+      width={extra.marginWriting === true ? 1224 : 612}
+      marginWriting={extra.marginWriting === true}
       height={792}
       editMode={extra.editMode ?? true}
       tool={extra.tool ?? 'text'}
@@ -22,7 +23,7 @@ function mount(overlays: PdfOverlay[] = [], extra: { editMode?: boolean; tool?: 
     />,
   )
   const layer = view.container.querySelector<HTMLElement>('.pdf-overlay-layer')!
-  layer.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 612, bottom: 792, width: 612, height: 792, toJSON: () => ({}) })
+  layer.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 1224, bottom: 792, width: 1224, height: 792, toJSON: () => ({}) })
   return { view, layer, ...handlers }
 }
 
@@ -118,5 +119,36 @@ describe('PdfOverlayLayer', () => {
     fireEvent.pointerUp(window, { clientX: 50, clientY: 10, pointerId: 1 })
     fireEvent.keyDown(window, { key: 'Delete' })
     expect(onRemove).toHaveBeenCalledWith(line.id)
+  })
+
+  it('여백 필기: 켜면 쪽 왼쪽 여백에도 글 상자를 만들고(쪽 좌표 x < 0), 끄면 쪽 밖에서는 시작하지 못한다', () => {
+    const on = mount([], { marginWriting: true })
+    // 쪽 왼쪽 끝은 화면 x=306. 100px 더 왼쪽 = 쪽 좌표 -100
+    fireEvent.pointerDown(on.layer, { button: 0, clientX: 206, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 206, clientY: 200, pointerId: 1 })
+    const editor = on.view.getByRole('textbox', { name: '글 상자' })
+    editor.innerText = '여백'
+    fireEvent.input(editor)
+    fireEvent.pointerDown(on.layer, { button: 0, clientX: 900, clientY: 600, pointerId: 2 })
+    expect(on.onAdd.mock.calls[0]![0]).toMatchObject({ kind: 'text', x: -100, y: 200, text: '여백' })
+    on.view.unmount()
+    const off = mount([])
+    fireEvent.pointerDown(off.layer, { button: 0, clientX: 1000, clientY: 200, pointerId: 1 })
+    expect(off.view.queryByRole('textbox', { name: '글 상자' })).toBeNull()
+  })
+
+  it('여백 필기: 펜 획이 여백까지 이어지고 좌표는 쪽 밖으로 저장된다', () => {
+    const { layer, onAdd } = mount([], { marginWriting: true, tool: 'pen' })
+    fireEvent.pointerDown(layer, { button: 0, clientX: 330, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 250, clientY: 120, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 250, clientY: 120, pointerId: 1 })
+    const ink = onAdd.mock.calls[0]![0] as { points: [number, number][] }
+    expect(ink.points[ink.points.length - 1]![0]).toBeCloseTo(-56, 0)
+  })
+
+  it('여백 필기를 꺼도 이미 여백에 있는 글 상자는 그려지고 누를 수 있다', () => {
+    const box = createTextBox(0, -100, 50, { w: 80, text: '옆글' })
+    const { view } = mount([box], { tool: 'text' })
+    expect(view.getByText('옆글')).toBeTruthy()
   })
 })

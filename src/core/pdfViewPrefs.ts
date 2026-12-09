@@ -19,6 +19,10 @@ export interface PdfViewPrefs {
   readonly clean?: boolean
   /** 열린 노트 표시만 보기: 지금 열린 노트의 형광펜·메모만 PDF 에 보인다(보기 필터일 뿐 데이터는 그대로). 모든 PDF 칸에 같이 걸린다 */
   readonly onlyOpenNotes?: boolean
+  /** 여백 필기: 쪽 좌우 여백에도 쓰고 그린다(앱 안에서만 보인다) */
+  readonly marginWriting?: boolean
+  /** 같은 설정의 Markdown·글 문서 쪽(문서 종류마다 따로 켠다) */
+  readonly markdownMarginWriting?: boolean
 }
 
 export type PdfTone = 'none' | 'sepia' | 'green'
@@ -58,6 +62,8 @@ export function readPdfViewPrefs(): PdfViewPrefs {
       ...(tone === undefined ? {} : { tone }),
       ...(value.clean === true ? { clean: true } : {}),
       ...(value.onlyOpenNotes === true ? { onlyOpenNotes: true } : {}),
+      ...(value.marginWriting === true ? { marginWriting: true } : {}),
+      ...(value.markdownMarginWriting === true ? { markdownMarginWriting: true } : {}),
     }
   } catch {
     return DEFAULT_PDF_VIEW_PREFS

@@ -108,3 +108,16 @@ describe('원래 크기', () => {
     expect(fitted.y).toBe(486)
   })
 })
+
+describe('여백 필기: 쪽 밖까지 넓힌 범위', () => {
+  it('왼쪽 여백에 놓인 그림도 넓힌 범위 안에서 크기를 바꾼다', () => {
+    const box = { x: -80, y: 10, w: 40, h: 40 }
+    const grown = resizeImageBox(box, 'se', 30, 30, true, { width: 100, height: 100 }, [-100, 200])
+    expect(grown.x).toBe(-80)
+    expect(grown.w).toBe(70)
+  })
+  it('범위를 주지 않으면 예전처럼 쪽 안으로 막는다', () => {
+    const box = { x: 60, y: 10, w: 20, h: 20 }
+    expect(resizeImageBox(box, 'se', 100, 0, false, { width: 100, height: 100 }).w).toBe(40)
+  })
+})

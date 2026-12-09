@@ -15,4 +15,18 @@ describe('Markdown 배율', () => {
   it('표 칸의 한글은 낱말 단위로 줄을 바꾼다(한 글자씩 세로로 쪼개지지 않는다)', () => {
     expect(css).toContain('.pane-doc .markdown-pane :is(th, td) { word-break: keep-all; }')
   })
+
+  it('읽기 화면의 종이는 폭이 고정이다: 글 칸 708px, 종이 배경도 배율대로, 가로로 굴러가고, 편집 화면은 건드리지 않는다', () => {
+    expect(css).toContain('--md-paper-w: calc(820px * var(--md-zoom, 1));\n  /* 종이 양옆')
+    expect(css).toContain('padding-inline: calc(24px + (56px + var(--md-margin-w, 0px)) * var(--md-zoom, 1));')
+    expect(css).toMatch(/\[data-markdown-pane\] > \.markdown-pane > \* \{\s*width: 708px;\s*max-width: none;/)
+    expect(css).toContain('> .markdown-pane > table { display: block; }')
+    expect(css).toContain('.pane-doc .markdown-scrollbar-x { top: auto;')
+  })
+
+  it('위쪽 여백은 도구 띠와 상관없이 늘 같다(달라지면 글만 움직여 저장한 글 상자·그림이 어긋난다)', () => {
+    const overlay = readFileSync(join(__dirname, 'pdf-overlay.css'), 'utf8')
+    expect(overlay).not.toMatch(/doc-format-strip\)[^{]*\.markdown-pane[^{]*\{[^}]*padding-top/)
+    expect(css).toContain('padding: 40px 24px 40px;')
+  })
 })

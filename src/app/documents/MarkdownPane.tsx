@@ -18,7 +18,7 @@ import {
   type DragEvent,
 } from 'react'
 import { announceAction } from '../actionFeedback'
-import { MarkdownWriteLayer, markdownFitWidthZoom, markdownPaperOf, type MarkdownBoxRequest, type MarkdownRectsOf } from './MarkdownWriteLayer'
+import { MARKDOWN_MARGIN_WIDTH, MarkdownWriteLayer, markdownFitWidthZoom, markdownPaperOf, type MarkdownBoxRequest, type MarkdownRectsOf } from './MarkdownWriteLayer'
 
 import type { MarkdownSearchHit } from './MarkdownSearchPanel'
 import { PdfPins, PinHead, type PdfPinPatchInput, type PlacedPin } from '../../pdf/PdfPins'
@@ -67,6 +67,9 @@ import { ContextMenu } from '../../ui/ContextMenu'
 import { menuGuardActive } from '../workspace/menuGuard'
 import { TranslationCard, useEffectiveTargetLanguage } from '../../ui/TranslationCard'
 import { publishReaderSelection } from './readerSelectionStore'
+import { useZoomAnchor } from './useZoomAnchor'
+import { useReaderScrollKeys } from './useReaderScrollKeys'
+import { useDragSelectAutoscroll } from './useDragSelectAutoscroll'
 import { documentContextEntries } from '../../ui/documentContextMenu'
 
 interface MarkdownPaneProps {
@@ -102,6 +105,8 @@ interface MarkdownPaneProps {
   readonly onZoomChange?: (zoom: number) => void
   /** 폭 맞춤: 창 폭이 바뀌면 종이가 양옆 12px 만 남기고 꽉 차는 배율을 알린다 */
   readonly fitWidth?: boolean
+  /** 여백 필기: 종이 좌우에 쓰는 여백을 둔다(폭 맞춤도 여백까지 맞춘다) */
+  readonly marginWriting?: boolean
   readonly onFitZoom?: (zoom: number) => void
   /** 지금 절(제목) 차례와 절 수가 바뀌었다(아래 막대의 「쪽」 칸) */
   readonly onSectionsChange?: (current: number, count: number) => void
@@ -452,10 +457,16 @@ function rectIntersects(selection: LassoRect, rect: DOMRect): boolean {
     && rect.top <= selection.top + selection.height
 }
 
-function putDragPayload(event: DragEvent, payload: MarkdownExcerptDragPayload): void {
-  event.dataTransfer.effectAllowed = 'copy'
-  event.dataTransfer.setData(MARKDOWN_EXCERPT_DRAG_MIME, serializeMarkdownExcerptDrag(payload))
-  event.dataTransfer.setData('text/plain', payload.selection.quote)
+/** 이 점이 지금 고른 글(선택 범위) 위인가 */
+function pointInSelection(selection: Selection, clientX: number, clientY: number): boolean {
+  for (let index = 0; index < selection.rangeCount; index += 1) {
+    const range = selection.getRangeAt(index)
+    if (typeof range.getClientRects !== 'function') continue
+    for (const rect of Array.from(range.getClientRects())) {
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) return true
+    }
+  }
+  return false
 }
 
 export function MarkdownPane({
@@ -481,6 +492,7 @@ export function MarkdownPane({
   zoom = 100,
   onZoomChange,
   fitWidth = false,
+  marginWriting = false,
   onFitZoom,
   onSectionsChange,
   sectionRequest = null,
@@ -549,6 +561,13 @@ export function MarkdownPane({
   const markdownTheme = getMarkdownTheme(theme)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const articleRef = useRef<HTMLElement | null>(null)
+  // 배율을 바꿔도 보던 자리를 지킨다: Ctrl+휠이면 포인터 아래, 그 밖에는 화면 맨 위의 글
+  const zoomPointerRef = useRef<{ readonly x: number; readonly y: number } | null>(null)
+  useZoomAnchor(articleRef, zoom, zoomPointerRef)
+  // 방향키·PageUp/Down·Space·Home/End 로 읽기 화면을 굴린다
+  useReaderScrollKeys(hostRef, articleRef)
+  // 글을 끌어 고르는 동안 브라우저 기본 자동 굴림은 아주 빠르고 칸 밖에서는 끝까지 날아간다: 앱이 알맞은 속도로 굴린다
+  useDragSelectAutoscroll(articleRef, interactionMode === 'text' || interactionMode === 'highlight' || interactionMode === 'box')
   const imageViewer = useMarkdownImageViewer()
   const [action, setAction] = useState<SelectionAction | null>(null)
   const [translationState, setTranslationState] = useState<TranslationActionState>({ status: 'idle' })
@@ -605,8 +624,13 @@ export function MarkdownPane({
       frame = window.requestAnimationFrame(() => setArticleLayoutKey((value) => value + 1))
     })
     observer.observe(article)
-    if (article.firstElementChild !== null) observer.observe(article.firstElementChild)
-    return () => { observer.disconnect(); window.cancelAnimationFrame(frame) }
+    // 모든 덩어리를 본다: 그림이 늦게 불러와지거나 폭이 바뀌어 줄바꿈이 달라지면 아래 제목 자리가 밀린다
+    for (const child of Array.from(article.children)) observer.observe(child)
+    // 그림·글꼴이 늦게 올 때(크기가 이미 잡힌 덩어리 안에서도 높이가 바뀐다)
+    const bump = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => setArticleLayoutKey((value) => value + 1)) }
+    article.addEventListener('load', bump, true)
+    void document.fonts?.ready?.then(bump)
+    return () => { observer.disconnect(); article.removeEventListener('load', bump, true); window.cancelAnimationFrame(frame) }
   }, [search.html])
   const [lassoRect, setLassoRect] = useState<LassoRect | null>(null)
   const [highlightAction, setHighlightAction] = useState<HighlightAction | null>(null)
@@ -650,7 +674,7 @@ export function MarkdownPane({
     const article = articleRef.current
     if (rect === undefined || article === null) return
     const paper = markdownPaperOf(article, zoom)
-    article.scrollTo({ top: Math.max(rect.y * paper.scale - article.clientHeight / 3, 0), behavior: 'smooth' })
+    article.scrollTo({ top: Math.max(paper.top + rect.y * paper.scale - article.clientHeight / 3, 0), behavior: 'smooth' })
   }
 
   // 폭 맞춤: 글 영역 폭이 바뀔 때마다 배율을 다시 맞춘다
@@ -658,14 +682,14 @@ export function MarkdownPane({
     const article = articleRef.current
     if (!fitWidth || article === null || onFitZoom === undefined) return undefined
     const fit = () => {
-      const next = markdownFitWidthZoom(article.clientWidth)
+      const next = markdownFitWidthZoom(article.clientWidth, marginWriting)
       if (Math.abs(next - zoom) > 0.05) onFitZoom(next)
     }
     fit()
     const observer = new ResizeObserver(fit)
     observer.observe(article)
     return () => observer.disconnect()
-  }, [fitWidth, onFitZoom, zoom])
+  }, [fitWidth, marginWriting, onFitZoom, zoom])
 
   // ---------- 쓰기 층(박스 메모·편집): 글자 위치 → 종이 좌표 ----------
   const [boxRequest, setBoxRequest] = useState<MarkdownBoxRequest | null>(null)
@@ -678,7 +702,7 @@ export function MarkdownPane({
     const paper = markdownPaperOf(article, zoom)
     return [...range.getClientRects()].filter((rect) => rect.width > 0.5 && rect.height > 0.5).map((rect) => ({
       x: (rect.left - box.left - paper.left) / paper.scale,
-      y: (rect.top - box.top + article.scrollTop) / paper.scale,
+      y: (rect.top - box.top + article.scrollTop - paper.top) / paper.scale,
       w: rect.width / paper.scale,
       h: rect.height / paper.scale,
     }))
@@ -756,7 +780,7 @@ export function MarkdownPane({
     const box = article.getBoundingClientRect()
     const paper = markdownPaperOf(article, zoom)
     const x = (clientX - box.left - paper.left) / paper.scale
-    const y = (clientY - box.top + article.scrollTop) / paper.scale
+    const y = (clientY - box.top + article.scrollTop - paper.top) / paper.scale
     return boxHighlights.find((item) => item.anchor.docId === path && item.box === undefined
       && (item.kind === 'region' ? item.anchor.rects : rectsOf(item.anchor.charRange)).some((rect) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h)) ?? null
   }
@@ -800,7 +824,7 @@ export function MarkdownPane({
       const paper = markdownPaperOf(article, source.zoom)
       const items: LinkItem[] = []
       for (const mark of cache.marks) {
-        const y = box.top - article.scrollTop + mark.y * paper.scale
+        const y = box.top - article.scrollTop + paper.top + mark.y * paper.scale
         if (y < box.top || y > box.bottom) continue
         items.push({
           id: mark.highlight.id,
@@ -809,8 +833,8 @@ export function MarkdownPane({
           rect: {
             left: box.left + paper.left + mark.x0 * paper.scale,
             right: box.left + paper.left + mark.x1 * paper.scale,
-            top: box.top - article.scrollTop + mark.y0 * paper.scale,
-            bottom: box.top - article.scrollTop + mark.y1 * paper.scale,
+            top: box.top - article.scrollTop + paper.top + mark.y0 * paper.scale,
+            bottom: box.top - article.scrollTop + paper.top + mark.y1 * paper.scale,
           },
         })
       }
@@ -954,7 +978,7 @@ export function MarkdownPane({
       const box = root.getBoundingClientRect()
       const paper = markdownPaperOf(root, zoom)
       const toPaperX = (clientX: number) => (clientX - box.left - paper.left) / paper.scale
-      const toPaperY = (clientY: number) => (clientY - box.top + root.scrollTop) / paper.scale
+      const toPaperY = (clientY: number) => (clientY - box.top + root.scrollTop - paper.top) / paper.scale
       if (offsets !== null) {
         const html = selected.map((element) => element.outerHTML).join('')
         const anchorParts = {
@@ -1137,27 +1161,32 @@ export function MarkdownPane({
   }, [searchJump?.nonce])
 
   // ---------- PDF 와 같은 읽기 틀: 스크롤바(제목 눈금), 절 이동, 배율, 읽던 자리 ----------
-  const [scrollBox, setScrollBox] = useState({ top: 0, height: 1, client: 1 })
+  const [scrollBox, setScrollBox] = useState({ top: 0, height: 1, client: 1, width: 0, left: 0, clientW: 1 })
   const [headings, setHeadings] = useState<readonly { readonly top: number; readonly depth: number; readonly title: string }[]>([])
   const measureScroll = useCallback(() => {
     const article = articleRef.current
     if (article === null) return
-    setScrollBox((current) => (current.top === article.scrollTop && current.height === article.scrollHeight && current.client === article.clientHeight
+    setScrollBox((current) => (current.top === article.scrollTop && current.height === article.scrollHeight && current.client === article.clientHeight && current.width === article.scrollWidth && current.left === article.scrollLeft && current.clientW === article.clientWidth
       ? current
-      : { top: article.scrollTop, height: article.scrollHeight, client: article.clientHeight }))
+      : { top: article.scrollTop, height: article.scrollHeight, client: article.clientHeight, width: article.scrollWidth, left: article.scrollLeft, clientW: article.clientWidth }))
   }, [])
   // 제목 자리(문서 안 높이): 그린 HTML·배율이 바뀔 때마다 잰다
   useLayoutEffect(() => {
     const article = articleRef.current
     if (article === null) return
     const base = article.getBoundingClientRect().top - article.scrollTop
-    setHeadings([...article.querySelectorAll<HTMLElement>('h1, h2, h3')].map((element) => ({
+    const next = [...article.querySelectorAll<HTMLElement>('h1, h2, h3')].map((element) => ({
       top: element.getBoundingClientRect().top - base,
       depth: Number(element.tagName.slice(1)),
       title: element.textContent?.trim() ?? '',
-    })))
+    }))
+    // 값이 그대로면 다시 그리지 않는다(다시 잴 때마다 아래 막대·목차까지 흔들지 않게)
+    setHeadings((previous) => (previous.length === next.length && previous.every((item, index) => (
+      item.depth === next[index]!.depth && item.title === next[index]!.title && Math.abs(item.top - next[index]!.top) < 0.5
+    )) ? previous : next))
     measureScroll()
-  }, [search.html, zoom, measureScroll])
+    // articleLayoutKey: 폭·줄바꿈·늦게 온 그림/글꼴로, interactionMode: 도구 막대가 나타나 위쪽 여백이 바뀔 때 제목 자리가 달라지니 다시 잰다
+  }, [search.html, zoom, measureScroll, articleLayoutKey, interactionMode])
   const currentSection = useMemo(() => {
     let index = 0
     for (let i = 0; i < headings.length; i += 1) if (headings[i]!.top <= scrollBox.top + 48) index = i
@@ -1273,10 +1302,15 @@ export function MarkdownPane({
         if (interactionMode === 'hand' && event.button === 0 && articleRef.current !== null) {
           // 손 도구: 잡고 끌어 화면을 옮긴다(PDF 와 같다)
           const article = articleRef.current
+          const startX = event.clientX
+          const startLeft = article.scrollLeft
           const startY = event.clientY
           const startTop = article.scrollTop
           event.preventDefault()
-          const move = (moveEvent: PointerEvent) => { article.scrollTop = startTop - (moveEvent.clientY - startY) }
+          const move = (moveEvent: PointerEvent) => {
+            article.scrollTop = startTop - (moveEvent.clientY - startY)
+            article.scrollLeft = startLeft - (moveEvent.clientX - startX)
+          }
           const end = () => {
             window.removeEventListener('pointermove', move)
             window.removeEventListener('pointerup', end)
@@ -1377,11 +1411,14 @@ export function MarkdownPane({
         '--md-quote-border': markdownTheme.tokens.quoteBorder,
         '--md-max-width': markdownTheme.tokens.maxWidth,
         '--md-zoom': String(zoom / 100),
+        '--md-margin-w': `${marginWriting ? MARKDOWN_MARGIN_WIDTH : 0}px`,
       } as CSSProperties}
       onWheel={(event) => {
         // Ctrl+휠: 배율(PDF 와 같다)
         if (!event.ctrlKey || onZoomChange === undefined) return
         event.preventDefault()
+        // 포인터 아래의 글이 그대로 있도록 자리를 알려 준다(useZoomAnchor)
+        zoomPointerRef.current = { x: event.clientX, y: event.clientY }
         onZoomChange(Math.min(Math.max(Math.round(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)), 50), 300))
       }}
     >
@@ -1402,8 +1439,16 @@ export function MarkdownPane({
           measureScroll()
           savePosition()
         }}
-        onDragStart={(event) => {
-          if (action !== null) putDragPayload(event, action.payload)
+        // 읽기 화면에서는 브라우저의 글·링크·그림 끌기를 쓰지 않는다. Windows 의 Tauri 는 웹뷰 안에서 시작한 HTML5 끌기를 어디에도 놓지 못하게 하고(core/internalDrag),
+        // 고른 글 위에서 누르고 움직이면 선택 대신 이 끌기가 시작돼 글 모양 꼬리표만 엉뚱한 곳으로 끌려 다닌다(놓으면 글 쓰는 칸에 글이 박히기도 한다).
+        // 노트로 보내는 길은 선택 막대의 ‘노트로 끌기’(포인터 끌기)다
+        onDragStart={(event) => event.preventDefault()}
+        onMouseDownCapture={(event) => {
+          // 이미 고른 글 위에서 다시 누르면 그 선택을 풀어 새로 고르기 시작한다(풀지 않으면 브라우저가 고른 글을 끌기 시작한다)
+          if (event.button !== 0 || interactionMode !== 'text') return
+          const selection = window.getSelection()
+          if (selection === null || selection.isCollapsed || !pointInSelection(selection, event.clientX, event.clientY)) return
+          selection.removeAllRanges()
         }}
         dangerouslySetInnerHTML={{ __html: search.html }}
       />
@@ -1415,6 +1460,7 @@ export function MarkdownPane({
         scrollHeight={scrollBox.height}
         zoom={zoom}
         layoutKey={articleLayoutKey}
+        marginWriting={marginWriting}
         mode={interactionMode}
         rectsOf={rectsOf}
         boxRequest={boxRequest}
@@ -1429,6 +1475,49 @@ export function MarkdownPane({
         onModeChange={(mode) => onInteractionModeChange?.(mode)}
         draftMemo={draftMemo}
       />
+      {scrollBox.width > scrollBox.clientW + 1 ? (
+        // 종이가 창보다 넓을 때만: 세로 막대와 같은 모양의 가로 막대(끌면 옆으로 굴러간다)
+        <div
+          className="pdf-scrollbar markdown-scrollbar-x"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return
+            event.preventDefault()
+            const article = articleRef.current
+            const track = event.currentTarget
+            if (article === null) return
+            const trackWidth = track.clientWidth
+            const thumbWidth = Math.max((scrollBox.clientW / Math.max(scrollBox.width, 1)) * trackWidth, 28)
+            const thumb = track.querySelector('.markdown-scrollbar-x-thumb') as HTMLElement | null
+            const thumbRect = thumb?.getBoundingClientRect()
+            const onThumb = (event.target as Element).closest('.markdown-scrollbar-x-thumb') !== null
+            const grab = onThumb && thumbRect !== undefined ? event.clientX - thumbRect.left : thumbWidth / 2
+            const trackLeft = track.getBoundingClientRect().left
+            const scrollTo = (clientX: number) => {
+              const ratio = (clientX - trackLeft - grab) / Math.max(trackWidth - thumbWidth, 1)
+              article.scrollLeft = Math.min(Math.max(ratio, 0), 1) * (article.scrollWidth - article.clientWidth)
+            }
+            scrollTo(event.clientX)
+            const move = (moveEvent: PointerEvent) => scrollTo(moveEvent.clientX)
+            const end = () => {
+              window.removeEventListener('pointermove', move)
+              window.removeEventListener('pointerup', end)
+              window.removeEventListener('pointercancel', end)
+            }
+            window.addEventListener('pointermove', move)
+            window.addEventListener('pointerup', end)
+            window.addEventListener('pointercancel', end)
+          }}
+        >
+          <span
+            className="markdown-scrollbar-x-thumb"
+            style={{
+              width: `${Math.max((scrollBox.clientW / Math.max(scrollBox.width, 1)) * Math.max(scrollBox.clientW - 24, 1), 28)}px`,
+              transform: `translateX(${(scrollBox.left / Math.max(scrollBox.width - scrollBox.clientW, 1)) * (Math.max(scrollBox.clientW - 24, 1) - Math.max((scrollBox.clientW / Math.max(scrollBox.width, 1)) * Math.max(scrollBox.clientW - 24, 1), 28))}px)`,
+            }}
+          />
+        </div>
+      ) : null}
       {scrollBox.height > scrollBox.client + 1 ? (
         <div
           ref={scrollbarRef}

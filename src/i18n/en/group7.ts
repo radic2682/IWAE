@@ -3,6 +3,10 @@ export const GROUP_7: Readonly<Record<string, string>> = {
   // app/PdfToolsDialog.tsx, app/App.tsx (PDF 도구)
   'OCR에 실패했습니다: {error}': 'OCR failed: {error}',
   'PDF 도구…': 'PDF tools…',
+  '여백 필기': 'Margin notes',
+  '켜면 쪽 좌우 여백에도 쓰고 그립니다. 여백 필기는 앱 안에서만 보입니다.': 'Lets you write and draw in the side margins of the page. Margin notes are only visible inside the app.',
+  '여백 필기 켜기': 'Turn on margin notes',
+  '여백 필기 끄기': 'Turn off margin notes',
   'PDF: OCR (스캔 글자 인식)': 'PDF: OCR (recognize scanned text)',
   'PDF: 주석 포함 PDF 저장': 'PDF: Save PDF with annotations',
   'PDF: 민감 정보를 가려서 저장': 'PDF: Save PDF with sensitive info removed',

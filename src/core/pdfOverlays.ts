@@ -4,6 +4,7 @@
  */
 
 import { isOverlayFont } from './overlayFonts'
+import { clampOverlayCoord } from './marginWriting'
 
 /** 색: 기본 일곱 가지 또는 직접 고른 #rrggbb */
 export type OverlayColor = string
@@ -356,6 +357,12 @@ function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/** 쪽 좌표 값(여백 필기로 쪽 밖일 수 있다): 터무니없이 먼 값은 안전한 범위로 붙인다 */
+function coord(value: unknown): number | null {
+  const n = num(value)
+  return n === null ? null : clampOverlayCoord(n)
+}
+
 /** 글 상자 한 개의 글자 수 상한. 편집·고치기·읽기가 모두 이 값을 따라야 저장한 글이 다시 열 때 잘리지 않는다 */
 export const TEXT_BOX_TEXT_LIMIT = 100_000
 
@@ -395,8 +402,8 @@ export function parsePdfOverlays(value: unknown): PdfOverlaysFile {
       const color = isOverlayColor(item.color) ? item.color.toLowerCase() : '#d9363e'
       if (id === null || page === null || page < 0 || !Number.isInteger(page)) return typeof item.id === 'string' && seen.has(item.id) ? [] : keep(entry)
       if (item.kind === 'text') {
-        const x = num(item.x)
-        const y = num(item.y)
+        const x = coord(item.x)
+        const y = coord(item.y)
         const w = num(item.w)
         const size = num(item.size)
         if (x === null || y === null || typeof item.text !== 'string') return keep(entry)
@@ -418,8 +425,8 @@ export function parsePdfOverlays(value: unknown): PdfOverlaysFile {
         } as PdfTextBox]
       }
       if (item.kind === 'shape') {
-        const x = num(item.x)
-        const y = num(item.y)
+        const x = coord(item.x)
+        const y = coord(item.y)
         const w = num(item.w)
         const h = num(item.h)
         const width = num(item.width)
@@ -434,8 +441,8 @@ export function parsePdfOverlays(value: unknown): PdfOverlaysFile {
         } as PdfShape]
       }
       if (item.kind === 'image') {
-        const x = num(item.x)
-        const y = num(item.y)
+        const x = coord(item.x)
+        const y = coord(item.y)
         const w = num(item.w)
         const h = num(item.h)
         // 모양이나 경로가 맞지 않으면 버리지 않고 따로 들고 있다가 되돌려 쓴다(더 새 버전이 쓴 것일 수 있다)
@@ -452,8 +459,8 @@ export function parsePdfOverlays(value: unknown): PdfOverlaysFile {
         if (!Array.isArray(item.points)) return keep(entry)
         const points = item.points.flatMap((point: unknown): [number, number][] => {
           if (!Array.isArray(point)) return []
-          const x = num(point[0])
-          const y = num(point[1])
+          const x = coord(point[0])
+          const y = coord(point[1])
           return x === null || y === null ? [] : [[x, y]]
         }).slice(0, 20000)
         if (points.length === 0) return keep(entry)
@@ -461,10 +468,10 @@ export function parsePdfOverlays(value: unknown): PdfOverlaysFile {
         return [{ ...unknownFields(item, 'ink'), id, kind: 'ink', page, points, color, width: Math.min(Math.max(width ?? 2, 0.5), 20) } as PdfInk]
       }
       if (item.kind === 'line') {
-        const x1 = num(item.x1)
-        const y1 = num(item.y1)
-        const x2 = num(item.x2)
-        const y2 = num(item.y2)
+        const x1 = coord(item.x1)
+        const y1 = coord(item.y1)
+        const x2 = coord(item.x2)
+        const y2 = coord(item.y2)
         const width = num(item.width)
         if (x1 === null || y1 === null || x2 === null || y2 === null) return keep(entry)
         seen.add(id)

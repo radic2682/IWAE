@@ -34,6 +34,8 @@ interface PdfOverlayLayerProps {
   readonly height: number
   /** 편집 모드: 새로 만들고 고르고 옮길 수 있다. 아니면 보기만(아래 글 선택을 막지 않는다) */
   readonly editMode: boolean
+  /** 여백 필기가 켜져 있나: 켜져 있으면 layoutOf 가 준 좌우 여백(marginLeft·marginRight)에도 새로 쓰고 그린다. 꺼져 있으면 쪽 밖에서는 시작하지 못하지만, 이미 있는 것은 어디서나 누르고 옮긴다 */
+  readonly marginWriting?: boolean
   readonly tool: OverlayTool
   readonly style: OverlayStyle
   readonly onAdd: (overlay: PdfOverlay) => void
@@ -70,7 +72,7 @@ function arrowHead(line: PdfLine, start = false): [Point, Point] {
  * PDF 위에 직접 쓰는 글 상자와 선(덮개 층). 편집 모드에서 글 상자 도구는 누른 자리에, 선·화살표 도구는 끌어서 그린다(Shift 면 수평·수직·45°).
  * 만든 것은 눌러 고르고 끌어 옮기며, 고르면 위에 속성 막대(색·크기·굵기·화살표·지우기)가 뜬다. Delete 로도 지운다.
  */
-export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, editMode, tool, style, onAdd, onUpdate, onRemove, onErasePoint, selectedId: controlledSelected, onSelect, sampling = false, onSamplePick, loadImage }: PdfOverlayLayerProps) {
+export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, editMode, marginWriting = false, tool, style, onAdd, onUpdate, onRemove, onErasePoint, selectedId: controlledSelected, onSelect, sampling = false, onSamplePick, loadImage }: PdfOverlayLayerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   // 그림 상자 그림의 원래 픽셀 크기(「원래 크기」 단추가 쓴다). 그림을 읽을 때 채운다
   const naturalSizes = useRef(new Map<string, Size>())
@@ -127,16 +129,33 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
       const size = pageSizes[page]
       if (layout === undefined || size === undefined || size[0] <= 0) continue
       const scale = layout.width / size[0]
-      if (x >= layout.left && x <= layout.left + layout.width && y >= layout.top && y <= layout.top + size[1] * scale) {
+      // 여백 필기: 쪽 좌우의 여백도 이 쪽에 속한다(쪽 좌표 x 가 음수이거나 쪽 폭보다 크다)
+      const marginLeft = marginWriting ? layout.marginLeft ?? 0 : 0
+      const marginRight = marginWriting ? layout.marginRight ?? 0 : 0
+      if (x >= layout.left - marginLeft && x <= layout.left + layout.width + marginRight && y >= layout.top && y <= layout.top + size[1] * scale) {
         return { page, point: { x: (x - layout.left) / scale, y: (y - layout.top) / scale }, scale }
       }
     }
     return null
   }
 
+  /** 새로 놓을 수 있는 가로 범위(쪽 좌표): 쪽 폭, 여백 필기가 켜져 있으면 좌우 여백까지 */
+  const xRangeOf = (page: number): readonly [number, number] => {
+    const size = pageSizes[page]
+    if (size === undefined) return [0, 0]
+    const layout = layoutOf(page)
+    if (!marginWriting || layout === undefined || size[0] <= 0) return [0, size[0]]
+    const scale = layout.width / size[0]
+    return [-(layout.marginLeft ?? 0) / scale, size[0] + (layout.marginRight ?? 0) / scale]
+  }
+  /** 범위에 이미 있는 덮개의 자리를 더해 넓힌다(여백에 있던 것이 끌 때 쪽 안으로 튀지 않게) */
+  const widenTo = (range: readonly [number, number], left: number, right: number): readonly [number, number] => [Math.min(range[0], left), Math.max(range[1], right)]
+
   const clampPoint = (point: Point, page: number): Point => {
     const size = pageSizes[page]
-    return size === undefined ? point : { x: Math.min(Math.max(point.x, 0), size[0]), y: Math.min(Math.max(point.y, 0), size[1]) }
+    if (size === undefined) return point
+    const [lo, hi] = xRangeOf(page)
+    return { x: Math.min(Math.max(point.x, lo), hi), y: Math.min(Math.max(point.y, 0), size[1]) }
   }
 
   // 지우개: 누른 채 지나가는 덮개(펜 획·선·글 상자)를 지운다
@@ -327,7 +346,8 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
           const w = Math.max(overlay.w - dx, TEXT_BOX_MIN_WIDTH)
           return { x: overlay.x + overlay.w - w, w }
         }
-        return pageSize === undefined ? { x: overlay.x + dx, y: overlay.y + dy } : { x: Math.min(Math.max(overlay.x + dx, 0), pageSize[0] - 20), y: Math.min(Math.max(overlay.y + dy, 0), pageSize[1] - 10) }
+        const [lo, hi] = widenTo(xRangeOf(overlay.page), overlay.x, overlay.x + 20)
+        return pageSize === undefined ? { x: overlay.x + dx, y: overlay.y + dy } : { x: Math.min(Math.max(overlay.x + dx, lo), hi - 20), y: Math.min(Math.max(overlay.y + dy, 0), pageSize[1] - 10) }
       }
       if (overlay.kind === 'ink') {
         return { points: overlay.points.map(([x, y]) => [x + dx, y + dy] as const) }
@@ -335,9 +355,10 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
       if (overlay.kind === 'image') {
         // 네 모서리 손잡이: 맞은편 모서리를 붙든 채 비율을 지키며 크기를 바꾼다(Shift 면 자유롭게). 몸통: 옮기기(쪽 안에서만)
         if (mode === 'nw' || mode === 'ne' || mode === 'sw' || mode === 'se') {
-          return pageSize === undefined ? {} : resizeImageBox(overlay, mode, dx, dy, !shift, { width: pageSize[0], height: pageSize[1] })
+          return pageSize === undefined ? {} : resizeImageBox(overlay, mode, dx, dy, !shift, { width: pageSize[0], height: pageSize[1] }, widenTo(xRangeOf(overlay.page), overlay.x, overlay.x + overlay.w))
         }
-        return pageSize === undefined ? { x: overlay.x + dx, y: overlay.y + dy } : { x: Math.min(Math.max(overlay.x + dx, 0), Math.max(pageSize[0] - overlay.w, 0)), y: Math.min(Math.max(overlay.y + dy, 0), Math.max(pageSize[1] - overlay.h, 0)) }
+        const [lo, hi] = widenTo(xRangeOf(overlay.page), overlay.x, overlay.x + overlay.w)
+        return pageSize === undefined ? { x: overlay.x + dx, y: overlay.y + dy } : { x: Math.min(Math.max(overlay.x + dx, lo), Math.max(hi - overlay.w, lo)), y: Math.min(Math.max(overlay.y + dy, 0), Math.max(pageSize[1] - overlay.h, 0)) }
       }
       if (overlay.kind === 'shape') {
         // 네 모서리 손잡이: 맞은편 모서리를 붙든 채 크기를 바꾼다(Shift 면 정사각형·원). 몸통: 옮기기
@@ -706,7 +727,7 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
                   disabled={!naturalSizes.current.has(item.src)}
                   onClick={() => {
                     const natural = naturalSizes.current.get(item.src)
-                    if (natural !== undefined) update(naturalImageBox(item, natural, { width: pageSize[0], height: pageSize[1] }))
+                    if (natural !== undefined) update(naturalImageBox(item, natural, { width: pageSize[0], height: pageSize[1] }, widenTo(xRangeOf(item.page), item.x, item.x + item.w)))
                   }}
                 ><CornersOut size={14} /></button>
               </>

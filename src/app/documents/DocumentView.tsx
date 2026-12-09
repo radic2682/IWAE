@@ -15,6 +15,7 @@ import { loadPdfImageUrl } from '../../bridge/pdfImages'
 import { MarkdownPane, type MarkdownSelectionTranslation } from './MarkdownPane'
 import { hasMarkdownEditRequest, takeMarkdownEditRequest } from './markdownEdit/pendingEdit'
 import { useViewToggleKey } from './markdownEdit/useViewToggleKey'
+import { effectiveMarkdownMode } from '../../core/markdownEditPermission'
 import { isEditableMarkdownPath, toggledMarkdownMode, type MarkdownViewMode } from '../../core/markdownEditMode'
 import { getAppPrefs, setAppPref } from '../appPrefs'
 import { MarkdownSearchPanel, type MarkdownSearchHit } from './MarkdownSearchPanel'
@@ -32,6 +33,7 @@ import type { PdfExcerptSelection } from '../../core/pdfExcerpt'
 import type { MarkdownExcerptDragPayload, MarkdownSourceJumpRequest } from '../../core/markdownExcerpt'
 import type { MarkdownThemeId } from '../../core/markdownTheme'
 import type { VisiblePdfSourceReference, VisibleSourceReference } from '../../core/workspaceSources'
+import { marginFractionOf } from '../../core/marginWriting'
 import { nextRotation, spreadColumns, type PdfRotation, type PdfViewPrefs } from '../../core/pdfViewPrefs'
 import { parseGoto, resolveGoto } from '../../core/pdfGoto'
 import { buildAnchor } from '../../core/anchor'
@@ -172,6 +174,10 @@ export interface DocumentViewProps {
   // Markdown
   markdownSource: string | undefined
   markdownSourceFileId: string
+  /** 이 Markdown 을 IWAE 에서 고쳐도 되는가. 빼면 안 된 것으로 본다(IWAE 에서 만들지 않은 파일은 읽기만 된다) */
+  markdownEditAllowed?: boolean
+  /** 「편집 허용」(또는 Ctrl+E)으로 이 파일을 고쳐도 된다고 했다(Vault 경로). 앱이 Vault 에 적어 둔다 */
+  onAllowMarkdownEdit?: (path: string) => void
   /** Vault 폴더(Markdown 그림 경로의 기준) */
   vaultRoot?: string
   /** Markdown 안의 다른 문서 링크를 눌렀다(Vault 경로) */
@@ -263,14 +269,17 @@ export function DocumentView(props: DocumentViewProps) {
   const zoomFor = (target: SplitView) => {
     const fittedWidth = target.viewport.width - 24
     // PdfPane 의 배율(폭 맞춤 = 100) 1 이 실제 크기 배율로 얼마인가
-    const zoomScale = fittedWidth > 0 && meta !== null ? fittedWidth / referenceWidthPx : 0
+    // 여백 필기: 폭 맞춤(100)은 쪽 + 좌우 여백이 창 폭에 들어가게 맞춘 것이라 쪽 폭은 그만큼 줄어든다
+    const marginFraction = marginFractionOf(props.pdfViewPrefs.marginWriting === true && (props.rotations[docId ?? ''] ?? 0) === 0)
+    const marginSpan = 1 + 2 * marginFraction / spreadColumns(props.pdfViewPrefs.spread)
+    const zoomScale = fittedWidth > 0 && meta !== null ? fittedWidth / (referenceWidthPx * marginSpan) : 0
     const paneZoom = (() => {
       if (zoomScale <= 0 || target.zoom.fit === 'width') return 100
       if (target.zoom.fit === 'page' || target.zoom.fit === 'height') {
         const pageSize = meta?.pageSizes[target.page - 1] ?? meta?.pageSizes[0]
         if (pageSize === undefined) return 100
         // 두·세 장 보기면 한 줄(쪽 여러 장)을 창에 맞춘다
-        const size = [pageSize[0] * spreadColumns(props.pdfViewPrefs.spread), pageSize[1]] as const
+        const size = [pageSize[0] * (spreadColumns(props.pdfViewPrefs.spread) + 2 * marginFraction), pageSize[1]] as const
         return target.zoom.fit === 'page' ? pageFitZoom(size, target.viewport) : pageHeightFitZoom(size, target.viewport)
       }
       return target.zoom.actual / zoomScale
@@ -360,21 +369,28 @@ export function DocumentView(props: DocumentViewProps) {
   const [freshPath, setFreshPath] = useState<string | null>(null)
   const markdownEditable = tab.kind === 'markdown' && isEditableMarkdownPath(tab.id) && props.vaultRoot !== undefined
   // 새로 만든 문서는 열자마자 「편집」으로 연다(아래 효과가 요청을 꺼내 기억한다. 그 전 첫 그림부터 편집으로 그린다)
-  const viewMode: MarkdownViewMode = !markdownEditable ? 'read' : viewModes[tab.id] ?? (hasMarkdownEditRequest(tab.id) ? 'wysiwyg' : 'read')
+  // 허락 안 된(가져온) 파일은 어디서 부탁받든 읽기로 그린다(저장해 둔 방식이나 편집 요청이 남아 있어도)
+  const editAllowed = props.markdownEditAllowed === true
+  const viewMode: MarkdownViewMode = !markdownEditable ? 'read' : effectiveMarkdownMode(viewModes[tab.id] ?? (hasMarkdownEditRequest(tab.id) ? 'wysiwyg' : 'read'), editAllowed)
+  const onAllowMarkdownEdit = props.onAllowMarkdownEdit
   const setViewMode = useCallback((mode: MarkdownViewMode) => {
+    // 고치는 방식으로 바꾸는 것은 사람이 한 일(「편집 허용」 · Ctrl+E)이므로 허락도 같이 적는다
+    if (mode !== 'read' && !editAllowed) onAllowMarkdownEdit?.(tab.id)
     setViewModes((current) => ({ ...current, [tab.id]: mode }))
     if (mode !== 'read') {
       setAppPref('markdownEditMode', mode)
       setToolMode('text')
     }
-  }, [tab.id])
+  }, [editAllowed, onAllowMarkdownEdit, tab.id])
   useEffect(() => {
     if (!markdownEditable || !takeMarkdownEditRequest(tab.id)) return
+    // 허락 안 된 파일의 편집 요청은 버린다(나중에 허락돼도 갑자기 편집으로 뛰지 않게)
+    if (!editAllowed) return
     setViewModes((current) => (current[tab.id] === undefined ? { ...current, [tab.id]: 'wysiwyg' } : current))
     setFreshPath(tab.id)
-  }, [markdownEditable, tab.id])
-  // Ctrl+E: 읽기 ↔ 마지막으로 쓴 고치는 방식(마지막으로 만진 문서 칸에서)
-  useViewToggleKey(props.shortcutTarget && props.paneActive !== false && markdownEditable, () => setViewMode(toggledMarkdownMode(viewMode, getAppPrefs().markdownEditMode)))
+  }, [editAllowed, markdownEditable, tab.id])
+  // Ctrl+E: 읽기 ↔ 마지막으로 쓴 고치는 방식(마지막으로 만진 문서 칸에서). 허락 안 된 파일은 「편집 허용」을 누른 것과 같다
+  useViewToggleKey(props.shortcutTarget && props.paneActive !== false && markdownEditable, () => setViewMode(editAllowed ? toggledMarkdownMode(viewMode, getAppPrefs().markdownEditMode) : 'wysiwyg'))
   // PDF 도구 창의 「가리기 도구 켜기」: 이 문서 칸을 편집 모드로
   useEffect(() => {
     const start = (event: Event) => {
@@ -577,13 +593,17 @@ export function DocumentView(props: DocumentViewProps) {
       onCopyFile={props.onCopyFile}
       onEditPages={tab.kind === 'pdf' && docId !== null && props.onEditPages !== undefined ? () => props.onEditPages?.(docId) : undefined}
       onInsertImages={tab.kind === 'pdf' && props.onOverlayAdd !== undefined ? (files) => imageInserterRef.current?.(files) : undefined}
+      marginWriting={tab.kind === 'markdown' ? props.pdfViewPrefs.markdownMarginWriting === true : props.pdfViewPrefs.marginWriting === true}
+      onMarginWritingChange={tab.kind === 'markdown'
+        ? (props.onOverlayAdd === undefined ? undefined : (on) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, markdownMarginWriting: on }))
+        : (on) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, marginWriting: on })}
       cleanView={props.pdfViewPrefs.clean === true}
       onCleanViewChange={(clean) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, clean })}
       onlyOpenNotes={tab.kind === 'pdf' ? props.pdfViewPrefs.onlyOpenNotes === true : undefined}
       onOnlyOpenNotesChange={tab.kind === 'pdf' ? (on) => props.onPdfViewPrefsChange({ ...props.pdfViewPrefs, onlyOpenNotes: on }) : undefined}
       splitLayout={tab.kind === 'pdf' && meta !== null ? split.layout : tab.kind === 'markdown' ? markdownSplit : undefined}
       onSplitLayoutChange={tab.kind === 'markdown' ? setMarkdownSplit : setSplitLayout}
-      markdownEdit={markdownEditable ? { mode: viewMode, onChange: setViewMode } : undefined}
+      markdownEdit={markdownEditable ? { mode: viewMode, onChange: setViewMode, editAllowed, onAllowEdit: () => setViewMode('wysiwyg') } : undefined}
     />
   )
   // Markdown 뷰어의 배율·절(아래 막대). 배율은 Markdown 모두에 하나로 기억한다
@@ -661,6 +681,26 @@ export function DocumentView(props: DocumentViewProps) {
       onZoomOut={() => setMarkdownZoom(stepZoom(markdownZoom, -1))}
       onFitWidth={() => setMarkdownFit(true)}
       onFitPage={() => setMarkdownFit(true)}
+      fitWidthActive={markdownFit}
+      onActualSize={() => setMarkdownZoom(100)}
+      onZoomChange={setMarkdownZoom}
+      onPageChange={(value) => setMarkdownSectionRequest({ index: Math.max(value - 1, 0), nonce: Date.now() })}
+      canGoBack={props.canGoBack}
+      canGoForward={props.canGoForward}
+      onBack={props.onBack}
+      onForward={props.onForward}
+    />
+  ) : undefined
+  // 편집 화면(편집 · 원문 · 나란히)의 아래 막대: 절 이동은 읽기 화면과 같고, 폭 맞춤은 읽기 화면의 일이라 100% 로 돌린다
+  const markdownEditBottomBar = tab.kind === 'markdown' ? (
+    <PdfBottomBar
+      zoomPercent={Math.round(markdownZoom)}
+      page={markdownSections.current + 1}
+      pageCount={markdownSections.count}
+      onZoomIn={() => setMarkdownZoom(stepZoom(markdownZoom, 1))}
+      onZoomOut={() => setMarkdownZoom(stepZoom(markdownZoom, -1))}
+      onFitWidth={() => setMarkdownZoom(100)}
+      onFitPage={() => setMarkdownZoom(100)}
       onActualSize={() => setMarkdownZoom(100)}
       onZoomChange={setMarkdownZoom}
       onPageChange={(value) => setMarkdownSectionRequest({ index: Math.max(value - 1, 0), nonce: Date.now() })}
@@ -726,7 +766,7 @@ export function DocumentView(props: DocumentViewProps) {
         emptyHint=""
         placeholder={props.placeholder}
         toolbar={hasTopBarSlot ? undefined : toolbar}
-        bottomBar={bottomBar ?? (viewMode === 'read' ? markdownBottomBar : undefined)}
+        bottomBar={bottomBar ?? (viewMode === 'read' ? markdownBottomBar : markdownEditBottomBar)}
         renderBody={() => {
           const renderMarkdownCell = (index: number) => props.markdownSource === undefined ? null : (
               <MarkdownPane
@@ -772,6 +812,7 @@ export function DocumentView(props: DocumentViewProps) {
                 zoom={markdownZoom}
                 onZoomChange={setMarkdownZoom}
                 fitWidth={markdownFit && index === 0}
+                marginWriting={props.pdfViewPrefs.markdownMarginWriting === true}
                 onFitZoom={onMarkdownFitZoom}
                 onSectionsChange={onMarkdownSectionsChange}
                 sectionRequest={markdownSectionRequest}
@@ -789,6 +830,9 @@ export function DocumentView(props: DocumentViewProps) {
                   title={tab.title}
                   theme={props.markdownTheme}
                   zoom={markdownZoom}
+                  onZoomChange={setMarkdownZoom}
+                  onSectionsChange={onMarkdownSectionsChange}
+                  sectionRequest={markdownSectionRequest}
                   mode={viewMode}
                   onModeChange={setViewMode}
                   externalText={source}
@@ -939,6 +983,7 @@ export function DocumentView(props: DocumentViewProps) {
                     onPersistentHighlightUpdated={props.onPersistentHighlightUpdated}
                     onPersistentHighlightsPatched={props.onPersistentHighlightsPatched}
                     spread={props.pdfViewPrefs.spread}
+                    marginWriting={props.pdfViewPrefs.marginWriting === true}
                     continuous={props.pdfViewPrefs.continuous !== false}
                     tone={props.pdfViewPrefs.tone ?? 'none'}
                     onSendToCanvas={props.onSendToCanvas}

@@ -24,6 +24,10 @@
   --divider: #d0d0cb;
   --divider-strong: #b4b4ae;
   --shadow-soft: rgba(26, 26, 26, 0.12);
+  /* 여백 필기: PDF 쪽은 테마와 상관없이 흰 종이라 여백도 같은 종이로 잇는다(어두운 테마에서도 바꾸지 않는다) */
+  --page-paper: #ffffff;
+  --page-edge: rgb(0 0 0 / 24%);
+  --sheet-edge: rgb(128 128 128 / 45%);
 
   --chrome: #f7f7f6;
   --chrome-active: var(--paper);

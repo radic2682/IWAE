@@ -123,3 +123,19 @@ describe('그림 상자 굽기', () => {
     expect(pdfImageAbsolutePath('C:/Vault', 'notes/a.png')).toBeNull()
   })
 })
+
+describe('buildFlattenOp: 여백 필기는 쪽 밖을 자른다', () => {
+  it('쪽 밖으로 반쯤 나간 펜 획은 쪽 경계에서 잘려 구워지고, 여백에만 있는 것은 빠진다', async () => {
+    const { createInk } = await import('./pdfOverlays')
+    const half = createInk(0, [[50, 50], [80, 50], [120, 50], [160, 50]])
+    const outside = createInk(0, [[-60, 10], [-20, 40]])
+    const op = buildFlattenOp('d', [], [half, outside], { highlights: false, notes: false, overlays: true, redactions: false }, undefined, undefined, [[100, 100]])
+    expect(op.overlays).toHaveLength(1)
+    const flat = op.overlays[0]!
+    expect(flat.kind).toBe('ink')
+    if (flat.kind === 'ink') {
+      expect(flat.points[0]).toEqual([50, 50])
+      expect(flat.points[flat.points.length - 1]).toEqual([100, 50])
+    }
+  })
+})

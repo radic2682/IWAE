@@ -375,4 +375,24 @@ describe('PaneToolbar 파일 복사 단추 이름', () => {
     expect(screen.getByRole('button', { name: '파일 복사' })).toBeDefined()
     expect(screen.queryByRole('button', { name: 'PDF 파일 복사' })).toBeNull()
   })
+
+describe('PaneToolbar — 여백 필기 단추', () => {
+  it('단추를 누르면 켜고 끈다(aria-pressed)', () => {
+    const onChange = vi.fn()
+    const view = render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} marginWriting={false} onMarginWritingChange={onChange} />)
+    const button = screen.getByRole('button', { name: '여백 필기' })
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    expect(button.getAttribute('title')).toContain('앱 안에서만')
+    fireEvent.click(button)
+    expect(onChange).toHaveBeenCalledWith(true)
+    view.rerender(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} marginWriting onMarginWritingChange={onChange} />)
+    expect(screen.getByRole('button', { name: '여백 필기' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '여백 필기' }))
+    expect(onChange).toHaveBeenLastCalledWith(false)
+  })
+  it('처리기를 주지 않으면(아직 지원하지 않는 문서) 단추가 없다', () => {
+    render(<PaneToolbar kind="markdown" mode="text" onModeChange={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: '여백 필기' })).toBeNull()
+  })
+})
 })

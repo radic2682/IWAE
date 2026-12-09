@@ -2,13 +2,14 @@ import { defaultHighlightColorId } from '../../core/highlightColors'
 import { getHighlightColors } from './highlightColorStyle'
 import { t } from '../../i18n'
 import { coalesceHighlightRects } from '../../core/anchor'
-import { useEffect, useMemo, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { patchToolStyle, setFormatSampling, useFormatSampling, useOverlayTool, useToolStyle } from '../../pdf/overlayToolStore'
 import { applySamplePick } from '../../pdf/formatSamplerPdf'
 import { HighlighterStrip } from '../../pdf/HighlighterTool'
 import { ChatTeardropText } from '@phosphor-icons/react'
 import { BOX_DEFAULT_WIDTH, placeBoxMemo, type MemoBox } from '../../core/boxMemo'
 import type { OverlayPatch, PdfOverlay } from '../../core/pdfOverlays'
+import { MARGIN_FRACTION } from '../../core/marginWriting'
 import { PdfBoxMemos } from '../../pdf/PdfBoxMemos'
 import { PdfOverlayLayer, type OverlayStyle, type OverlayTool } from '../../pdf/PdfOverlayLayer'
 import { PdfFloatPalette, PdfOverlayPalette } from '../../pdf/PdfOverlayPalette'
@@ -20,12 +21,19 @@ import '../../ui/pdf-overlay.css'
 
 /** Markdown 종이 폭(배율 1). 박스 메모·편집 좌표는 이 종이의 왼쪽 위 기준, 배율 1 의 px 다(PDF 의 쪽 좌표와 같은 뜻) */
 export const MARKDOWN_PAPER_WIDTH = 820
-/** 종이 양옆 작업 바탕 여백(PDF 쪽 폭 맞춤과 같은 12px) */
-export const MARKDOWN_PAPER_GUTTER = 12
+/** 종이 양옆 작업 바탕 여백(CSS 의 padding-inline 24px 와 같다) */
+export const MARKDOWN_PAPER_GUTTER = 24
 
-/** 폭 맞춤 배율: 종이가 양옆 12px 만 남기고 꽉 차게 */
-export function markdownFitWidthZoom(articleWidth: number): number {
-  return Math.min(Math.max(((articleWidth - MARKDOWN_PAPER_GUTTER * 2) / MARKDOWN_PAPER_WIDTH) * 100, 50), 300)
+/** 글 칸 폭(배율 1). 여백 필기의 여백은 이 글 칸 폭의 MARGIN_FRACTION 배를 종이 양옆에 더한다 */
+export const MARKDOWN_COLUMN_WIDTH = 708
+/** 여백 필기가 켜졌을 때 종이 한쪽에 붙는 여백 폭(배율 1, px) */
+export const MARKDOWN_MARGIN_WIDTH = MARGIN_FRACTION * MARKDOWN_COLUMN_WIDTH
+
+/** 폭 맞춤 배율: 종이(여백 필기가 켜져 있으면 양옆 여백까지)가 양옆 24px 만 남기고 꽉 차게(PDF 폭 맞춤처럼) */
+export function markdownFitWidthZoom(articleWidth: number, marginWriting = false): number {
+  const sheet = MARKDOWN_PAPER_WIDTH + (marginWriting ? MARKDOWN_MARGIN_WIDTH * 2 : 0)
+  // 여백까지 맞추면 좁은 칸에서는 50% 아래가 필요하다(꽉 맞춰야 여백이 보인다)
+  return Math.min(Math.max(((articleWidth - MARKDOWN_PAPER_GUTTER * 2) / sheet) * 100, marginWriting ? 25 : 50), 300)
 }
 
 /** 글자 차례(원문 텍스트 위치)로 화면 사각형을 다시 얻는다(배율·창 폭이 바뀌어도 맞는다) */
@@ -46,6 +54,8 @@ interface MarkdownWriteLayerProps {
   readonly zoom: number
   /** 글 배치가 바뀔 때마다 바뀌는 값(창 폭·화면 나누기). 형광펜 자리를 다시 잰다 */
   readonly layoutKey?: number
+  /** 여백 필기: 종이 좌우에 여백을 두고 거기에도 쓰고 그린다(앱 안에서만 보인다). 꺼져 있어도 여백에 이미 있는 것은 보인다 */
+  readonly marginWriting?: boolean
   readonly mode: 'text' | 'lasso' | 'highlight' | 'hand' | 'box' | 'edit'
   readonly rectsOf: MarkdownRectsOf
   readonly boxRequest: MarkdownBoxRequest | null
@@ -70,18 +80,23 @@ export const MARKDOWN_PAPER_SIDE = 56
  * 글 영역의 「종이」 좌표계: 실제 글 칸(첫 블록)의 자리를 재어, 글 칸 왼쪽이 늘 종이 x = 56 이 되게 맞춘다.
  * 창 폭·배율·화면 나누기에 따라 CSS 가 글 칸을 어디에 두든, 저장한 네모(영역 메모 등)가 같은 글 위에 온다.
  */
-export function markdownPaperOf(article: HTMLElement | null, zoom: number): { left: number; width: number; scale: number } {
+export function markdownPaperOf(article: HTMLElement | null, zoom: number): { left: number; top: number; width: number; scale: number; scrollLeft: number } {
   const fallback = markdownPaper(article?.clientWidth ?? 0, zoom)
   const first = article?.firstElementChild
   if (article === null || first === null || first === undefined) return fallback
   const scale = zoom / 100
   const left = first.getBoundingClientRect().left - article.getBoundingClientRect().left - MARKDOWN_PAPER_SIDE * scale
-  return Number.isFinite(left) ? { left, width: MARKDOWN_PAPER_WIDTH * scale, scale } : fallback
+  // 위쪽 여백(padding-top)은 배율을 따라 커지지 않는다. 종이 y 는 배율 1 에서 글 영역 맨 위부터 잰 값이라, 배율이 달라도 같은 글 위에 오게 여백만큼 보정한다
+  const padding = Number.parseFloat(getComputedStyle(article).paddingTop)
+  const top = Number.isFinite(padding) ? padding * (1 - scale) : 0
+  // left 는 글 영역 왼쪽 가장자리 기준(가로로 굴린 만큼 이미 반영). scrollLeft 를 더하면 굴림과 상관없는 글 안 자리가 된다
+  return Number.isFinite(left) ? { left, top, width: MARKDOWN_PAPER_WIDTH * scale, scale, scrollLeft: article.scrollLeft } : { ...fallback, top, scrollLeft: article.scrollLeft }
 }
 
-export function markdownPaper(articleWidth: number, zoom: number): { left: number; width: number; scale: number } {
-  const width = Math.max(Math.min(MARKDOWN_PAPER_WIDTH * (zoom / 100), articleWidth - MARKDOWN_PAPER_GUTTER * 2), 120)
-  return { left: (articleWidth - width) / 2, width, scale: width / MARKDOWN_PAPER_WIDTH }
+export function markdownPaper(articleWidth: number, zoom: number): { left: number; top: number; width: number; scale: number; scrollLeft: number } {
+  // 종이는 배율 그대로의 폭이다(창에 맞춰 줄이지 않는다): 창보다 넓으면 왼쪽에서 시작한다
+  const width = MARKDOWN_PAPER_WIDTH * (zoom / 100)
+  return { left: Math.max((articleWidth - width) / 2, MARKDOWN_PAPER_GUTTER), top: 0, width, scale: zoom / 100, scrollLeft: 0 }
 }
 
 /** 영역 네모의 네 귀퉁이 꺾쇠(PDF 영역 메모와 같은 모양) */
@@ -115,12 +130,15 @@ function roundedRectsPath(rects: readonly { x: number; y: number; w: number; h: 
  * 글 영역과 함께 스크롤된다(위로 그만큼 옮겨 그린다).
  */
 export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
-  const { path, articleRef, scrollTop, scrollHeight, zoom, mode, rectsOf, boxRequest, highlights, overlays } = props
-  const articleWidth = articleRef.current?.clientWidth ?? 0
+  const { path, articleRef, scrollHeight, zoom, mode, rectsOf, boxRequest, highlights, overlays } = props
+  // 쓰기 층 폭: 가로로 굴러가는 종이 전체(보이는 폭보다 넓을 수 있다)
+  const articleWidth = Math.max(articleRef.current?.scrollWidth ?? 0, articleRef.current?.clientWidth ?? 0)
   const paper = markdownPaperOf(articleRef.current, zoom)
   const pageHeight = Math.max(scrollHeight / paper.scale, 1)
   const pageSizes = useMemo(() => [[MARKDOWN_PAPER_WIDTH, pageHeight] as const], [pageHeight])
-  const layoutOf = (page: number) => (page === 0 ? { top: 0, left: paper.left, width: paper.width } : undefined)
+  const marginWriting = props.marginWriting === true
+  const marginPx = marginWriting ? MARKDOWN_MARGIN_WIDTH * paper.scale : 0
+  const layoutOf = (page: number) => (page === 0 ? { top: paper.top, left: paper.left + paper.scrollLeft, width: paper.width, marginLeft: marginPx, marginRight: marginPx } : undefined)
 
   // 박스 메모: 이 문서의 것만, 형광펜 사각형은 글자 위치에서 다시 얻는다
   const [draftBox, setDraftBox] = useState<PersistentPdfHighlight | null>(null)
@@ -178,10 +196,35 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
   useEffect(() => { if (mode !== 'edit') setSelectedOverlay(null) }, [mode])
   const [boxFormatSlot, setBoxFormatSlot] = useState<HTMLDivElement | null>(null)
 
+  // 쓰기 층·형광펜 층을 글과 같은 프레임에 옮긴다: 스크롤 값을 React 상태로 거치면 한두 프레임 늦게 따라온다(PDF 는 글과 한 몸으로 스크롤).
+  // 스크롤 이벤트에서 바로 transform 을 쓰고, 렌더 뒤에도 한 번 맞춘다
+  const marksRef = useRef<SVGSVGElement | null>(null)
+  const surfaceRef = useRef<HTMLDivElement | null>(null)
+  const followScroll = useCallback(() => {
+    const top = articleRef.current?.scrollTop ?? 0
+    const left = articleRef.current?.scrollLeft ?? 0
+    const transform = `translate(${-left}px, ${-top}px)`
+    if (marksRef.current !== null) marksRef.current.style.transform = transform
+    if (surfaceRef.current !== null) surfaceRef.current.style.transform = transform
+  }, [articleRef])
+  useLayoutEffect(() => { followScroll() })
+  useLayoutEffect(() => {
+    const article = articleRef.current
+    if (article === null) return undefined
+    article.addEventListener('scroll', followScroll, { passive: true })
+    return () => article.removeEventListener('scroll', followScroll)
+  }, [articleRef, followScroll])
+
   const forwardWheel = (event: React.WheelEvent) => {
     if (event.ctrlKey) return
     const article = articleRef.current
-    if (article !== null) article.scrollTop += event.deltaY
+    if (article === null) return
+    // Shift+휠은 가로로(PDF 처럼)
+    if (event.shiftKey) article.scrollLeft += event.deltaY || event.deltaX
+    else {
+      article.scrollTop += event.deltaY
+      article.scrollLeft += event.deltaX
+    }
   }
 
   return (
@@ -189,7 +232,7 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
       {/* 형광펜: 쓰기 층과 따로, 글 바로 위에서 곱하기로 섞는다 — 종이만 물들고 글자는 검은색 그대로(PDF 와 같이 글자 밑으로).
           한 줄의 조각(굵은 글씨 등)은 하나로 이어 칠한다 */}
       <div className="markdown-mark-host" aria-hidden="true">
-        <svg className="markdown-box-marks" width={articleWidth} height={scrollHeight} style={{ transform: `translateY(${-scrollTop}px)` }}>
+        <svg className="markdown-box-marks" width={articleWidth} height={scrollHeight} ref={marksRef}>
           {[...memoMarks.map((memo) => ({ id: `memo:${memo.id}`, color: memo.color, rects: memo.rects })), ...boxMemos.map((memo) => ({ id: memo.id, color: memo.color, rects: memo.anchor.rects }))]
             .filter((mark) => mark.rects.length > 0)
             .map((mark) => (
@@ -197,12 +240,12 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
                 key={mark.id}
                 className="markdown-mark"
                 data-hl={mark.color}
-                d={roundedRectsPath(coalesceHighlightRects(mark.rects).map((rect) => ({ x: paper.left + rect.x * paper.scale, y: rect.y * paper.scale, w: rect.w * paper.scale, h: rect.h * paper.scale })))}
+                d={roundedRectsPath(coalesceHighlightRects(mark.rects).map((rect) => ({ x: paper.left + paper.scrollLeft + rect.x * paper.scale, y: paper.top + rect.y * paper.scale, w: rect.w * paper.scale, h: rect.h * paper.scale })))}
               />
             ))}
           {regionMarks.map((mark) => {
-            const x = paper.left + mark.rect.x * paper.scale - 4
-            const y = mark.rect.y * paper.scale - 4
+            const x = paper.left + paper.scrollLeft + mark.rect.x * paper.scale - 4
+            const y = paper.top + mark.rect.y * paper.scale - 4
             const w = mark.rect.w * paper.scale + 8
             const h = mark.rect.h * paper.scale + 8
             return (
@@ -215,7 +258,14 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
         </svg>
       </div>
       <div className="markdown-write-host" onWheel={forwardWheel} data-markdown-edit={mode === 'edit' || undefined}>
-        <div className="markdown-write-surface" style={{ width: articleWidth, height: scrollHeight, transform: `translateY(${-scrollTop}px)` }}>
+        <div className="markdown-write-surface" ref={surfaceRef} style={{ width: articleWidth, height: scrollHeight }}>
+          {marginWriting ? (
+            // 확장된 종이: 종이 좌우 옆으로 이어지는 옅은 여백(종이가 끝나는 자리는 점선)
+            <>
+              <div className="markdown-margin-paper markdown-margin-paper-left" aria-hidden="true" style={{ top: 0, left: paper.left + paper.scrollLeft - marginPx, width: marginPx, height: scrollHeight }} />
+              <div className="markdown-margin-paper markdown-margin-paper-right" aria-hidden="true" style={{ top: 0, left: paper.left + paper.scrollLeft + paper.width, width: marginPx, height: scrollHeight }} />
+            </>
+          ) : null}
           {boxMemos.length > 0 ? (
             <MemoFormatSlotContext.Provider value={boxFormatSlot}>
               <PdfBoxMemos
@@ -245,6 +295,7 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
               width={articleWidth}
               height={scrollHeight}
               editMode={mode === 'edit'}
+              marginWriting={marginWriting}
               tool={overlayTool}
               style={overlayStyle}
               onAdd={props.onOverlayAdd}
