@@ -148,6 +148,8 @@
 .doc-strip-swatch::before { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-strong) 25%, transparent); }
 /* 고른 색: 가는 고리 하나(틈은 띠 바탕) */
 .doc-strip-swatch-on::after { box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 3.5px var(--text-strong); }
+/* 올리면 고르지 않은 색에도 옅은 고리 */
+.doc-strip-swatch:not(.doc-strip-swatch-on):hover::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 3.5px color-mix(in srgb, var(--text-strong) 30%, transparent); pointer-events: none; }
 .doc-strip-swatch-custom { background: var(--swatch-rainbow); }
 .doc-strip-swatch-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 /* 분절 묶음(.tb-seg)과 그 단추(.tb-seg-btn)의 모양은 toolbar-redesign.css 가 첫째 줄과 함께 정한다. 안에 그리는 선만 여기서 */

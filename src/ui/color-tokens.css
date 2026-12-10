@@ -149,8 +149,10 @@
 }
 
 /* 도구줄 「현재 도구」: 떠 있는 흰 칸(쪽 배치 켜진 칸과 같은 모양). 어두운 화면은 글자색을 18% 섞은 칸 */
-:root { --tb-current-bg: #fff; --tb-current-shadow: 0 1px 2px rgb(0 0 0 / 22%), 0 0 0 .5px rgb(0 0 0 / 12%); }
+:root { --tb-current-bg: #fff; --tb-current-shadow: 0 1px 2px rgb(0 0 0 / 22%), 0 0 0 .5px rgb(0 0 0 / 12%); --tb-current-shadow-hover: 0 1px 3px rgb(0 0 0 / 30%), 0 0 0 .5px rgb(0 0 0 / 18%); }
 :root[data-theme='dark'] { --tb-current-bg: color-mix(in srgb, var(--text-strong) 18%, var(--chrome)); }
 /* 도구 아이콘의 색: 펜 기본 빨강 · 박스 메모 노랑 · 지우개 분홍(밝은 화면 / 어두운 화면) */
 :root { --tool-pen: #d9363e; --tool-memo: #fde9a6; --tool-erase: #f3c4cf; }
 :root[data-theme='dark'] { --tool-memo: #d9b54a; --tool-erase: #d99aaa; }
+/* 흰 바탕(떠 있는 카드 · 「⋯」 판) 위에서는 흰 칩이 묻히지 않게 테두리를 1px 로 */
+:root:not([data-theme='dark']) :is(.topbar-toolbar-host[data-floating], .pane-toolbar-more-panel) { --tb-current-shadow: 0 1px 2px rgb(0 0 0 / 16%), 0 0 0 1px rgb(0 0 0 / 13%); --tb-current-shadow-hover: 0 1px 3px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 18%); }
