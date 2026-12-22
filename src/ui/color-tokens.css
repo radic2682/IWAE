@@ -157,4 +157,4 @@
 :root { --tool-pen: #d9363e; --tool-memo: #fde9a6; --tool-erase: #f3c4cf; }
 :root[data-theme='dark'] { --tool-memo: #d9b54a; --tool-erase: #d99aaa; }
 /* 흰 바탕(떠 있는 카드 · 「⋯」 판) 위에서는 흰 칩이 묻히지 않게 테두리를 1px 로 */
-:root:not([data-theme='dark']) :is(.topbar-toolbar-host[data-floating], .pane-toolbar-more-panel) { --tb-current-shadow: 0 1px 2px rgb(0 0 0 / 16%), 0 0 0 1px rgb(0 0 0 / 13%); --tb-current-shadow-hover: 0 1px 3px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 18%); }
+:root:not([data-theme='dark']) .topbar-toolbar-host[data-floating] { --tb-current-shadow: 0 1px 2px rgb(0 0 0 / 16%), 0 0 0 1px rgb(0 0 0 / 13%); --tb-current-shadow-hover: 0 1px 3px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 18%); }

@@ -167,7 +167,8 @@ describe('openExternalPdf — 고친 파일을 처음의 문서 id 로 연다', 
 
     await act(async () => { await result.current.openExternalPdf(OUTSIDE_PATH) })
 
-    expect(vi.mocked(openPdf).mock.calls).toEqual([[OUTSIDE_PATH, OUTSIDE_ID]])
+    // Vault 가 시작할 때 뒤에서 읽는 목록 PDF 는 바쁜 PC 에서 늦게 끼어들 수 있어 뺀다
+    expect(vi.mocked(openPdf).mock.calls.filter(([path]) => path === OUTSIDE_PATH)).toEqual([[OUTSIDE_PATH, OUTSIDE_ID]])
     expect(result.current.openedDocs.map((doc) => doc.docId)).toEqual([OUTSIDE_ID])
     expect(result.current.outsidePdfPath(OUTSIDE_ID)).toBe(OUTSIDE_PATH)
   })

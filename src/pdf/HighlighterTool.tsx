@@ -10,17 +10,19 @@ import { DocFormatStrip, StripSep, StripToggle } from './PdfOverlayPalette'
  * 문서 도구줄의 형광펜(PDF·Markdown 공통): 누르면 형광펜 모드. 색과 지우개는 다른 도구처럼
  * 도구줄 아래 서식 띠(HighlighterStrip)에 나온다.
  */
-export function HighlighterToolbarControl({ active, onActiveChange, buttonClassName }: {
+export function HighlighterToolbarControl({ active, onActiveChange, buttonClassName, showName = false }: {
   readonly active: boolean
   readonly onActiveChange: (active: boolean) => void
   readonly buttonClassName: string
+  /** 그림 옆에 이름을 붙인다 */
+  readonly showName?: boolean
 }) {
   const [, setTool] = useHighlightTool()
   return (
     <div className="pane-highlighter" role="group" aria-label={t('형광펜')}>
       <button
         type="button"
-        className={`${buttonClassName}${active ? ' toolbar-tool-btn-active tb-current' : ''}`}
+        className={`${buttonClassName}${showName ? ' tb-named' : ''}${active ? ' toolbar-tool-btn-active tb-current' : ''}`}
         aria-label={t('형광펜')}
         title={t('형광펜')}
         aria-pressed={active}
@@ -31,6 +33,7 @@ export function HighlighterToolbarControl({ active, onActiveChange, buttonClassN
         }}
       >
         <LiveHighlighterIcon size={17} />
+        {showName ? <span className="tb-name">{t('형광펜')}</span> : null}
       </button>
     </div>
   )

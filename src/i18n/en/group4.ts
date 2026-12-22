@@ -251,7 +251,6 @@ export const GROUP_4: Readonly<Record<string, string>> = {
   '새 오른쪽 칸으로 이동': 'Move to new pane on the right',
   '칸이 너무 작습니다': 'The pane is too small',
   '칸은 {max}개까지입니다': 'At most {max} {max|pane|panes}',
-  '직접 나눈 배치': 'Custom layout',
   '노트를 불러올 수 없습니다': 'Cannot load the note',
   '문서를 불러올 수 없습니다. 사이드바에서 문서를 다시 연결하세요': 'Cannot load the document. Relink it from the sidebar',
   'Vault를 여는 중…': 'Opening vault…',

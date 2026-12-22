@@ -922,8 +922,10 @@ describe('App — PDF 보기 옵션', () => {
   it('두 장·넘겨 보기와 배경(야간)을 이 PC에 기억한다', () => {
     localStorage.removeItem('iwae:pdf-view')
     render(<App developmentPreview />)
-    fireEvent.click(screen.getByRole('button', { name: '두 장 보기' }))
-    fireEvent.click(screen.getByRole('button', { name: '연속 보기' }))
+    fireEvent.click(screen.getByRole('button', { name: '보기' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '두 장 보기' }))
+    fireEvent.click(screen.getByRole('button', { name: '보기' }))
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '연속 보기' }))
     fireEvent.click(screen.getByRole('button', { name: '배경 모드' }))
     fireEvent.click(screen.getByRole('radio', { name: '야간' }))
     expect(JSON.parse(localStorage.getItem('iwae:pdf-view') ?? '{}')).toEqual({ spread: 'double', continuous: false, invert: true, tone: 'none' })
@@ -936,7 +938,8 @@ describe('App — PDF 화면 나누기', () => {
   it('위 줄에서 배치를 고르면 같은 PDF 를 여러 칸으로 보고, 누른 칸이 막대가 다루는 칸이 된다', () => {
     const view = render(<App developmentPreview />)
     expect(view.container.querySelectorAll('.pdf-split-cell')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: '화면 나누기' }))
+    fireEvent.click(screen.getByRole('button', { name: '보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '화면 나누기' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /위 둘 · 아래 하나/ }))
     const cells = view.container.querySelectorAll<HTMLElement>('.pdf-split-cell')
     expect(cells).toHaveLength(3)
@@ -947,7 +950,8 @@ describe('App — PDF 화면 나누기', () => {
     expect(view.container.querySelectorAll<HTMLElement>('.pdf-split-cell')[2]!.classList.contains('pdf-split-cell-focused')).toBe(true)
     // 칸마다 같은 PDF 하나
     expect(view.container.querySelectorAll('.pdf-split-cell [data-pdf-pane]')).toHaveLength(3)
-    fireEvent.click(screen.getByRole('button', { name: '화면 나누기' }))
+    fireEvent.click(screen.getByRole('button', { name: '보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '화면 나누기' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: '한 화면' }))
     expect(view.container.querySelectorAll('.pdf-split-cell')).toHaveLength(1)
   })

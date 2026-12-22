@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { HighlighterStrip } from '../../pdf/HighlighterTool'
-import { PaneToolbar } from './PaneToolbar'
+import { PaneToolbar, type ReaderPaneToolMode } from './PaneToolbar'
 import { freshPaneToolbarMemory, paneToolbarMemoryKeys, prunePaneToolbarMemory, readPaneToolbarMemory, resetPaneToolbarMemory, writePaneToolbarMemory } from './paneToolbarMemory'
 import { PaneIdContext } from './workspaceContext'
 import { TopBarToolbarContext } from '../topBarToolbar'
@@ -158,24 +158,64 @@ describe('PaneToolbar', () => {
     host.remove()
   })
 
-  it('현재 도구는 꽉 찬 칸(tb-current), 연속 보기 · 여백 필기는 점(tb-toggle-on), 쪽 보기는 묶음 안 칩(tb-seg-on)', () => {
-    const props = { kind: 'pdf' as const, onModeChange: vi.fn(), pageLayout: { spread: 'double' as const, continuous: true }, onPageLayoutChange: vi.fn(), marginWriting: true, onMarginWritingChange: vi.fn() }
-    const { rerender } = render(<PaneToolbar {...props} mode="text" />)
+  it('현재 도구는 꽉 찬 칸(tb-current). 메뉴 안에 켜 둔 여백 필기 · 화면 나누기는 메뉴 단추에 점(tb-toggle-on)으로 보인다', () => {
+    const props = { kind: 'pdf' as const, onModeChange: vi.fn(), pageLayout: { spread: 'double' as const, continuous: true }, onPageLayoutChange: vi.fn(), onInsertImages: vi.fn(), onMarginWritingChange: vi.fn(), onSplitLayoutChange: vi.fn() }
+    const { rerender } = render(<PaneToolbar {...props} mode="text" splitLayout="single" />)
+    const dot = (name: string) => screen.getByRole('button', { name }).classList.contains('tb-toggle-on')
+    expect([dot('넣기'), dot('보기')]).toEqual([false, false])
     fireEvent.click(screen.getByRole('button', { name: '펜' }))
-    rerender(<PaneToolbar {...props} mode="edit" />)
+    rerender(<PaneToolbar {...props} mode="edit" marginWriting splitLayout="cols2" />)
     expect(screen.getByRole('button', { name: '펜' }).classList.contains('tb-current')).toBe(true)
     expect(screen.getByRole('button', { name: '글 상자' }).classList.contains('tb-current')).toBe(false)
-    expect(screen.getByRole('button', { name: '두 장 보기' }).classList.contains('tb-seg-on')).toBe(true)
-    expect(screen.getByRole('button', { name: '한 장 보기' }).classList.contains('tb-seg-on')).toBe(false)
-    expect(screen.getByRole('button', { name: '연속 보기' }).classList.contains('tb-toggle-on')).toBe(true)
-    expect(screen.getByRole('button', { name: '여백 필기' }).classList.contains('tb-toggle-on')).toBe(true)
+    expect([dot('넣기'), dot('보기')]).toEqual([true, true])
   })
 
-  it('도구 순서: 손 · 선택 · 캡처 | 형광펜 · 박스 메모 · 글 상자 · 펜 · 지우개 | 표시 | 쪽 배치 · 화면 나누기 · 쪽 편집 | 출처 · 복사 · 인쇄', () => {
-    const { container } = render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} onPrint={vi.fn()} onOpenSources={vi.fn()} onCopyFile={vi.fn()} onEditPages={vi.fn()} cleanView onCleanViewChange={vi.fn()} pageLayout={{ spread: 'single', continuous: true }} onPageLayoutChange={vi.fn()} splitLayout="single" onSplitLayoutChange={vi.fn()} />)
-    const names = [...container.querySelectorAll('button')].map((element) => element.getAttribute('aria-label')).filter((name) => name !== null)
-    const wanted = ['손 도구', '텍스트 선택', '영역 캡처', '형광펜', '박스 메모', '글 상자', '펜', '그리기 도구 고르기', '지우개', '표시', '한 장 보기', '두 장 보기', '세 장 보기', '연속 보기', '화면 나누기', '쪽 편집', '원본 출처', 'PDF 파일 복사', '인쇄']
-    expect(names.filter((name) => wanted.includes(name))).toEqual(wanted)
+  it('도구 순서: 손 · 선택 · 캡처 | 형광펜 · 메모 · 글 상자 · 펜 · 지우개 | 넣기 · 표시 · 보기 · ⋯. 쓰는 도구와 메뉴에는 이름이 보인다', () => {
+    const { container } = render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} onPrint={vi.fn()} onOpenSources={vi.fn()} sourceCount={2} onCopyFile={vi.fn()} onEditPages={vi.fn()} onInsertImages={vi.fn()} onMarginWritingChange={vi.fn()} cleanView onCleanViewChange={vi.fn()} pageLayout={{ spread: 'single', continuous: true }} onPageLayoutChange={vi.fn()} splitLayout="single" onSplitLayoutChange={vi.fn()} />)
+    expect([...container.querySelectorAll('button')].map((element) => [element.getAttribute('aria-label'), element.textContent])).toEqual([
+      ['손 도구', ''], ['텍스트 선택', ''], ['영역 캡처', ''],
+      ['형광펜', '형광펜'], ['박스 메모', '메모'], ['글 상자', '글 상자'], ['펜', '펜'], ['그리기 도구 고르기', ''], ['지우개', '지우개'],
+      ['넣기', '넣기'], ['표시', '표시'], ['보기', '보기'], ['도구 더 보기', ''],
+    ])
+    fireEvent.click(screen.getByRole('button', { name: '도구 더 보기' }))
+    expect(screen.getAllByRole('menuitem').map((item) => item.querySelector('.app-context-label')?.textContent)).toEqual(['쪽 편집', '원본 출처 (2)', 'PDF 파일 복사', '인쇄'])
+  })
+
+  it('메뉴 단추를 다시 누르면 메뉴가 닫힌다(닫혔다가 그 누름으로 다시 열리지 않는다)', () => {
+    render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} cleanView={false} onCleanViewChange={vi.fn()} />)
+    const button = screen.getByRole('button', { name: '표시' })
+    fireEvent.click(button)
+    expect(screen.getByRole('menu', { name: '표시' })).toBeDefined()
+    fireEvent.pointerDown(button)
+    fireEvent.click(button)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('「보기 ▾」: 쪽 배치를 고르고, 「화면 나누기」 는 배치 그림 목록을 연다', () => {
+    const onPageLayoutChange = vi.fn()
+    const onSplitLayoutChange = vi.fn()
+    render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} pageLayout={{ spread: 'single', continuous: true }} onPageLayoutChange={onPageLayoutChange} splitLayout="single" onSplitLayoutChange={onSplitLayoutChange} />)
+    fireEvent.click(screen.getByRole('button', { name: '보기' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '두 장 보기' }))
+    expect(onPageLayoutChange).toHaveBeenCalledWith({ spread: 'double', continuous: true })
+    fireEvent.click(screen.getByRole('button', { name: '보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '화면 나누기' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /위 둘/u }))
+    expect(onSplitLayoutChange).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('「넣기 ▾」 의 그림 넣기는 파일 고르기를 열고, 고른 그림을 넘긴다', () => {
+    const onInsertImages = vi.fn()
+    const { container } = render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} onInsertImages={onInsertImages} />)
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    const open = vi.spyOn(input, 'click')
+    fireEvent.click(screen.getByRole('button', { name: '넣기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '그림 넣기' }))
+    expect(open).toHaveBeenCalledTimes(1)
+    const file = new File(['x'], 'a.png', { type: 'image/png' })
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(onInsertImages).toHaveBeenCalledWith([file])
   })
 
   it('편집 도구 이름은 title 에 이름만, 단축키는 aria-keyshortcuts 로(말풍선이 키 모양으로 그린다)', () => {
@@ -185,7 +225,7 @@ describe('PaneToolbar', () => {
     expect(pen.getAttribute('aria-keyshortcuts')).toBe('P')
   })
 
-  it('편집 도구: 글 상자 · 그리기(마지막 도구) ▾ · 지우개. 다시 누르면 텍스트로. 쪽 편집 단추는 따로', () => {
+  it('편집 도구: 글 상자 · 그리기(마지막 도구) ▾ · 지우개. 다시 누르면 텍스트로. 쪽 편집은 「⋯」 에', () => {
     const onModeChange = vi.fn()
     const onEditPages = vi.fn()
     const { rerender } = render(<PaneToolbar kind="pdf" mode="text" onModeChange={onModeChange} onEditPages={onEditPages} />)
@@ -200,7 +240,8 @@ describe('PaneToolbar', () => {
     expect(screen.getByRole('button', { name: '네모' })).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: '네모' }))
     expect(onModeChange).toHaveBeenLastCalledWith('text')
-    fireEvent.click(screen.getByRole('button', { name: '쪽 편집' }))
+    fireEvent.click(screen.getByRole('button', { name: '도구 더 보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '쪽 편집' }))
     expect(onEditPages).toHaveBeenCalledTimes(1)
   })
 
@@ -354,10 +395,10 @@ describe('PaneToolbar', () => {
 
 describe('PaneToolbar — 떠 있는 도구줄 카드 안에서의 접기', () => {
   const widths = { scrollWidth: 600, clientWidth: 300 } as const
-  const tree = (floating: boolean) => (
+  const tree = (floating: boolean, onModeChange: (mode: ReaderPaneToolMode) => void = vi.fn()) => (
     <div className="topbar-toolbar-host" data-testid="card" data-floating={floating ? '' : undefined}>
       <div className="pane-toolbar topbar-toolbar-slot">
-        <PaneToolbar kind="markdown" mode="text" onModeChange={vi.fn()} query="" onQueryChange={vi.fn()} />
+        <PaneToolbar kind="markdown" mode="text" onModeChange={onModeChange} query="" onQueryChange={vi.fn()} />
       </div>
     </div>
   )
@@ -371,14 +412,15 @@ describe('PaneToolbar — 떠 있는 도구줄 카드 안에서의 접기', () =
     vi.unstubAllGlobals()
   })
 
-  it('아무리 좁아도 단추가 반쯤 잘려 보이지 않는다: 읽기 도구(손 · 글 · 영역 · 형광펜)까지 통째로 「⋯」 로 접히고 메뉴에서 그대로 쓴다', () => {
-    render(tree(false))
+  it('아무리 좁아도 단추가 반쯤 잘려 보이지 않는다: 읽기 도구(손 · 글 · 영역 · 형광펜)까지 통째로 「⋯」 로 접히고 메뉴에서 이름과 함께 그대로 쓴다', () => {
+    const onModeChange = vi.fn()
+    render(tree(false, onModeChange))
     expect(screen.queryByRole('button', { name: '손 도구' })).toBeNull()
     expect(screen.queryByRole('button', { name: '형광펜' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '도구 더 보기' }))
-    const menu = screen.getByRole('menu', { name: '도구 더 보기' })
-    expect(menu.querySelector('[aria-label="손 도구"]')).not.toBeNull()
-    expect(menu.querySelector('[aria-label="형광펜"]')).not.toBeNull()
+    expect(screen.getAllByRole('menuitem').map((item) => item.querySelector('.app-context-label')?.textContent)).toEqual(['손 도구', '텍스트 선택', '영역 캡처', '형광펜', '박스 메모', '글 상자', '펜', '선', '화살표', '네모', '동그라미', '가리기', '지우개'])
+    fireEvent.click(screen.getByRole('menuitem', { name: '형광펜' }))
+    expect(onModeChange).toHaveBeenCalledWith('highlight')
   })
 
   it('붙어 있으면 넘치는 만큼 「⋯」 로 접는다', () => {
@@ -433,24 +475,38 @@ describe('PaneToolbar 파일 복사 단추 이름', () => {
   )
 
   it('PDF 는 「PDF 파일 복사」, 그 밖의 문서는 형식과 상관없는 「파일 복사」', () => {
+    const names = () => {
+      fireEvent.click(screen.getByRole('button', { name: '도구 더 보기' }))
+      return screen.getAllByRole('menuitem').map((item) => item.textContent)
+    }
     const pdf = render(toolbar('pdf'))
-    expect(screen.getByRole('button', { name: 'PDF 파일 복사' })).toBeDefined()
+    expect(names()).toEqual(['PDF 파일 복사'])
     pdf.unmount()
     render(toolbar('markdown'))
-    expect(screen.getByRole('button', { name: '파일 복사' })).toBeDefined()
-    expect(screen.queryByRole('button', { name: 'PDF 파일 복사' })).toBeNull()
+    expect(names()).toEqual(['파일 복사'])
   })
+})
 
-describe('PaneToolbar — 여백 필기 단추', () => {
-  it('단추를 누르면 켜고 끈다(aria-pressed)', () => {
+describe('PaneToolbar — 여백 필기', () => {
+  it('PDF 는 「넣기 ▾」 안에서 켜고 끈다', () => {
     const onChange = vi.fn()
-    const view = render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} marginWriting={false} onMarginWritingChange={onChange} />)
+    render(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} onInsertImages={vi.fn()} marginWriting onMarginWritingChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: '넣기' }))
+    const item = screen.getByRole('menuitemcheckbox', { name: '여백 필기' })
+    expect(item.getAttribute('aria-checked')).toBe('true')
+    expect(item.getAttribute('title')).toContain('앱 안에서만')
+    fireEvent.click(item)
+    expect(onChange).toHaveBeenCalledWith(false)
+  })
+  it('그림을 넣을 수 없는 문서(Markdown)는 단추로 바로 켜고 끈다(aria-pressed)', () => {
+    const onChange = vi.fn()
+    const view = render(<PaneToolbar kind="markdown" mode="text" onModeChange={vi.fn()} marginWriting={false} onMarginWritingChange={onChange} />)
     const button = screen.getByRole('button', { name: '여백 필기' })
     expect(button.getAttribute('aria-pressed')).toBe('false')
     expect(button.getAttribute('title')).toContain('앱 안에서만')
     fireEvent.click(button)
     expect(onChange).toHaveBeenCalledWith(true)
-    view.rerender(<PaneToolbar kind="pdf" mode="text" onModeChange={vi.fn()} marginWriting onMarginWritingChange={onChange} />)
+    view.rerender(<PaneToolbar kind="markdown" mode="text" onModeChange={vi.fn()} marginWriting onMarginWritingChange={onChange} />)
     expect(screen.getByRole('button', { name: '여백 필기' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: '여백 필기' }))
     expect(onChange).toHaveBeenLastCalledWith(false)
@@ -459,5 +515,4 @@ describe('PaneToolbar — 여백 필기 단추', () => {
     render(<PaneToolbar kind="markdown" mode="text" onModeChange={vi.fn()} />)
     expect(screen.queryByRole('button', { name: '여백 필기' })).toBeNull()
   })
-})
 })

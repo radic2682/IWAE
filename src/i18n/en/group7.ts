@@ -285,7 +285,6 @@ export const GROUP_7: Readonly<Record<string, string>> = {
   '옆에 노트 닫기': 'Close note beside',
   '열 수 있는 노트가 없습니다': 'There is no note to open',
   '배치': 'Layout',
-  '배치: 열린 탭을 이 모양으로 다시 놓습니다': 'Layout: rearrange the open tabs into this shape',
   '배치: {name}': 'Layout: {name}',
   '읽기': 'Reading',
   '문서 · 노트': 'Document · Note',

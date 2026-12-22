@@ -16,7 +16,8 @@ interface ReaderToolbarProps {
   readonly className?: string
   readonly toolsClassName?: string
   readonly buttonClassName?: string
-  readonly showLabels?: boolean
+  /** 그림 옆에 붙일 이름. 준 도구만 이름이 보인다 */
+  readonly names?: Partial<Record<Exclude<ReaderPrimaryMode, 'idle'>, string>>
 }
 
 const TOOL_DEFINITIONS = {
@@ -39,7 +40,7 @@ export function ReaderToolbar({
   className = '',
   toolsClassName = '',
   buttonClassName = '',
-  showLabels = false,
+  names,
 }: ReaderToolbarProps) {
   const searchEnabled = query !== undefined && onQueryChange !== undefined
   return (
@@ -75,11 +76,12 @@ export function ReaderToolbar({
           const definition = TOOL_DEFINITIONS[mode]
           const label = t(modeLabels?.[mode] ?? definition.label)
           const active = state.primary === mode
+          const name = names?.[mode]
           return (
             <button
               key={mode}
               type="button"
-              className={`reader-tool-button${buttonClassName ? ` ${buttonClassName}` : ''}${active ? ' reader-tool-button-active toolbar-tool-btn-active tb-current' : ''}`}
+              className={`reader-tool-button${buttonClassName ? ` ${buttonClassName}` : ''}${name === undefined ? '' : ' tb-named'}${active ? ' reader-tool-button-active toolbar-tool-btn-active tb-current' : ''}`}
               aria-label={label}
               title={label}
               data-tour={mode === 'region-select' ? 'region-capture' : undefined}
@@ -91,7 +93,7 @@ export function ReaderToolbar({
               }}
             >
               {definition.icon(active)}
-              {showLabels ? <span className="pdf-compact-tool-label">{label}</span> : null}
+              {name === undefined ? null : <span className="tb-name">{name}</span>}
             </button>
           )
         })}

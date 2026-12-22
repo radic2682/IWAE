@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { PDF_SPLIT_LAYOUTS, pdfSplitLayout, type PdfSplitLayout, type PdfSplitLayoutId } from '../../core/pdfSplit'
-import type { LayoutPresetDef, LayoutPresetId } from '../workspace/layoutPresets'
 import type { PdfSpread } from '../../core/pdfViewPrefs'
 import { t } from '../../i18n'
 import { useMenuKeyboard } from '../../ui/useMenuKeyboard'
-import { ContextMenu } from '../../ui/ContextMenu'
-import { ContinuousIcon, HideMarksIcon, OnePageIcon, PenCaretIcon, ShowIcon, ShowOpenNotesIcon, SplitScreenIcon, ThreePagesToolIcon, TwoPagesIcon } from '../../ui/icons/toolIcons'
+import type { ContextMenuEntry } from '../../ui/ContextMenu'
+import { useStableCallback } from '../../ui/useStableCallback'
+import { ContinuousIcon, HideMarksIcon, OnePageIcon, ShowIcon, ShowOpenNotesIcon, SplitScreenIcon, ThreePagesToolIcon, TwoPagesIcon } from '../../ui/icons/toolIcons'
 
 export interface PdfPageLayout {
   readonly spread: PdfSpread
@@ -77,139 +77,105 @@ export function SplitLayoutIcon({ layout, size = 16 }: { readonly layout: PdfSpl
   )
 }
 
-/** PDF 위 줄의 쪽 배치: 한 장·두 장·세 장은 하나만 고르는 묶음(고른 것이 떠 보인다), 연속 보기는 켜고 끄는 단추 */
-export function PdfPageLayoutButtons({ layout, onChange, buttonClassName }: {
-  readonly layout: PdfPageLayout
-  readonly onChange: (layout: PdfPageLayout) => void
-  readonly buttonClassName: string
+/** 쪽 배치 메뉴 항목: 한 장 · 두 장 · 세 장은 하나만 고르고, 연속 보기는 따로 켜고 끈다 */
+export function pageLayoutEntries(layout: PdfPageLayout, onChange: (layout: PdfPageLayout) => void): ContextMenuEntry[] {
+  const spread = (value: PdfSpread, label: string, icon: ReactNode): ContextMenuEntry => ({ key: value, icon, label, check: layout.spread === value, onSelect: () => onChange({ ...layout, spread: value }) })
+  return [
+    { key: 'layout-title', note: t('쪽 배치') },
+    spread('single', t('한 장 보기'), <OnePageIcon size={16} />),
+    spread('double', t('두 장 보기'), <TwoPagesIcon size={16} />),
+    spread('triple', t('세 장 보기'), <ThreePagesToolIcon size={16} />),
+    { key: 'layout-sep', separator: true },
+    { key: 'continuous', icon: <ContinuousIcon size={16} />, label: t('연속 보기'), check: layout.continuous, toggle: true, onSelect: () => onChange({ ...layout, continuous: !layout.continuous }) },
+  ]
+}
+
+/** 「보기 ▾」 단추에 그릴 쪽 배치 그림 */
+export function pageLayoutIcon(spread: PdfSpread): ReactNode {
+  return spread === 'double' ? <TwoPagesIcon size={16} /> : spread === 'triple' ? <ThreePagesToolIcon size={16} /> : <OnePageIcon size={16} />
+}
+
+/** 화면 나누기 목록을 단추 아래(오른쪽 끝을 맞춰) 놓을 자리 */
+export function splitMenuPlace(button: HTMLElement): { readonly top: number; readonly right: number } {
+  const rect = button.getBoundingClientRect()
+  return { top: rect.bottom + 6, right: Math.max(window.innerWidth - rect.right, 8) }
+}
+
+/** 화면 나누기 배치 그림 목록. PDF 화면이 도구줄보다 위 층이라 창 맨 위 층에 띄운다 */
+export function PdfSplitMenu({ place, value, onChange, onClose, anchor }: {
+  readonly place: { readonly top: number; readonly right: number }
+  readonly value: PdfSplitLayoutId
+  readonly onChange: (id: PdfSplitLayoutId) => void
+  readonly onClose: () => void
+  /** 목록을 연 단추: 닫히면 초점이 돌아가고, 그것을 누르는 것은 바깥 누름으로 치지 않는다 */
+  readonly anchor: RefObject<HTMLElement | null>
 }) {
-  const button = (label: string, pressed: boolean, next: PdfPageLayout, icon: ReactNode, extraClass: string) => (
-    <button
-      type="button"
-      className={`${buttonClassName}${pressed ? ` toolbar-tool-btn-active ${extraClass}` : ''}`}
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      onClick={() => onChange(next)}
-    >
-      {icon}
-    </button>
-  )
-  return (
-    <div className="pdf-page-layout-tools" role="group" aria-label={t('쪽 배치')}>
-      <div className="tb-seg" role="group" aria-label={t('쪽 보기')}>
-        {button(t('한 장 보기'), layout.spread === 'single', { ...layout, spread: 'single' }, <OnePageIcon size={15} />, 'tb-seg-on')}
-        {button(t('두 장 보기'), layout.spread === 'double', { ...layout, spread: 'double' }, <TwoPagesIcon size={15} />, 'tb-seg-on')}
-        {button(t('세 장 보기'), layout.spread === 'triple', { ...layout, spread: 'triple' }, <ThreePagesToolIcon size={15} />, 'tb-seg-on')}
+  const menuRef = useRef<HTMLDivElement>(null)
+  const close = useStableCallback(onClose)
+  useEffect(() => {
+    const onDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && (anchor.current?.contains(event.target) || menuRef.current?.contains(event.target))) return
+      close()
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [anchor, close])
+  // 열리면 항목에 초점, ↑↓←→ · Home · End 로 옮기고, Esc 는 닫고 단추로 돌아간다
+  useMenuKeyboard({ open: true, menuRef, returnTo: anchor, onClose, grid: true })
+  return createPortal(
+    <div ref={menuRef} className="pdf-split-menu" role="menu" aria-label={t('화면 나누기')} style={{ top: place.top, right: place.right }}>
+      <div className="pdf-split-menu-head">{t('화면 나누기: 같은 PDF의 다른 쪽을 함께 봅니다')}</div>
+      <div className="pdf-split-menu-grid">
+        {PDF_SPLIT_LAYOUTS.map((layout) => (
+          <button
+            key={layout.id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={layout.id === value}
+            className={`pdf-split-menu-item${layout.id === value ? ' pdf-split-menu-item-active' : ''}`}
+            title={layout.label}
+            onClick={() => {
+              onChange(layout.id)
+              onClose()
+              anchor.current?.focus({ preventScroll: true })
+            }}
+          >
+            <SplitLayoutPreview layout={layout} />
+            <span>{layout.label}</span>
+          </button>
+        ))}
       </div>
-      {button(t('연속 보기'), layout.continuous, { ...layout, continuous: !layout.continuous }, <ContinuousIcon size={15} />, 'tb-toggle-on')}
-    </div>
+    </div>,
+    document.body,
   )
 }
 
-/** 화면 나누기 단추. 누르면 배치 그림 목록이 펼쳐진다 */
-export function PdfSplitPicker({
-  value, onChange, buttonClassName, layouts = PDF_SPLIT_LAYOUTS, label = t('화면 나누기'), head = t('화면 나누기: 같은 PDF의 다른 쪽을 함께 봅니다'), align = 'right', activeClassName = 'toolbar-tool-btn-active tb-toggle-on', shortcut, presets,
-}: {
-  /** 지금 배치. 예전 배치 중 어느 것과도 모양이 다르면(직접 나눈 칸) null */
-  readonly value: PdfSplitLayoutId | null
+/** 화면 나누기 단추(쪽 배치가 없는 Markdown). 누르면 배치 그림 목록이 펼쳐진다 */
+export function PdfSplitPicker({ value, onChange, buttonClassName }: {
+  readonly value: PdfSplitLayoutId
   readonly onChange: (id: PdfSplitLayoutId) => void
   readonly buttonClassName: string
-  /** 고를 수 있는 배치(앱 창 나누기는 좌우 배치만) */
-  readonly layouts?: readonly PdfSplitLayout[]
-  readonly label?: string
-  readonly head?: string
-  /** 목록을 단추 오른쪽 끝에 맞출지(도구줄), 왼쪽 끝에 맞출지(상단바 왼쪽) */
-  readonly align?: 'left' | 'right'
-  readonly activeClassName?: string
-  readonly shortcut?: string
-  /** 이름 붙은 배치(읽기·노트 왼쪽 …). 주면 배치 그림 아래에 「배치」 목록이 나온다 */
-  readonly presets?: { readonly presets: readonly LayoutPresetDef[]; readonly onApply: (id: LayoutPresetId) => void }
 }) {
-  // 펼친 목록은 창 맨 위 층에 띄운다(PDF 화면이 도구줄보다 위 층이라 그 안에 두면 가려진다)
-  const [open, setOpen] = useState<{ readonly top: number; readonly right?: number; readonly left?: number } | null>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<{ readonly top: number; readonly right: number } | null>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (open === null) return
-    const close = (event: PointerEvent) => {
-      if (event.target instanceof Node && (rootRef.current?.contains(event.target) || menuRef.current?.contains(event.target))) return
-      setOpen(null)
-    }
-    window.addEventListener('pointerdown', close, true)
-    return () => window.removeEventListener('pointerdown', close, true)
-  }, [open])
-  // 열리면 항목에 초점, ↑↓←→ · Home · End 로 옮기고, Esc 는 닫고 단추로 돌아간다
-  useMenuKeyboard({ open: open !== null, menuRef, returnTo: buttonRef, onClose: () => setOpen(null), grid: true })
-  const current = value === null ? null : pdfSplitLayout(value)
-  const split = value !== 'single'
   return (
-    <div className="pdf-split-picker" ref={rootRef}>
+    <div className="pdf-split-picker">
       <button
         ref={buttonRef}
         type="button"
-        className={`${buttonClassName}${split ? ` ${activeClassName}` : ''}`}
-        aria-label={label}
-        title={`${t('{label} (지금: {current})', { label, current: current === null ? t('직접 나눈 배치') : current.label })}${shortcut === undefined ? '' : ` ${shortcut}`}`}
+        className={`${buttonClassName}${value !== 'single' ? ' toolbar-tool-btn-active tb-toggle-on' : ''}`}
+        aria-label={t('화면 나누기')}
+        title={t('{label} (지금: {current})', { label: t('화면 나누기'), current: pdfSplitLayout(value).label })}
         aria-haspopup="menu"
-        aria-expanded={open !== null}
+        aria-expanded={place !== null}
         onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          setOpen((shown) => (shown !== null ? null : align === 'left'
-            ? { top: rect.bottom + 6, left: Math.max(rect.left, 8) }
-            : { top: rect.bottom + 6, right: Math.max(window.innerWidth - rect.right, 8) }))
+          const next = splitMenuPlace(event.currentTarget)
+          setPlace((shown) => (shown !== null ? null : next))
         }}
       >
         <SplitScreenIcon size={15} />
       </button>
-      {open !== null ? createPortal(
-        <div ref={menuRef} className="pdf-split-menu" role="menu" aria-label={label} style={{ top: open.top, ...(open.right === undefined ? { left: open.left } : { right: open.right }) }}>
-          <div className="pdf-split-menu-head">{head}</div>
-          <div className="pdf-split-menu-grid">
-            {layouts.map((layout) => (
-              <button
-                key={layout.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={layout.id === value}
-                className={`pdf-split-menu-item${layout.id === value ? ' pdf-split-menu-item-active' : ''}`}
-                title={layout.label}
-                onClick={() => {
-                  onChange(layout.id)
-                  setOpen(null)
-                  buttonRef.current?.focus({ preventScroll: true })
-                }}
-              >
-                <SplitLayoutPreview layout={layout} />
-                <span>{layout.label}</span>
-              </button>
-            ))}
-          </div>
-          {presets === undefined || presets.presets.length === 0 ? null : (
-            <div className="pdf-split-presets" role="group" aria-label={t('배치')}>
-              <div className="pdf-split-menu-head">{t('배치: 열린 탭을 이 모양으로 다시 놓습니다')}</div>
-              {presets.presets.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="menuitem"
-                  className="pdf-split-preset"
-                  onClick={() => {
-                    presets.onApply(preset.id)
-                    setOpen(null)
-                    buttonRef.current?.focus({ preventScroll: true })
-                  }}
-                >
-                  <span className="pdf-split-preset-name">{preset.label}</span>
-                  <span className="pdf-split-preset-hint">{preset.hint}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>,
-        document.body,
-      ) : null}
+      {place === null ? null : <PdfSplitMenu place={place} value={value} onChange={onChange} onClose={() => setPlace(null)} anchor={buttonRef} />}
     </div>
   )
 }
@@ -218,50 +184,14 @@ export function PdfSplitPicker({
 export type DisplayMode = 'all' | 'notes' | 'hide'
 
 /**
- * 「표시 ▾」 단추: 눈 + 「표시」 + 꼬리표. 누르면 모두 보기 · 열린 노트 것만(열린 노트 필터가 있는 PDF 만) · 숨기기 중 하나를 고르는 메뉴.
- * 깨끗이 보기(숨기기)와 열린 노트 표시만 보기를 한 단추로 합친 것이다. PDF·Markdown 이 같이 쓴다
+ * 「표시 ▾」 메뉴 항목: 모두 보기 · 열린 노트 것만(열린 노트 필터가 있는 PDF 만) · 숨기기 중 하나.
+ * 깨끗이 보기(숨기기)와 열린 노트 표시만 보기를 하나로 합친 것이다. PDF·Markdown 이 같이 쓴다
  */
-export function DisplayMenuButton({ mode, withNotes, onChange, buttonClassName }: {
-  readonly mode: DisplayMode
-  /** 「열린 노트 것만」 을 고를 수 있는가(열린 노트 표시만 보기를 가진 PDF) */
-  readonly withNotes: boolean
-  readonly onChange: (mode: DisplayMode) => void
-  readonly buttonClassName: string
-}) {
-  const [place, setPlace] = useState<{ x: number; y: number } | null>(null)
-  const entries = [
-    { key: 'all', icon: <ShowIcon size={16} />, label: t('모두 보기'), value: 'all' as const },
-    ...(withNotes ? [{ key: 'notes', icon: <ShowOpenNotesIcon size={16} />, label: t('열린 노트 것만'), value: 'notes' as const }] : []),
-    { key: 'hide', icon: <HideMarksIcon size={16} />, label: t('숨기기'), value: 'hide' as const },
+export function displayEntries(mode: DisplayMode, withNotes: boolean, onChange: (mode: DisplayMode) => void): ContextMenuEntry[] {
+  const entry = (value: DisplayMode, label: string, icon: ReactNode): ContextMenuEntry => ({ key: value, icon, label, check: value === mode, onSelect: () => onChange(value) })
+  return [
+    entry('all', t('모두 보기'), <ShowIcon size={16} />),
+    ...(withNotes ? [entry('notes', t('열린 노트 것만'), <ShowOpenNotesIcon size={16} />)] : []),
+    entry('hide', t('숨기기'), <HideMarksIcon size={16} />),
   ]
-  return (
-    <>
-      <button
-        type="button"
-        className={`${buttonClassName} tb-show`}
-        aria-label={t('표시')}
-        title={t('내 표시(형광펜, 메모, 책갈피) 보기')}
-        aria-haspopup="menu"
-        aria-expanded={place !== null}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          setPlace(place === null ? { x: rect.left, y: rect.bottom + 6 } : null)
-        }}
-      >
-        <ShowIcon size={16} />
-        <span>{t('표시')}</span>
-        <PenCaretIcon size={10} className="tb-caret" />
-      </button>
-      {place === null ? null : (
-        <ContextMenu
-          x={place.x}
-          y={place.y}
-          label={t('표시')}
-          autoFocus
-          onClose={() => setPlace(null)}
-          entries={entries.map((entry) => ({ key: entry.key, icon: entry.icon, label: entry.label, check: entry.value === mode, onSelect: () => onChange(entry.value) }))}
-        />
-      )}
-    </>
-  )
 }
