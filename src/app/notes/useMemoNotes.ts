@@ -722,7 +722,7 @@ export function useMemoNotes(
     const path = [...notesRef.current.keys()].find((key) => memoNoteTitleOf(key).toLowerCase() === wanted) ?? memoNotePath(title)
     const current = notesRef.current.get(path) ?? EMPTY_MEMO_NOTE
     const next = insertBlock(current, memoBlock(highlightId), current.blocks.length)
-    notesRef.current = new Map(notesRef.current).set(path, next)
+    // notesRef 는 putNote 가 바로 고친다(먼저 고치면 되돌리기의 「전」이 사라진다)
     if (next !== current) putNote(path, next)
   }, [putNote])
 
@@ -743,7 +743,6 @@ export function useMemoNotes(
     const path = found?.path ?? memoNotePath(title)
     const current = found?.note ?? EMPTY_MEMO_NOTE
     const next = change(current)
-    notesRef.current = new Map(notesRef.current).set(path, next)
     if (next !== current || found === null) putNote(path, next)
     return path
   }, [findNoteTitled, putNote])
