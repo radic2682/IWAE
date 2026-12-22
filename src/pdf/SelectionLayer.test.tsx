@@ -5,6 +5,7 @@ import type { Anchor } from '../core/anchor'
 import type { PageTextIndex } from '../core/textIndex'
 import type { PdfExcerptSelection } from '../core/pdfExcerpt'
 import * as visualTextHeight from './visualTextHeight'
+import { shownQuote } from './shownQuote'
 import { SelectionLayer, regionDragTooSmall, resizedRegion } from './SelectionLayer'
 
 const INDEX: PageTextIndex = {
@@ -289,6 +290,22 @@ describe('SelectionLayer', () => {
     expect(view.container.querySelectorAll('.selection-source-highlight')).toHaveLength(1)
     expect(view.container.querySelectorAll('.selection-search-highlight')).toHaveLength(1)
     expect(view.container.querySelector('.selection-search-highlight-active')).not.toBeNull()
+  })
+
+  it('검색 자리는 형광펜 위에 칠하고(지금 자리가 맨 위), 테두리는 따로 된 층에 둔다', () => {
+    const anchor: Anchor = {
+      docId: '0123456789ab', page: 2, coordSpace: 'pdfium-page',
+      rects: [{ x: 10, y: 10, w: 20, h: 10 }], charRange: [0, 2], quote: 'AB', prefix: '', suffix: '\r\nCD',
+    }
+    const view = mount({
+      persistentHighlights: [{ id: 'highlight-a', anchor, color: 'yellow' }],
+      searchHighlights: [{ id: 'now', rects: anchor.rects, active: true }, { id: 'other', rects: anchor.rects, active: false }],
+    })
+    const paths = [...view.container.querySelectorAll('.selection-mark-layer path')]
+    const kinds = paths.map((path) => path.getAttribute('data-search-highlight') ?? path.getAttribute('data-persistent-highlight'))
+    expect(kinds).toEqual(['highlight-a', 'other', 'now'])
+    expect(view.container.querySelectorAll('.selection-search-edge-layer .selection-search-edge')).toHaveLength(2)
+    expect(view.container.querySelectorAll('.selection-search-edge-layer .selection-search-edge-active')).toHaveLength(1)
   })
 
   it('검색·형광펜 마크 레이어를 텍스트 선택 레이어보다 먼저 렌더한다', () => {
@@ -686,6 +703,113 @@ describe('SelectionLayer — 손 도구·Ctrl+C', () => {
     fireEvent.keyDown(editor, { key: 'c', ctrlKey: true })
     expect(writeText).toHaveBeenCalledWith('AB')
     editor.remove()
+  })
+})
+
+describe('SelectionLayer — 한글 모드 복사·더블클릭', () => {
+  const sentence = 'Hi, 안녕하세요. Go'
+  const wordIndex: PageTextIndex = {
+    text: sentence,
+    chars: Array.from(sentence).map((c, i) => ({ c, x: 10 + i * 10, y: 10, w: 10, h: 10 })),
+  }
+  const click = (layer: HTMLElement, x: number, y: number) => {
+    fireEvent.pointerDown(layer, { button: 0, clientX: x, clientY: y, pointerId: 1 })
+    fireEvent.pointerUp(layer, { button: 0, clientX: x, clientY: y, pointerId: 1 })
+  }
+
+  it('한글 모드(key ㅊ, code KeyC)의 Ctrl+C 도 고른 글을 복사한다', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const view = mount()
+    const layer = view.getByTestId('selection-layer')
+    fireEvent.pointerDown(layer, { button: 0, clientX: 22, clientY: 22, pointerId: 1 })
+    fireEvent.pointerMove(layer, { clientX: 58, clientY: 22, pointerId: 1 })
+    fireEvent.pointerUp(layer, { button: 0, clientX: 58, clientY: 22, pointerId: 1 })
+    fireEvent.keyDown(window, { key: 'ㅊ', code: 'KeyC', ctrlKey: true })
+    expect(writeText).toHaveBeenCalledWith('AB')
+  })
+
+  it('새 글 고르기를 시작하면 남은 브라우저 선택을 걷어 PDF 선택이 복사된다', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const old = document.createElement('p')
+    old.textContent = '옛 글'
+    document.body.append(old)
+    window.getSelection()?.selectAllChildren(old)
+    const view = mount()
+    const layer = view.getByTestId('selection-layer')
+    fireEvent.pointerDown(layer, { button: 0, clientX: 22, clientY: 22, pointerId: 1 })
+    expect(window.getSelection()?.isCollapsed).toBe(true)
+    fireEvent.pointerMove(layer, { clientX: 58, clientY: 22, pointerId: 1 })
+    fireEvent.pointerUp(layer, { button: 0, clientX: 58, clientY: 22, pointerId: 1 })
+    fireEvent.keyDown(window, { key: 'c', code: 'KeyC', ctrlKey: true })
+    expect(writeText).toHaveBeenCalledWith('AB')
+    old.remove()
+  })
+
+  it('다른 편집기에서 고른 글은 바깥을 눌러도, 초점이 있는 동안 PDF 를 눌러도 지우지 않는다', () => {
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    editor.tabIndex = 0
+    editor.textContent = '메모 글'
+    document.body.append(editor)
+    const view = mount()
+    const layer = view.getByTestId('selection-layer')
+    // PDF 선택이 있는 상태
+    fireEvent.pointerDown(layer, { button: 0, clientX: 22, clientY: 22, pointerId: 1 })
+    fireEvent.pointerMove(layer, { clientX: 58, clientY: 22, pointerId: 1 })
+    fireEvent.pointerUp(layer, { button: 0, clientX: 58, clientY: 22, pointerId: 1 })
+    editor.focus()
+    window.getSelection()?.selectAllChildren(editor)
+    fireEvent.pointerDown(document.body)
+    expect(window.getSelection()?.toString()).toBe('메모 글')
+    fireEvent.pointerDown(layer, { button: 0, clientX: 22, clientY: 22, pointerId: 1 })
+    expect(window.getSelection()?.toString()).toBe('메모 글')
+    editor.remove()
+  })
+
+  it('더블클릭은 낱말(가장자리 문장부호 제외), 트리플클릭은 줄을 고른다', () => {
+    const onAnchorCreated = vi.fn()
+    const onSelectionChange = vi.fn()
+    const view = mount({ index: wordIndex, onAnchorCreated, onSelectionChange })
+    const layer = view.getByTestId('selection-layer')
+    // 글자 '안'(인덱스 4)은 x 50~60 → 화면 px(배율 2) 100~120
+    click(layer, 110, 30)
+    expect(onAnchorCreated).not.toHaveBeenCalled()
+    click(layer, 110, 30)
+    expect(onAnchorCreated).toHaveBeenLastCalledWith(expect.objectContaining({ quote: '안녕하세요' }))
+    expect(onSelectionChange).toHaveBeenLastCalledWith(expect.objectContaining({ anchor: expect.objectContaining({ quote: '안녕하세요' }) }))
+    click(layer, 110, 30)
+    expect(onAnchorCreated).toHaveBeenLastCalledWith(expect.objectContaining({ quote: sentence }))
+  })
+
+  it('형광펜 도구의 더블클릭은 낱말 형광펜을 만든다', () => {
+    const onPersistentHighlightCreated = vi.fn()
+    const view = mount({ index: wordIndex, mode: 'highlight', onPersistentHighlightCreated })
+    const layer = view.getByTestId('selection-layer')
+    click(layer, 30, 30)
+    click(layer, 30, 30)
+    expect(onPersistentHighlightCreated).toHaveBeenCalledTimes(1)
+    expect(onPersistentHighlightCreated.mock.calls[0]?.[0].anchor.quote).toBe('Hi')
+  })
+
+  it('고른 글은 형광펜 도구에서도 Ctrl+F 가 읽을 수 있게 올려 두고, 사라지면 거둔다', () => {
+    const view = mount({ index: wordIndex, mode: 'highlight' })
+    const layer = view.getByTestId('selection-layer')
+    click(layer, 30, 30)
+    click(layer, 30, 30)
+    expect(shownQuote()).toBe('Hi')
+    view.unmount()
+    expect(shownQuote()).toBe('')
+  })
+
+  it('글자가 없는 곳의 더블클릭은 아무것도 고르지 않는다', () => {
+    const onAnchorCreated = vi.fn()
+    const view = mount({ index: wordIndex, onAnchorCreated })
+    const layer = view.getByTestId('selection-layer')
+    click(layer, 150, 400)
+    click(layer, 150, 400)
+    expect(onAnchorCreated).not.toHaveBeenCalled()
   })
 })
 

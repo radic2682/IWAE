@@ -42,6 +42,7 @@ import { DocumentFormatIcon } from '../documents/DocumentFormatIcon'
 import { documentFormatLabel, documentFormatOf } from '../../core/documentFormat'
 import '../../ui/library-view.css'
 import { dateLocale, pick, t } from '../../i18n'
+import { letterKeyOf } from '../../core/letterKey'
 
 /** 표에서 끌어 온 항목 id 목록. 사이드바 트리의 끌기(text/plain 한 개)와 섞이지 않는다 */
 const DRAG_TYPE = 'application/x-iwae-library-items'
@@ -567,7 +568,7 @@ export function LibraryView({
   useEffect(() => {
     if (!portalMode) return undefined
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && letterKeyOf(event) === 'f') {
         event.preventDefault()
         event.stopPropagation()
         searchRef.current?.focus()
@@ -599,7 +600,7 @@ export function LibraryView({
   ) : null
 
   const selectAllOnCtrlA = (event: KeyboardEvent<HTMLElement>) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    if ((event.ctrlKey || event.metaKey) && letterKeyOf(event) === 'a') {
       event.preventDefault()
       setSelected(new Set(orderedIds))
     }

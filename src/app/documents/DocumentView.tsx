@@ -360,8 +360,21 @@ export function DocumentView(props: DocumentViewProps) {
         : { ...state, rows: moveSplitBoundary(state.rows, boundary, at) }))
     })
   }
-  const [pdfQuery, setPdfQuery] = useState('')
+  // 검색어는 PDF 마다 둔다: 다른 탭으로 따라가지 않고, 돌아오면 그대로 있다
+  const [pdfQueries, setPdfQueries] = useState<Readonly<Record<string, string>>>({})
+  const pdfQuery = docId === null ? '' : pdfQueries[docId] ?? ''
   const [searchJumpNonce, setSearchJumpNonce] = useState(0)
+  // 결과 자리로 옮기는 것은 사람이 검색어를 바꾸거나 결과를 골랐을 때만. 문서를 바꾸거나 쪽 편집으로 내용이 바뀌면 다시 끈다
+  const searchKey = meta === null ? null : `${meta.docId}:${meta.sha256}`
+  const [searchJump, setSearchJump] = useState<{ readonly key: string | null; readonly armed: boolean }>({ key: searchKey, armed: false })
+  if (searchJump.key !== searchKey) setSearchJump({ key: searchKey, armed: false })
+  const armSearchJump = () => setSearchJump({ key: searchKey, armed: true })
+  const setPdfQuery = (query: string) => {
+    const id = docIdRef.current
+    if (id === null) return
+    armSearchJump()
+    setPdfQueries((current) => ({ ...current, [id]: query }))
+  }
   const [markdownQuery, setMarkdownQuery] = useState('')
   const [toolMode, setToolMode] = useState<PdfToolMode>('text')
   // Markdown 보기 방식(탭마다): 읽기가 기본. .md 만 고칠 수 있고 텍스트 · HTML · XML 은 읽기 전용이다
@@ -423,11 +436,22 @@ export function DocumentView(props: DocumentViewProps) {
     docId,
     pageCount: meta?.pageCount ?? 0,
     query: pdfQuery,
+    contentKey: meta?.sha256,
     options: searchOptions,
     // 지금 보는 쪽부터 찾아 가고, 끝까지 가면 앞으로 돌아온다
     startPage: Math.max(page - 1, 0),
   })
   const activeSearchMatch = search.activeIndex < 0 ? undefined : search.matches[search.activeIndex]
+  /** 사람이 결과를 옮기는 동작: 옮기기를 켜고 같은 자리라도 다시 가게 한다 */
+  const jumpToSearchResult = () => {
+    armSearchJump()
+    setSearchJumpNonce((value) => value + 1)
+  }
+  const panelSearch: typeof search = {
+    ...search,
+    next: () => { jumpToSearchResult(); search.next() },
+    previous: () => { jumpToSearchResult(); search.previous() },
+  }
   // 왼쪽 바 검색 결과를 절별로 묶을 목차(검색 칸을 붙였을 때만 읽는다)
   const searchDocked = props.searchSlot != null
   const [searchOutline, setSearchOutline] = useState<Awaited<ReturnType<typeof pdfOutline>>>([])
@@ -905,11 +929,11 @@ export function DocumentView(props: DocumentViewProps) {
                   outline={searchOutline}
                   query={pdfQuery}
                   onQueryChange={setPdfQuery}
-                  search={search}
+                  search={panelSearch}
                   options={searchOptions}
-                  onOptionsChange={setSearchOptions}
+                  onOptionsChange={(options) => { armSearchJump(); setSearchOptions(options) }}
                   // 쪽 이동이 아니라 찾은 글자 자리로(PdfPane). 같은 결과를 다시 눌러도 다시 간다
-                  onSelectMatch={() => setSearchJumpNonce((value) => value + 1)}
+                  onSelectMatch={jumpToSearchResult}
                   shortcutTarget={props.shortcutTarget}
                   pageSizes={meta.pageSizes}
                 />,
@@ -968,6 +992,7 @@ export function DocumentView(props: DocumentViewProps) {
                     pageRequest={cell.request}
                     viewKey={`${tab.id}:${index}`}
                     searchJumpNonce={searchJumpNonce}
+                    searchAutoJump={searchJump.armed}
                     onViewportChange={handlers.onViewportChange}
                     onZoomChange={handlers.onZoomChange}
                     highlightAnchor={props.draftHighlight?.docId === meta.docId ? props.draftHighlight : null}

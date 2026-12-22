@@ -288,4 +288,5 @@ export const GROUP_4: Readonly<Record<string, string>> = {
   '내 것을 사본으로 저장': 'Save mine as a copy',
   '「{name}」 노트를 다른 프로그램이 바꿨고, 이 앱에도 아직 저장하지 않은 변경이 있습니다. 어느 쪽을 남길까요?': 'Another program changed the note "{name}", and this app also has changes that are not saved yet. Which one should be kept?',
   '선택할 때까지 이 노트는 파일에 저장되지 않습니다. 「파일의 것으로 되돌리기」를 고르면 이 앱의 저장하지 않은 변경이 사라집니다.': "Until you decide, this note is not written to the file. “Use the file’s version” discards the unsaved changes in this app.",
+  '저장하지 못한 Markdown 문서가 있습니다: {names}': 'Some Markdown documents have unsaved changes: {names}',
 }

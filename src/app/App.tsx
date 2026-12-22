@@ -27,6 +27,9 @@ import { pdfImageAbsolutePath } from '../bridge/pdfImages'
 import { routeImageDrop } from '../pdf/pdfImageInput'
 import { getHighlightColors } from './documents/highlightColorStyle'
 import { setHighlightColorUsage } from './documents/highlightColorUsage'
+import { requestDocumentSearch } from './documents/searchRequest'
+import { MARKDOWN_SAVE_KEY } from './documents/markdownEdit/editSessions'
+import { shownQuote } from '../pdf/shownQuote'
 import { countByHighlightColor } from '../core/highlightColors'
 import { diffLines, pageLines } from '../core/pdfTextDiff'
 import { getPdfToolJob, setPdfToolJob } from '../pdf/pdfToolJobs'
@@ -1237,15 +1240,15 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const shortcutActions: AppShortcutActions = {
     newWindow: () => windowActionsRef.current.newWindow(),
     // Ctrl+F: 왼쪽 바를 「PDF 검색」 보기로 바꾸고 검색 칸으로
-    // 글자를 골라 둔 채 누르면 그 글자로 바로 찾는다(PDF 는 고른 발췌, Markdown 등은 화면 선택)
+    // 글자를 골라 둔 채 누르면 그 글자로 바로 찾는다(화면 선택이 없으면 PDF·Markdown 에 고른 채로 보이는 글)
     search: () => {
-      const picked = (window.getSelection()?.toString() ?? '').trim() || (draftPdfHighlightRef.current?.quote ?? '').trim()
+      const picked = (window.getSelection()?.toString() ?? '').trim() || shownQuote().trim()
       const query = picked.replace(/\s+/gu, ' ').slice(0, 200)
       setLibraryExpanded(false)
       setSidebarCollapsed(false)
       setSidebarMode('search')
       setSearchScope('pdf')
-      window.setTimeout(() => window.dispatchEvent(new CustomEvent('iwae:pdf-search', { detail: { query } })), 30)
+      requestDocumentSearch(query)
     },
     navBack: () => navigationBackRef.current(),
     navForward: () => navigationForwardRef.current(),
@@ -3014,7 +3017,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
    */
   const savePageEdit = async (docId: string, sizes: readonly (readonly [number, number])[], items: readonly PageEditItem[]) => {
     const wasProtected = isPasswordProtectedDoc(docId)
-    await flushCanvasSaves()
+    // 저장하지 못한 Markdown(충돌 등)은 PDF 저장을 막지 않는다
+    await flushCanvasSaves(undefined, { skip: [MARKDOWN_SAVE_KEY] })
     forgetPageEditDraft(docId)
     const moves = pageMoves(items)
     await editDocumentPages(

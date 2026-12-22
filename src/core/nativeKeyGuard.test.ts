@@ -19,6 +19,11 @@ describe('웹뷰 기본 단축키 막이', () => {
     expect(isBlockedNativeKey(press('=', { ctrlKey: true }), false)).toBe(false)
   })
 
+  it('한글 모드에서도 물리 키로 읽어 막는다', () => {
+    setShortcutOverrides({ search: '' })
+    expect(isBlockedNativeKey(press('ㄹ', { code: 'KeyF', ctrlKey: true }), false)).toBe(true)
+  })
+
   it('단축키를 바꾸거나 지워서 앱이 안 받게 되면 웹뷰 기본 동작을 막는다', () => {
     setShortcutOverrides({ print: '', commandPalette: 'Mod+Shift+Y', search: '' })
     expect(isBlockedNativeKey(press('p', { ctrlKey: true }), false)).toBe(true)

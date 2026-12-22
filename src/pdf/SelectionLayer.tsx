@@ -8,7 +8,7 @@ import {
   type PdfExcerptSelection,
 } from '../core/pdfExcerpt'
 import type { PageTextIndex } from '../core/textIndex'
-import { selectionRange } from './selection'
+import { selectionRange, wordRangeAt } from './selection'
 import { estimateSelectionTextHeight } from './visualTextHeight'
 import { detectSelectionTextHeight, recognizeSelectionText } from './ocrTextDetector'
 import { getAppPrefs } from '../app/appPrefs'
@@ -22,6 +22,10 @@ import {
 } from './persistentHighlight'
 import { t } from '../i18n'
 import { isFreshHighlight } from './freshHighlight'
+import { letterKeyOf } from '../core/letterKey'
+import { useShownQuote } from './useShownQuote'
+import { useKeepInPane } from '../ui/useKeepInPane'
+import { editableOfSelection } from './editableSelection'
 import { menuGuardActive } from '../app/workspace/menuGuard'
 
 export type { PdfHighlightColor } from './persistentHighlight'
@@ -176,6 +180,8 @@ function regionCornersPath(x: number, y: number, w: number, h: number): string {
   ].join('')
 }
 
+const outsetRect = (rect: AnchorRect, by: number): AnchorRect => ({ x: rect.x - by, y: rect.y - by, w: rect.w + by * 2, h: rect.h + by * 2 })
+
 function rectsPath(rects: readonly AnchorRect[], renderScale: number): string {
   const n = (value: number) => Math.round(value * 100) / 100
   return rects.map((rect) => {
@@ -301,6 +307,7 @@ export function SelectionLayer({
   // 글 고르기는 텍스트 도구와 손 도구가 같다(형광펜 누르기·메모 열기 포함)
   const textLike = mode === 'text' || mode === 'hand' || mode === 'box'
   const suppressContextMenuRef = useRef(false)
+  const clickCountRef = useRef<{ at: number; x: number; y: number; count: number } | null>(null)
   const interactionLayerRef = useRef<SVGSVGElement | null>(null)
   const actionsRef = useRef<HTMLDivElement | null>(null)
   // 끌지 않은 우클릭으로 연 문서 메뉴(화면 좌표)
@@ -358,7 +365,8 @@ export function SelectionLayer({
       setDraftRegion(null)
       setCommitted(null)
       setExternalCleared(true)
-      window.getSelection()?.removeAllRanges()
+      // 글 쓰는 칸에서 고른 것은 그 칸의 몫이다(서식 단추가 쓴다)
+      if (editableOfSelection() === null) window.getSelection()?.removeAllRanges()
       onSelectionChange?.(null)
     }
     document.addEventListener('pointerdown', clearSelectionOutside)
@@ -368,22 +376,7 @@ export function SelectionLayer({
   // Ctrl+C: 고른 PDF 글을 복사한다. 글을 고르면 메모 바의 새 메모 칸이 포커스를 가져가
   // 브라우저 기본 복사로는 아무것도 복사되지 않았다. 다른 칸에서 따로 고른 글이 있으면 그쪽을 둔다
   const shownQuote = (shown ?? held)?.anchor.quote ?? ''
-  useEffect(() => {
-    if (shownQuote.trim() === '') return
-    const copyShown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'c') return
-      const active = document.activeElement
-      if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-        && active.selectionStart !== active.selectionEnd) return
-      const own = window.getSelection()
-      if (own !== null && !own.isCollapsed && own.toString().trim() !== '') return
-      event.preventDefault()
-      void navigator.clipboard?.writeText(shownQuote)
-      announceAction(t('복사했습니다'))
-    }
-    window.addEventListener('keydown', copyShown, true)
-    return () => window.removeEventListener('keydown', copyShown, true)
-  }, [shownQuote])
+  useShownQuote(shownQuote)
 
   const selectionAt = (active: SelectionGesture, to: Point): PdfExcerptSelection | null => {
     if (active.mode === 'region') {
@@ -396,7 +389,10 @@ export function SelectionLayer({
         pageSize,
       })
     }
-    const range = selectionRange(index, renderScale, active.from, to)
+    return selectionFromRange(selectionRange(index, renderScale, active.from, to))
+  }
+
+  const selectionFromRange = (range: readonly [number, number] | null): PdfExcerptSelection | null => {
     if (range === null) return null
     return createTextExcerptSelection(
       buildAnchor(docId, page, index, range[0], range[1]),
@@ -465,6 +461,15 @@ export function SelectionLayer({
     return null
   }
 
+  /** 다른 곳(본문 · 떠난 칸 등)에 남은 브라우저 선택을 걷는다. 초점이 있는 글 칸의 선택·커서는 둔다 */
+  const clearStaleNativeSelection = () => {
+    const active = document.activeElement
+    if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && active.selectionStart !== active.selectionEnd) return
+    const editable = editableOfSelection()
+    if (editable !== null && active !== null && editable.contains(active)) return
+    window.getSelection()?.removeAllRanges()
+  }
+
   const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     // 오른쪽 단추는 앱의 마우스 제스처(위·아래로 끝까지, ㄴ 탭 닫기 …)가 쓴다
     if (event.altKey || event.button !== 0) return
@@ -489,6 +494,12 @@ export function SelectionLayer({
     }
     handClickRef.current = null
     selectionEpochRef.current += 1
+    // 더블·트리플클릭 세기: 0.5초 안에 4px 안쪽에서 이어 누르면 횟수를 올린다(pointerdown 의 detail 은 믿지 못한다)
+    const now = Date.now()
+    const lastClick = clickCountRef.current
+    clickCountRef.current = lastClick !== null && now - lastClick.at <= 500 && Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) <= 4
+      ? { at: now, x: event.clientX, y: event.clientY, count: lastClick.count + 1 }
+      : { at: now, x: event.clientX, y: event.clientY, count: 1 }
     // 형광펜 위에서 눌러도 글자 고르기를 시작한다. 끌지 않고 떼면(아래 pointerup) 그 형광펜의 메모를 연다.
     // 예전에는 형광펜 위에서는 고르기가 시작되지 않아, 메모로 칠한 문장은 다시 고를 수 없었다
     pendingHighlightRef.current = null
@@ -502,6 +513,7 @@ export function SelectionLayer({
       return
     }
     event.preventDefault()
+    clearStaleNativeSelection()
     if (typeof event.currentTarget.setPointerCapture === 'function') {
       event.currentTarget.setPointerCapture(event.pointerId)
     }
@@ -611,7 +623,12 @@ export function SelectionLayer({
       return
     }
     if (gesture === null || gesture.pointerId !== event.pointerId) return
-    const completed = selectionAt(gesture, localPoint(event))
+    let completed = selectionAt(gesture, localPoint(event))
+    // 끌지 않고 이어 누른 클릭: 두 번째는 낱말, 세 번째는 줄을 고른다(글 도구와 형광펜 도구만)
+    const clicks = clickCountRef.current?.count ?? 1
+    if (completed === null && clicks >= 2 && gesture.button === 0 && gesture.mode === 'text' && (textLike || mode === 'highlight') && !event.ctrlKey) {
+      completed = selectionFromRange(wordRangeAt(index, renderScale, localPoint(event), clicks >= 3 ? 'line' : 'word'))
+    }
     setGesture(null)
     setDraft(null)
     setDraftRegion(null)
@@ -704,6 +721,8 @@ export function SelectionLayer({
 
 
   const bounds = shown?.crop
+  useKeepInPane(actionsRef, showActions && bounds !== undefined ? `${bounds.x}:${bounds.y}:${renderScale}` : null)
+  const searchInOrder = [...searchHighlights].sort((a, b) => Number(a.active) - Number(b.active))
   const selectionIsRegion = draftRegion !== null || shown?.mode === 'region'
   // 손을 떼면 고른 자리가 새 메모의 형광펜으로 칠해진다. 그 위에 선택 색까지 겹치면 두 색이 섞여 탁해지므로
   // 끄는 동안(draft)만 선택 색을 보이고, 같은 자리의 형광펜이 생기면 선택 색은 걷는다.
@@ -726,14 +745,6 @@ export function SelectionLayer({
         height={height}
         viewBox={`0 0 ${width} ${height}`}
       >
-        {searchHighlights.map(({ id, rects, active }) => (
-          <path
-            key={id}
-            className={`selection-search-highlight${active ? ' selection-search-highlight-active' : ''}`}
-            data-search-highlight={id}
-            d={rectsPath(coalesceHighlightRects(rects), renderScale)}
-          />
-        ))}
         {passiveHighlights.map(({ blockId, anchor: passiveAnchor }) => (
           <path
             key={blockId}
@@ -770,6 +781,15 @@ export function SelectionLayer({
                 />
               )
         })}
+        {/* 검색 자리는 원문·형광펜보다 위에 칠해야 가려지지 않는다. 지금 보는 자리를 맨 나중에 */}
+        {searchInOrder.map(({ id, rects, active }) => (
+          <path
+            key={id}
+            className={`selection-search-highlight${active ? ' selection-search-highlight-active' : ''}`}
+            data-search-highlight={id}
+            d={rectsPath(coalesceHighlightRects(rects), renderScale)}
+          />
+        ))}
         {(() => {
           // 크기 바꾸는 중이거나 마우스를 올린 표·그림 네모: 테두리와 손잡이
           const id = resize?.id ?? (resizeEnabled ? hoverEdge?.id ?? hoverRegionId : null)
@@ -805,6 +825,18 @@ export function SelectionLayer({
             ? <path className="selection-highlight" d={rectsPath(highlightRects, renderScale)} />
             : null}
       </svg>
+      {/* 검색 자리의 테두리는 곱하기 층 밖에 둔다: 회색 표·그림·짙은 바탕에서도 보이게. 글자를 가리지 않게 1px 밖으로 */}
+      {searchInOrder.length === 0 ? null : (
+        <svg className="selection-search-edge-layer" aria-hidden="true" data-page={page} width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+          {searchInOrder.map(({ id, rects, active }) => (
+            <path
+              key={id}
+              className={`selection-search-edge${active ? ' selection-search-edge-active' : ''}`}
+              d={rectsPath(coalesceHighlightRects(rects).map((rect) => outsetRect(rect, 1 / renderScale)), renderScale)}
+            />
+          ))}
+        </svg>
+      )}
       <svg
         ref={interactionLayerRef}
         className={`selection-layer selection-interaction-layer selection-mode-${mode}${gesture?.mode === 'region' ? ' selection-gesture-region' : ''}${eraseHighlights ? ' selection-highlight-eraser' : ''}`}

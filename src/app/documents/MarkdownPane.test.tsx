@@ -480,3 +480,27 @@ describe('MarkdownPane 글 끌기', () => {
     expect(window.getSelection()?.isCollapsed).toBe(false)
   })
 })
+
+describe('MarkdownPane: 바깥을 눌렀을 때의 선택', () => {
+  const select = (node: Node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+  }
+
+  it('이 칸에서 고른 것만 걷고, 다른 편집기의 선택은 둔다', () => {
+    render(<MarkdownPane title="memo" format="text" path="memo.txt" source={'본문 글'} />)
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    editor.textContent = '메모에서 고른 글'
+    document.body.append(editor)
+    select(editor)
+    fireEvent.pointerDown(document.body)
+    expect(window.getSelection()?.toString()).toBe('메모에서 고른 글')
+    select(screen.getByText('본문 글'))
+    fireEvent.pointerDown(document.body)
+    expect(window.getSelection()?.toString()).toBe('')
+    editor.remove()
+  })
+})

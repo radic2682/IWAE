@@ -158,6 +158,8 @@ interface PdfPaneProps {
   viewKey?: string
   /** 검색 결과를 눌렀다(같은 결과를 다시 눌러도 그 자리로 다시 간다) */
   searchJumpNonce?: number
+  /** false 면 지금 결과로 옮기지 않는다(탭으로 돌아와 다시 찾은 것처럼 사람이 시키지 않은 때) */
+  searchAutoJump?: boolean
   onViewportChange?: (viewport: Measured) => void
   onZoomChange?: (zoomPercent: number) => void
   /** 글자를 골랐다. null 이면 고른 것을 지웠다(메모로 바꾼 뒤 등) */
@@ -270,7 +272,7 @@ export function pageHeightFitZoom(pageSize: readonly [number, number], viewport:
   return Math.max(10, Math.round((viewport.height / widthFitHeight) * 100))
 }
 
-export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF', zoomPercent = 100, zoomScale = 0, onPageChange, onVisibleRegions, pageRequest, onViewportChange, onZoomChange, onAnchorCreated, onPersistentHighlightCreated, onPersistentHighlightRemoved, persistentHighlights = [], highlightAnchor = null, aiPointer = null, onAiPointerDismiss, sourceHighlights = [], searchMatches = [], activeSearchMatchId = null, interactionMode = 'text', highlightColor, onInteractionModeChange, onHighlightColorChange, onSendToCanvas, onCopyWithSource, onSearchDocuments, onTranslateSelection, onSendTranslatedSelection, onLinkNavigate, onExternalLink, onPersistentHighlightUpdated, onPersistentHighlightsPatched, flashHighlightId = null, viewKey, onMovePin, overlays = [], onOverlayAdd, onOverlayUpdate, onOverlayRemove, searchJumpNonce = 0, spread = 'single', continuous = true, tone = 'none', rotation = 0, invert = false, primary = true, marginWriting = false, clean = false, onlyOpenNotes = false, pins = [], onAddPin, onUpdatePin, onRemovePin, onAddPage, vaultRoot, imagePasteActive = false, onImageInserterChange }: PdfPaneProps) {
+export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF', zoomPercent = 100, zoomScale = 0, onPageChange, onVisibleRegions, pageRequest, onViewportChange, onZoomChange, onAnchorCreated, onPersistentHighlightCreated, onPersistentHighlightRemoved, persistentHighlights = [], highlightAnchor = null, aiPointer = null, onAiPointerDismiss, sourceHighlights = [], searchMatches = [], activeSearchMatchId = null, interactionMode = 'text', highlightColor, onInteractionModeChange, onHighlightColorChange, onSendToCanvas, onCopyWithSource, onSearchDocuments, onTranslateSelection, onSendTranslatedSelection, onLinkNavigate, onExternalLink, onPersistentHighlightUpdated, onPersistentHighlightsPatched, flashHighlightId = null, viewKey, onMovePin, overlays = [], onOverlayAdd, onOverlayUpdate, onOverlayRemove, searchJumpNonce = 0, searchAutoJump = true, spread = 'single', continuous = true, tone = 'none', rotation = 0, invert = false, primary = true, marginWriting = false, clean = false, onlyOpenNotes = false, pins = [], onAddPin, onUpdatePin, onRemovePin, onAddPage, vaultRoot, imagePasteActive = false, onImageInserterChange }: PdfPaneProps) {
   useAiPointerDismiss(aiPointer !== null, onAiPointerDismiss)
   useEffect(() => {
     // OCR 엔진(수십 MB)은 스캔 쪽을 열었고 OCR 이 켜져 있을 때만, 화면이 한가할 때 미리 띄운다.
@@ -666,7 +668,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     if (existing !== undefined) {
       // 고르기만 해서는 노트를 열지 않는다: 그 메모를 받을 노트가 안 보이면 알리기만 한다(고른 글은 그대로 둔다)
       if (!noteVisibleFor(workspace, paneId, paneChannel, existing.id)) {
-        announceNoOpenNote()
+        announceNoOpenNote(docId)
         return
       }
       setDraftMemo(null)
@@ -686,7 +688,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     if (routedPath !== null) begin(routedPath)
     // 영역 캡처는 보이는 노트가 없으면 노트를 열지 않고 조용히 넣는다. 고른 글은 노트를 열지 않고 알리기만 한다(칠하지도 않는다)
     else if (region) void captureSilently(highlight, selection.anchor.page)
-    else announceNoOpenNote()
+    else announceNoOpenNote(docId)
   }
 
   /** 영역 캡처를 노트를 열지 않고 넣고 알린다(보이는 같은 색 노트가 없을 때): 노트 끝에 캡션 없는 메모 블록. 노트를 못 구하면 아무것도 남기지 않는다 */
@@ -1012,6 +1014,11 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     const match = searchMatches.find((candidate) => candidate.id === activeSearchMatchId && candidate.docId === docId)
     const element = scrollerRef.current
     if (match === undefined || element === null || contentWidth <= 0 || match.rects.length === 0) return
+    // 사람이 시키지 않았으면 읽던 자리를 둔다(본 것으로 적어 두어 뒤늦게 튀지 않게)
+    if (!searchAutoJump) {
+      searchJumpRef.current = jumpKey
+      return
+    }
     if (unit !== null && (match.page < unit.first || match.page > unit.last)) {
       const size = pageSizes[match.page]
       const rawBox = rawBoxes[match.page]
@@ -1038,7 +1045,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     }
     setScrollTop(element.scrollTop)
     setScrollLeft(element.scrollLeft)
-  }, [activeSearchMatchId, boxes, contentLeft, contentWidth, docId, pageSizes, primary, searchJumpNonce, searchMatches])
+  }, [activeSearchMatchId, boxes, contentLeft, contentWidth, docId, pageSizes, primary, searchAutoJump, searchJumpNonce, searchMatches])
 
   // 쪽 이동 요청은 한 번만 처리한다. 예전에는 배치(boxes)가 바뀔 때마다 다시 돌아서, 확대·축소나
   // 패널 폭을 바꾸면 마지막으로 이동했던 쪽 맨 위로 튀었다.

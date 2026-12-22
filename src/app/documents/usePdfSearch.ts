@@ -30,6 +30,8 @@ export interface UsePdfSearchInput {
   readonly options: PdfSearchOptions
   /** 지금 보고 있는 쪽(0 부터). 검색하면 이 쪽부터의 첫 결과로 가고, 끝까지 가면 앞으로 돌아온다 */
   readonly startPage?: number
+  /** 문서 내용의 열쇠(파일 해시). 쪽 수가 같아도 바뀌면(쪽 순서 · 회전 편집) 다시 찾는다 */
+  readonly contentKey?: string
 }
 
 /** 이 쪽(0 부터) 이후의 첫 결과. 없으면 맨 앞(끝까지 간 뒤 앞으로 돌아온다) */
@@ -83,6 +85,7 @@ export function usePdfSearch({
   query,
   options,
   startPage = 0,
+  contentKey,
 }: UsePdfSearchInput): UsePdfSearchResult {
   // 검색을 시작한 순간의 쪽(검색 중에 쪽을 넘겨도 처음 자리는 그대로). 사람이 결과를 옮기면 그 뒤로는 손대지 않는다
   const startPageRef = useRef(startPage)
@@ -234,7 +237,7 @@ export function usePdfSearch({
       if (timer !== undefined) clearTimeout(timer)
       if (flushTimer !== undefined) clearTimeout(flushTimer)
     }
-  }, [docId, options.caseSensitive, options.wholeWord, query, totalPages])
+  }, [contentKey, docId, options.caseSensitive, options.wholeWord, query, totalPages])
 
   const next = useCallback(() => {
     userMovedRef.current = true

@@ -5,6 +5,7 @@ import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatSt
 import { t } from '../../../i18n'
 import { MarkdownScrollbar, type ScrollbarHeading } from '../MarkdownScrollbar'
 import { measureLineTops } from './measureLines'
+import { letterKeyOf } from '../../../core/letterKey'
 import { sourceHeadings, useSectionNav } from './scrollHeadings'
 
 /** 「원문」: Markdown 글자를 그대로 고치는 칸. 글자 하나도 바꾸지 않고, 서식 단추는 기호를 감싸거나 끼워 넣는다 */
@@ -159,7 +160,7 @@ export function MarkdownSourceEditor(props: MarkdownSourceEditorProps) {
     if (state === null) return
     const mod = event.ctrlKey || event.metaKey
     if (mod && !event.altKey) {
-      const key = event.key.toLowerCase()
+      const key = letterKeyOf(event) ?? event.key.toLowerCase()
       const format: FormatCommand | null = !event.shiftKey && key === 'b' ? 'bold' : !event.shiftKey && key === 'i' ? 'italic' : event.shiftKey && key === 'e' ? 'code' : event.shiftKey && key === 's' ? 'strike' : null
       if (format !== null) { event.preventDefault(); apply(applySourceFormat(state, format)); return }
       if (key === 's' && !event.shiftKey) { event.preventDefault(); latest.current.onSave(); return }

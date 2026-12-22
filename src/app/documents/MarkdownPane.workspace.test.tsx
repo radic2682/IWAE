@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { EMPTY_MEMO_NOTE, type MemoNote } from '../../core/memoNote'
 import { MemoNoteContext, type MemoNoteApi } from '../../pdf/memoNoteContext'
+import { shownQuote } from '../../pdf/shownQuote'
 import { MarkdownPane } from './MarkdownPane'
-import { PaneIdContext, WorkspaceContext, getAttachRequest, getRoutedMemoDraft, setAttachRequest, setRoutedMemoDraft, type WorkspaceLink } from '../workspace/workspaceContext'
+import { PaneIdContext, WorkspaceContext, getAttachRequest, getRoutedMemoDraft, setAttachRequest, setRoutedMemoDraft, resetNoOpenNoteAnnouncements, type WorkspaceLink } from '../workspace/workspaceContext'
 import { DEFAULT_CHANNELS } from '../workspace/workspaceChannels'
 import { resetPointSignals } from '../workspace/workspaceSignal'
 
@@ -15,6 +16,7 @@ beforeEach(() => {
   resetPointSignals()
   setRoutedMemoDraft(null)
   setAttachRequest(null)
+  resetNoOpenNoteAnnouncements()
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10, toJSON: () => ({}) }) as DOMRect
 })
@@ -124,6 +126,22 @@ describe('MarkdownPane — 새 메모는 노트 탭으로 간다(노트 바는 �
     selectHeading()
     await waitFor(() => expect(getRoutedMemoDraft()).not.toBeNull())
     expect(getRoutedMemoDraft()!.highlight.anchor.quote).toBe('중요한 제목')
+  })
+
+  it('새 메모 칸이 포커스를 가져가 화면 선택이 사라져도 고른 글을 복사하고 찾을 수 있다', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }))
+    const view = mount(noteApi(), link({ memoNoteTargetFor: () => NOTE }))
+    selectHeading()
+    await waitFor(() => expect(getRoutedMemoDraft()).not.toBeNull())
+    window.getSelection()?.removeAllRanges()
+    expect(shownQuote()).toBe('중요한 제목')
+    // 한글 자판이면 key 가 'ㅊ' 으로 온다
+    fireEvent.keyDown(window, { key: 'ㅊ', code: 'KeyC', ctrlKey: true })
+    expect(writeText).toHaveBeenCalledWith('중요한 제목')
+    view.unmount()
+    expect(shownQuote()).toBe('')
+    vi.unstubAllGlobals()
   })
 
   it('보이는 노트가 없으면 노트를 열지 않고 알리기만 한다(초안·형광펜도 없다)', async () => {

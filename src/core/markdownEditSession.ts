@@ -211,7 +211,9 @@ export class MarkdownEditSession {
     }
     this.cancelTimer()
     this.patch({ conflict: { theirs } })
-    if (hash === null) void this.syncHash()
+    // 「덮어쓰기」가 한 번에 되고 「불러오기」 뒤 저장이 다시 충돌로 잡히지 않게 그쪽 글의 해시를 기억한다
+    if (hash !== null) this.hash = hash
+    else void this.syncHash()
   }
 
   private async syncHash(): Promise<void> {

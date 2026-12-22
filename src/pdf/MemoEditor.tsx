@@ -14,6 +14,9 @@ import {
 } from './memoEditing'
 import { t } from '../i18n'
 import { imeKey } from '../ui/ime'
+import { letterKeyOf } from '../core/letterKey'
+import { resolveAppShortcut } from '../core/keyboardShortcuts'
+import { getShortcutDef } from '../core/shortcutRegistry'
 import { FormatBar, FormatMenuButton, type FormatSwatch } from '../ui/format/FormatBar'
 
 /** 메모 내용: 글(검색·MCP 용)과 서식 HTML(꾸밈이 없으면 빈 문자열) */
@@ -243,6 +246,22 @@ export function discardMemoEditor(id: string): void {
   for (const discard of discarders.get(id) ?? []) discard()
 }
 
+/** 메모 칸이 직접 처리하는 키(앱 단축키를 같은 키로 바꿔 두어도 칸이 가진다) */
+function isMemoOwnKey(event: globalThis.KeyboardEvent): boolean {
+  const mod = event.ctrlKey || event.metaKey
+  return event.key === 'Escape'
+    || (event.key === 'Enter' && mod)
+    || (mod && !event.altKey && !event.shiftKey && letterKeyOf(event) === 'e')
+    || (event.ctrlKey && event.altKey && /^[0-3]$/u.test(event.key))
+}
+
+/** 메모 칸 안에서도 앱(document)까지 올려 보낼 키: 글 쓰는 칸에서 되는 앱 명령(Ctrl+F 등). 편집 키와 Esc 는 아니다 */
+function passesToApp(event: globalThis.KeyboardEvent): boolean {
+  if (isMemoOwnKey(event)) return false
+  const command = resolveAppShortcut(event)
+  return command !== null && command !== 'escape' && getShortcutDef(command)?.scope === 'app'
+}
+
 export function MemoEditor({ initialText, initialHtml, placeholder = t('메모를 쓰세요'), label = t('메모'), onSave, onCancel, onNext, discardEmptyOnBlur = false, discardId }: {
   /** 이 id 로 discardMemoEditor 를 부르면 쓴 글을 저장하지 않고 버린다(칸 안의 지우기 단추는 포커스를 잃게 하지 않아 사라질 때 저장되어 버린다) */
   readonly discardId?: string
@@ -426,7 +445,7 @@ export function MemoEditor({ initialText, initialHtml, placeholder = t('메모�
           finish(!(discardEmptyOnBlur && memoPlainText(event.currentTarget).trim() === ''))
         }}
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-          event.stopPropagation()
+          if (!passesToApp(event.nativeEvent)) event.stopPropagation()
           const element = event.currentTarget
           const handled = (done: boolean) => {
             if (done) {
@@ -444,7 +463,7 @@ export function MemoEditor({ initialText, initialHtml, placeholder = t('메모�
             event.preventDefault()
             finish(true)
             onNext?.()
-          } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'e') {
+          } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && letterKeyOf(event) === 'e') {
             event.preventDefault()
             toggleInlineCode(element)
           } else if (event.ctrlKey && event.altKey && /^[0-3]$/u.test(event.key)) {

@@ -141,3 +141,44 @@ export function selectionRange(
 
   return [Math.min(a, b), Math.max(a, b) + 1]
 }
+
+/** 낱말 가장자리에서 떼어 낼 문장부호 */
+const EDGE_PUNCTUATION = new Set(Array.from('.,;:!?()[]{}<>「」『』《》〈〉“”‘’"\'`·、。，．！？；：（）［］｛｝'))
+
+const isGap = (c: string): boolean => /^\s*$/u.test(c)
+
+/**
+ * 더블클릭·트리플클릭용 범위. 점 아래(또는 바로 곁)의 글자를 찾아 낱말(word)이나 줄(line) 끝까지 넓힌다.
+ * 낱말은 공백으로 끊기는 덩어리다(한국어 어절은 조사가 붙은 채 그대로) — 가장자리의 문장부호만 뗀다.
+ * 줄은 PDFium 이 줄 끝에 끼운 줄바꿈 글자까지. 글자 위가 아니면(빈 곳·공백) null.
+ */
+export function wordRangeAt(
+  index: PageTextIndex,
+  renderScale: number,
+  point: { x: number; y: number },
+  unit: 'word' | 'line' = 'word',
+): readonly [number, number] | null {
+  if (index.text.length === 0) return null
+  const scale = safeScale(renderScale)
+  const px = point.x / scale
+  const py = point.y / scale
+  const near = index.chars.some((box) => isVisible(box)
+    && px >= box.x - 2 && px <= box.x + box.w + 2
+    && py >= box.y - box.h * 0.25 && py <= box.y + box.h * 1.25)
+  if (!near) return null
+  const at = charIndexAtPoint(index, renderScale, point)
+  const chars = index.chars
+  const stop = (i: number): boolean => {
+    const c = chars[i]?.c ?? ''
+    return unit === 'line' ? /[\r\n]/u.test(c) : isGap(c)
+  }
+  if (stop(at) || isGap(chars[at]?.c ?? '')) return null
+  let start = at
+  let end = at + 1
+  while (start > 0 && !stop(start - 1)) start -= 1
+  while (end < chars.length && !stop(end)) end += 1
+  const trim = (c: string): boolean => (unit === 'line' ? isGap(c) : EDGE_PUNCTUATION.has(c))
+  while (start < end && trim(chars[start]?.c ?? '')) start += 1
+  while (end > start && trim(chars[end - 1]?.c ?? '')) end -= 1
+  return start < end ? [start, end] : null
+}

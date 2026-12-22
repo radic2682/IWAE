@@ -6,6 +6,7 @@ import type { UsePdfSearchResult } from './usePdfSearch'
 import { pageImageUrl } from '../../bridge/pdf'
 import '../../ui/pdf-followup.css'
 import { t } from '../../i18n'
+import { useDocumentSearchRequests } from './searchRequest'
 
 /** 결과 줄을 한 번에 그리는 수. 흔한 낱말은 큰 문서에서 수만 건이라 다 그리면 앱이 멈춘다 */
 export const SEARCH_RENDER_STEP = 150
@@ -51,36 +52,25 @@ export function PdfSearchPanel({
     ? search.activeIndex + 1
     : 0
 
-  useEffect(() => {
-    if (!controlledTool || !shortcutTarget) return
-    const openSearch = (event: Event) => {
-      const picked = (event as CustomEvent<{ query?: string } | undefined>).detail?.query
-      if (picked !== undefined && picked !== '') onQueryChange?.(picked)
+  // Ctrl+F 요청(뜨기 전에 온 것 포함): 고른 글자가 오면 그 글자로 바꿔 바로 찾고,
+  // 도구 상자형이면 펼쳐 두며, 왼쪽 바에 붙였으면 검색 칸으로 간다
+  useDocumentSearchRequests(shortcutTarget && (controlledTool || docked), (picked) => {
+    if (picked !== '') onQueryChange?.(picked)
+    if (controlledTool) {
       setPinned(true)
       setResultsOpen(true)
     }
-    window.addEventListener('iwae:pdf-search', openSearch)
-    return () => window.removeEventListener('iwae:pdf-search', openSearch)
-  }, [controlledTool, shortcutTarget, onQueryChange])
-
-  useEffect(() => {
-    if (pinned) searchInputRef.current?.focus()
-  }, [pinned])
-  // 왼쪽 바에 붙였으면 Ctrl+F 로 검색 칸에 바로 간다
-  useEffect(() => {
-    if (!docked || !shortcutTarget) return
-    // 고른 글자가 함께 오면 그 글자로 바꿔 바로 찾는다
-    const focus = (event: Event) => {
-      const picked = (event as CustomEvent<{ query?: string } | undefined>).detail?.query
-      if (picked !== undefined && picked !== '') onQueryChange?.(picked)
+    if (docked) {
       window.setTimeout(() => {
         searchInputRef.current?.focus()
         searchInputRef.current?.select()
       }, 0)
     }
-    window.addEventListener('iwae:pdf-search', focus)
-    return () => window.removeEventListener('iwae:pdf-search', focus)
-  }, [docked, shortcutTarget, onQueryChange])
+  })
+
+  useEffect(() => {
+    if (pinned) searchInputRef.current?.focus()
+  }, [pinned])
 
   // 결과 목록은 PDF 를 눌러도 닫지 않는다 — 결과를 하나씩 눌러 보며 본문을 바로바로 오가야 한다.
   // 닫기는 ✕ 단추나 Esc 로만 한다.

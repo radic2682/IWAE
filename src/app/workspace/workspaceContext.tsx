@@ -147,8 +147,21 @@ export function noteVisibleFor(workspace: WorkspaceLink, pane: PaneId | null, ch
   return workspace.visibleNotePathsFor(pane).length > 0 || (memoId !== undefined && workspace.canvasShowsMemo?.(pane, memoId) === true)
 }
 
-/** 고른 글을 받을 노트가 안 보일 때 알린다(노트는 열지 않는다): 노트를 여는 단축키를 알면 함께 알려 준다 */
-export function announceNoOpenNote(): void {
+/** 「열린 노트가 없습니다」를 이미 알린 문서(PDF docId · Markdown 경로). 앱을 켜 둔 동안만 기억한다 */
+const noOpenNoteAnnounced = new Set<string>()
+
+/** 시험용: 알린 문서 기억을 지운다 */
+export function resetNoOpenNoteAnnouncements(): void {
+  noOpenNoteAnnounced.clear()
+}
+
+/**
+ * 고른 글을 받을 노트가 안 보일 때 알린다(노트는 열지 않는다): 노트를 여는 단축키를 알면 함께 알려 준다.
+ * 글을 고를 때마다 뜨면 시끄러워 문서마다 처음 한 번만 알린다
+ */
+export function announceNoOpenNote(docKey: string): void {
+  if (noOpenNoteAnnounced.has(docKey)) return
+  noOpenNoteAnnounced.add(docKey)
   const shortcut = shortcutText('toggleNoteBeside')
   announceAction(shortcut === undefined ? t('열린 노트가 없습니다') : t('열린 노트가 없습니다. {keys} 키로 노트를 엽니다', { keys: shortcut }))
 }

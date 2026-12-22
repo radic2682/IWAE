@@ -575,6 +575,9 @@
   position: absolute;
   z-index: 4;
   display: grid;
+  justify-items: start;
+  width: max-content;
+  max-width: calc(100% - 16px);
   gap: 6px;
 }
 

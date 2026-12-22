@@ -62,6 +62,21 @@ describe('usePdfSearch', () => {
     vi.useRealTimers()
   })
 
+  it('쪽 수가 같아도 내용 열쇠가 바뀌면 다시 찾는다', async () => {
+    mockedPageTextIndex.mockResolvedValue(page('needle'))
+    const { result, rerender } = renderHook(({ contentKey }) => usePdfSearch({ docId: 'edited-doc', pageCount: 1, query: 'needle', options, contentKey }), { initialProps: { contentKey: 'sha-a' } })
+    await elapse(200)
+    await settle()
+    expect(result.current.matches).toHaveLength(1)
+    const { forgetSearchCache } = await import('./searchCache')
+    forgetSearchCache('edited-doc')
+    mockedPageTextIndex.mockResolvedValue(page('needle needle'))
+    rerender({ contentKey: 'sha-b' })
+    await elapse(200)
+    await settle()
+    expect(result.current.matches).toHaveLength(2)
+  })
+
   it('검색 입력 후 200ms가 지나야 페이지 검색을 시작한다', async () => {
     mockedPageTextIndex.mockResolvedValue(page('needle'))
     const { result } = renderHook(() => usePdfSearch({

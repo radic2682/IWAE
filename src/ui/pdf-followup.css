@@ -490,6 +490,7 @@
    흰 글자는 그대로, 검은 바탕만 짙은 형광색으로 물든다(곱하기로 두면 검은 바탕에 묻혀 안 보였다). */
 .pdf-pane-inverted .selection-mark-layer { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
 .pdf-pane-inverted .selection-mark-layer :is(rect, path) { mix-blend-mode: multiply; }
+.pdf-pane-inverted .selection-search-edge-layer { filter: invert(1) hue-rotate(180deg); }
 
 @media (prefers-reduced-motion: reduce) {
   .pdf-page-rotator { transition: none; }

@@ -1,4 +1,6 @@
+import { useRef } from 'react'
 import { pick, t } from '../../i18n'
+import { useDocumentSearchRequests } from './searchRequest'
 import { CaretDown, CaretUp, MagnifyingGlass, X } from '@phosphor-icons/react'
 
 export interface MarkdownSearchHit {
@@ -40,6 +42,15 @@ export function MarkdownSearchPanel({ query, onQueryChange, hits, activeIndex, o
   readonly activeIndex: number
   readonly onSelect: (index: number) => void
 }) {
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  // Ctrl+F: 고른 글자가 오면 검색어로 넣고, 검색 칸에 초점을 주어 글자를 모두 골라 둔다
+  useDocumentSearchRequests(true, (picked) => {
+    if (picked !== '') onQueryChange(picked)
+    window.setTimeout(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }, 0)
+  })
   const step = (direction: 1 | -1) => {
     if (hits.length === 0) return
     onSelect(((activeIndex < 0 ? (direction > 0 ? -1 : 0) : activeIndex) + direction + hits.length) % hits.length)
@@ -49,6 +60,7 @@ export function MarkdownSearchPanel({ query, onQueryChange, hits, activeIndex, o
       <div className="markdown-search-row">
         <MagnifyingGlass size={14} aria-hidden="true" />
         <input
+          ref={inputRef}
           aria-label={t('Markdown 검색어')}
           placeholder={t('이 문서에서 찾기')}
           value={query}

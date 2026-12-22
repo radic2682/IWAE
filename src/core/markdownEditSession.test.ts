@@ -195,3 +195,18 @@ describe('MarkdownEditSession.adopt', () => {
     expect(write).toHaveBeenCalledWith('가나다', false, 'h1')
   })
 })
+
+describe('디스크 확인으로 난 충돌', () => {
+  it('「덮어쓰기」는 그쪽 글의 해시로 한 번에 덮어쓴다', async () => {
+    const written: (string | null)[] = []
+    const session = new MarkdownEditSession({
+      initial: { text: 'a', bom: false, hash: 'h1' },
+      io: { read: async () => ({ text: 'b', bom: false, hash: 'h2' }), write: async (_text, _bom, expected) => { written.push(expected); return 'h3' } },
+    })
+    session.edit(() => 'mine')
+    await session.checkDisk()
+    await session.keepMine()
+    expect(written).toEqual(['h2'])
+    session.dispose()
+  })
+})

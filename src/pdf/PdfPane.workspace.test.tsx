@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import type { Anchor } from '../core/anchor'
 import { EMPTY_MEMO_NOTE, type MemoNote } from '../core/memoNote'
-import { PaneIdContext, WorkspaceContext, getAttachRequest, getRoutedMemoDraft, setAttachRequest, setRoutedMemoDraft, type WorkspaceLink } from '../app/workspace/workspaceContext'
+import { PaneIdContext, WorkspaceContext, getAttachRequest, getRoutedMemoDraft, setAttachRequest, setRoutedMemoDraft, resetNoOpenNoteAnnouncements, announceNoOpenNote, type WorkspaceLink } from '../app/workspace/workspaceContext'
 import { DEFAULT_CHANNELS } from '../app/workspace/workspaceChannels'
 import { emitPointSignal, resetPointSignals, subscribePointSignal, type DeliveredSignal } from '../app/workspace/workspaceSignal'
 import { PdfPane } from './PdfPane'
@@ -32,6 +32,7 @@ beforeEach(() => {
   resetPointSignals()
   setRoutedMemoDraft(null)
   setAttachRequest(null)
+  resetNoOpenNoteAnnouncements()
 })
 afterEach(() => {
   cleanup()
@@ -435,5 +436,19 @@ describe('PdfPane — 노트 카드에 원문 더하기', () => {
     expect(getAttachRequest()).toBeNull()
     expect(getRoutedMemoDraft()).toBeNull()
     expect(workspace.openNoteBeside).not.toHaveBeenCalled()
+  })
+})
+
+describe('열린 노트가 없다는 알림', () => {
+  it('문서마다 처음 한 번만 알린다', () => {
+    const messages: string[] = []
+    const listen = (event: Event) => { messages.push((event as CustomEvent<string>).detail) }
+    window.addEventListener('iwae:action-feedback', listen)
+    announceNoOpenNote('a.pdf')
+    announceNoOpenNote('a.pdf')
+    expect(messages).toHaveLength(1)
+    announceNoOpenNote('b.pdf')
+    expect(messages).toHaveLength(2)
+    window.removeEventListener('iwae:action-feedback', listen)
   })
 })

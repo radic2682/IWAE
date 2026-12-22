@@ -4,19 +4,21 @@ import { roundTripChanges } from '../../../core/markdownEditCodec'
 import { type MarkdownEditMode } from '../../../core/markdownEditMode'
 import { imageExtensionFor, isImageFile } from '../../../core/markdownImage'
 import { type MarkdownThemeId } from '../../../core/markdownTheme'
-import { ConflictSignal, MarkdownEditSession, type EditSessionState } from '../../../core/markdownEditSession'
-import { MarkdownConflictError, markdownAbsolutePath, readMarkdownDisk, writeMarkdownDisk } from '../../../bridge/markdownFile'
+import { type EditSessionState, type MarkdownEditSession } from '../../../core/markdownEditSession'
+import { markdownAbsolutePath, readMarkdownDisk } from '../../../bridge/markdownFile'
 import { saveMarkdownImage } from '../../../bridge/markdownImages'
 import { FormatBar, FormatButton, FormatMenuButton, type FormatMenuItem } from '../../../ui/format/FormatBar'
 import type { SelectOption } from '../../../ui/Select'
 import { t } from '../../../i18n'
 import { announceAction } from '../../actionFeedback'
 import { registerEditorFlusher } from '../../editorFlush'
+import { claimMarkdownSession, createMarkdownSession, releaseMarkdownSession, type MarkdownSessionEntry } from './editSessions'
 import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatState, type TableOperation } from './editorHandle'
 import { MarkdownSourceEditor } from './MarkdownSourceEditor'
 import { MarkdownSplit } from './MarkdownSplit'
 import { MarkdownWysiwyg, markdownThemeVars } from './MarkdownWysiwyg'
 import { useCtrlWheelZoom } from './useCtrlWheelZoom'
+import { letterKeyOf } from '../../../core/letterKey'
 import '../../../ui/markdown-edit.css'
 
 /**
@@ -71,40 +73,38 @@ function useEditSession(path: string, vaultRoot: string, onSaved: (path: string,
   savedRef.current = onSaved
   useEffect(() => {
     let alive = true
-    let created: MarkdownEditSession | null = null
+    let held: MarkdownSessionEntry | null = null
     setLoaded(null)
     void (async () => {
       try {
         const absolutePath = await markdownAbsolutePath(vaultRoot, path)
-        const disk = await readMarkdownDisk(absolutePath)
         if (!alive) return
-        if (disk === null) { setLoaded({ kind: 'unsupported' }); return }
-        created = new MarkdownEditSession({
-          initial: disk,
-          io: {
-            read: () => readMarkdownDisk(absolutePath),
-            write: async (text, bom, expectedHash) => {
-              try {
-                return await writeMarkdownDisk(vaultRoot, absolutePath, text, bom, expectedHash)
-              } catch (error) {
-                if (error instanceof MarkdownConflictError) throw new ConflictSignal(error.message)
-                throw error
-              }
-            },
-          },
-          onSaved: (text) => savedRef.current(path, text),
-          errorText: errorMessage,
-        })
-        setLoaded({ kind: 'ready', session: created, absolutePath })
+        const notify = (savedPath: string, text: string) => savedRef.current(savedPath, text)
+        // 저장하지 못한 고침을 맡아 둔 세션이 있으면 디스크를 다시 읽지 않고 이어받는다
+        let entry = claimMarkdownSession(vaultRoot, path)
+        let reused = entry !== null
+        if (entry === null) {
+          const disk = await readMarkdownDisk(absolutePath)
+          if (!alive) return
+          if (disk === null) { setLoaded({ kind: 'unsupported' }); return }
+          // 읽는 사이에 맡겨진 것이 있을 수 있다
+          entry = claimMarkdownSession(vaultRoot, path)
+          reused = entry !== null
+          entry ??= createMarkdownSession(vaultRoot, path, disk, notify)
+        }
+        held = entry
+        entry.onSaved = notify
+        setLoaded({ kind: 'ready', session: entry.session, absolutePath })
+        // 이어받은 세션: 맡아 둔 사이에 디스크가 바뀌었는지 본다
+        if (reused) void entry.session.checkDisk()
       } catch (error) {
         if (alive) setLoaded({ kind: 'failed', message: errorMessage(error) })
       }
     })()
     return () => {
       alive = false
-      const session = created
-      // 닫거나 다른 문서로 가기 전에 쓰지 않은 고침을 내린다
-      if (session !== null) void session.saveNow().finally(() => session.dispose())
+      // 닫거나 다른 문서로 가기 전에 쓰지 않은 고침을 내린다. 못 내리면 다시 열 때까지 맡아 둔다
+      if (held !== null) releaseMarkdownSession(held)
     }
   }, [path, vaultRoot])
   return loaded
@@ -132,8 +132,13 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
     return session.subscribe(() => setState(session.state))
   }, [session])
   // 밖에서 바뀐 글(파일 감시)
+  // 처음 그릴 때의 값은 앱이 전에 읽어 둔 것이라 방금 디스크에서 읽은 글보다 옛 것일 수 있다: 그 뒤에 바뀐 것만 받는다
+  const seenExternalRef = useRef({ session, text: externalText })
   useEffect(() => {
-    if (externalText !== undefined) session.externalText(externalText)
+    const seen = seenExternalRef.current
+    if (seen.session === session && seen.text === externalText) return
+    seenExternalRef.current = { session, text: externalText }
+    if (seen.session === session && externalText !== undefined) session.externalText(externalText)
   }, [externalText, session])
   // 창이 앞으로 오면 디스크를 다시 본다
   useEffect(() => {
@@ -142,7 +147,7 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
     return () => window.removeEventListener('focus', check)
   }, [session])
   // 창을 닫거나 Vault 를 바꾸기 전에 쓰지 않은 고침을 내린다
-  useEffect(() => registerEditorFlusher(() => { void session.saveNow() }), [session])
+  useEffect(() => registerEditorFlusher(() => session.saveNow()), [session])
   const [edited, setEdited] = useState(false)
   useEffect(() => {
     if (state.dirty) setEdited(true)
@@ -268,7 +273,7 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
 
   const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     // 저장(Ctrl+S)과 링크(Ctrl+K)는 이 칸이 받는다: 앱의 같은 단축키(명령 팔레트)로 넘어가지 않게
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key.toLowerCase() === 's' || event.key.toLowerCase() === 'k')) event.stopPropagation()
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (letterKeyOf(event) === 's' || letterKeyOf(event) === 'k')) event.stopPropagation()
   }
 
   const common = { autoFocus, onEdit, onState, onReady, onImageFiles: (files: readonly File[]) => { void insertImageFiles(files) }, onSave, onLinkKey: openLink, onPickImage: pickImage, onStats: setStats, onSectionsChange, sectionRequest }

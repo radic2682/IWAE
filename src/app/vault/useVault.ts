@@ -77,6 +77,7 @@ import { reconcileLibraryPdfEntries, reconcileMissingVaultPdfs, reconcileVaultIn
 import { safeFileStem, toolCopyStem } from '../../core/pdfToolOps'
 import { errorText } from '../../core/errorText'
 import { t } from '../../i18n'
+import { dropMarkdownSessions, retargetMarkdownSessions } from '../documents/markdownEdit/editSessions'
 import { folderAccessText, isFolderAccessDenied } from '../../core/vaultAccess'
 import { adoptLegacyTranslatorFloat, mayAdoptLegacyTranslator } from '../translation/translatorPanelState'
 import { captureSession, dormantTabsOf, emptySession, parseSession, readLegacyLayoutId, screensFromSession, singleScreenSnapshot, type DormantTabs, type ScreenSnapshot, type ScreensSnapshot, type SessionState } from '../../core/session'
@@ -1956,6 +1957,7 @@ export function useVault(options: UseVaultOptions = {}) {
     const previous = vaultIndex.find((entry) => entry.id === id)
     const updated = await moveVaultEntry(vault, id, destinationFolder)
     if (previous !== undefined && previous.path !== updated.path) {
+      retargetMarkdownSessions(vault.root, (path) => (path === previous.path ? updated.path : path))
       setPanes((current) => {
         const renamed = mapPaneTabs(current, (tab) => tab.id === previous.path ? { ...tab, id: updated.path } : tab)
         return mapPanes(renamed, (state) => ({ ...state, activeId: state.activeId === previous.path ? updated.path : state.activeId }))
@@ -2018,6 +2020,7 @@ export function useVault(options: UseVaultOptions = {}) {
     const id = stableFileId(idOrPath)
     const entry = vaultIndex.find((candidate) => candidate.id === id)
     await trashVaultEntry(vault, id, source)
+    if (entry !== undefined) dropMarkdownSessions(vault.root, (path) => path === entry.path)
     if (itemIcons[id] !== undefined) setItemIcon(id, null)
     if (entry !== undefined) {
       setPanes((current) => closeTabEverywhere(closeTabEverywhere(current, id), entry.path))
@@ -2058,6 +2061,7 @@ export function useVault(options: UseVaultOptions = {}) {
     const removedIds = await trashVaultFolder(vault, folder, source)
     const removed = new Set(removedIds)
     const removedPaths = vaultIndex.filter((entry) => removed.has(entry.id)).map((entry) => entry.path)
+    dropMarkdownSessions(vault.root, inside)
     remapFolderIcons(folder, null, removedIds)
     setPanes((current) => {
       let next = current
@@ -2078,6 +2082,7 @@ export function useVault(options: UseVaultOptions = {}) {
       ? `${nextFolder}${path.slice(folder.length)}`
       : path
     remapFolderIcons(folder, nextFolder)
+    if (vault !== null) retargetMarkdownSessions(vault.root, movePath)
     // 폴더 판 묶음도 따라간다
     window.dispatchEvent(new CustomEvent('iwae:folder-moved', { detail: { from: folder, to: nextFolder } }))
     // GitHub 에서 받은 폴더(또는 그 안)를 옮기면 연결도 따라간다

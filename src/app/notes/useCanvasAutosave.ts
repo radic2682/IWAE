@@ -76,12 +76,12 @@ async function settleFailedSave(entry: FailedUnmountSave, conflicted: boolean): 
   await canvasSaveQueue.enqueue(entry.noteId, () => entry.storage.save(entry.noteId, entry.document))
 }
 
-export async function flushCanvasSaves(noteId?: string, options: { readonly editors?: boolean } = {}): Promise<void> {
+export async function flushCanvasSaves(noteId?: string, options: { readonly editors?: boolean; readonly skip?: readonly string[] } = {}): Promise<void> {
   // 쓰던 글쓰기 칸의 글부터 내려 보낸다(그래야 아래 저장 대기열에 오른다). 남의 캔버스만 읽으려는 호출은 지금 쓰는 칸을 건드리지 않는다
   if (options.editors !== false) await flushEditors()
   const failed = noteId === undefined ? [...failedUnmountSaves.values()] : [failedUnmountSaves.get(noteId)].filter((item) => item !== undefined)
   if (noteId === undefined) {
-    await Promise.all([...canvasSaveFlushers.values()].map((flush) => flush()).concat(failed.map((item) => item.retry())))
+    await Promise.all([...canvasSaveFlushers].filter(([key]) => options.skip?.includes(key) !== true).map(([, flush]) => flush()).concat(failed.map((item) => item.retry())))
   } else {
     await Promise.all([canvasSaveFlushers.get(noteId)?.(), ...failed.map((item) => item.retry())])
   }

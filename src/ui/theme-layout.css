@@ -1035,6 +1035,7 @@
 }
 
 .selection-mark-layer,
+.selection-search-edge-layer,
 .selection-layer {
   position: absolute;
   inset: 0;
@@ -1113,6 +1114,11 @@
 
 .selection-search-highlight-active { --hl-fill: var(--search-hit-active-fill); }
 
+/* 검색 자리 테두리(곱하지 않는 층) */
+.selection-search-edge-layer { z-index: 1; pointer-events: none; }
+.selection-search-edge { fill: none; stroke: var(--search-hit-edge); stroke-width: 1px; stroke-linejoin: round; }
+.selection-search-edge-active { stroke: var(--search-hit-active-edge); stroke-width: 2px; }
+
 .pdf-source-target {
   position: absolute;
   pointer-events: none;
@@ -1145,6 +1151,7 @@
 
 .selection-actions-anchor {
   position: absolute;
+  width: max-content;
   z-index: 4;
 }
 
@@ -1167,19 +1174,18 @@
 }
 
 .selection-action {
-  min-height: 26px;
-  /* Pretendard 글꼴은 줄 안에서 글자가 위로 치우쳐 보여, 위쪽 안쪽 여백을 조금 더 줘서 가운데로 맞춘다 */
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  padding: 2px 8px 0;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -2648,9 +2654,14 @@
   font: 700 10px/1 inherit;
 }
 
-.pdf-search-option:hover,
-.pdf-search-option[aria-pressed="true"] {
+.pdf-search-option:hover {
   background: var(--ctl-hover-bg);
+  color: var(--text-strong);
+}
+
+/* 켜진 단추는 마우스를 올린 단추와 달라 보여야 한다 */
+.pdf-search-option[aria-pressed="true"] {
+  background: var(--selected-bg);
   color: var(--text-strong);
 }
 

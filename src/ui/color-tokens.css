@@ -48,8 +48,10 @@
   --search-mark-strong: #ffd84d;
   --on-search-mark: #111;
   --source-hl-fill: #cddfff;
-  --search-hit-fill: #ffe6c2;
-  --search-hit-active-fill: #ffbf73;
+  --search-hit-fill: #ffd666;
+  --search-hit-edge: #b86e00;
+  --search-hit-active-fill: #ff9a2e;
+  --search-hit-active-edge: #d9480f;
   --drop-target-fill: rgb(115 183 255 / .24);
   --drop-target-edge: rgb(147 201 255 / .5);
 

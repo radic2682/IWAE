@@ -16,6 +16,7 @@ import { countText } from './blockMove'
 import { EditorOverlays, type OverlayKeyHandler } from './EditorOverlays'
 import { markdownEditExtensions } from './extensions'
 import { openMarkdownLink } from './linkOpen'
+import { letterKeyOf } from '../../../core/letterKey'
 import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatState, type TableOperation } from './editorHandle'
 
 /** 「편집」: 읽기 화면과 같은 글꼴 · 여백으로 보이면서 바로 고치는 칸(Tiptap). 글을 고쳤을 때만 onEdit 이 불린다 */
@@ -221,7 +222,7 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
           // 슬래시 메뉴 · 떠 있는 상자가 먼저 키를 받는다(↑↓ Enter Tab Esc)
           if (keys.current?.(event) === true) { event.preventDefault(); return true }
           if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
-          const key = event.key.toLowerCase()
+          const key = letterKeyOf(event) ?? event.key.toLowerCase()
           if (key === 's' && !event.shiftKey) { event.preventDefault(); latest.current.onSave(); return true }
           if (key === 'k' && !event.shiftKey) { event.preventDefault(); latest.current.onLinkKey(); return true }
           return false

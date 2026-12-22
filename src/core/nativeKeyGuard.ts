@@ -1,5 +1,6 @@
 import { resolveAppShortcut } from './keyboardShortcuts'
 import { getShortcutDef } from './shortcutRegistry'
+import { letterKeyOf } from './letterKey'
 
 /**
  * 웹뷰(WebView2)의 기본 단축키 막이. 사용자가 단축키를 바꾸거나 지워서 앱이 안 받는 키가 되면
@@ -47,7 +48,7 @@ function isEditable(target: EventTarget | null): boolean {
 export function isBlockedNativeKey(event: KeyboardEvent, dev = isDevBuild()): boolean {
   if (event.key === undefined || event.key === 'Control' || event.key === 'Shift' || event.key === 'Alt' || event.key === 'Meta') return false
   const mod = Boolean(event.ctrlKey || event.metaKey)
-  const key = event.key.toLowerCase()
+  const key = letterKeyOf(event) ?? event.key.toLowerCase()
   const editable = isEditable(event.target)
   const command = resolveAppShortcut(event)
   if (command !== null) {

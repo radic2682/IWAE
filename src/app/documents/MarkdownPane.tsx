@@ -69,6 +69,8 @@ import { menuGuardActive } from '../workspace/menuGuard'
 import { TranslationCard, useEffectiveTargetLanguage } from '../../ui/TranslationCard'
 import { publishReaderSelection } from './readerSelectionStore'
 import { useZoomAnchor } from './useZoomAnchor'
+import { useShownQuote } from '../../pdf/useShownQuote'
+import { useKeepInPane } from '../../ui/useKeepInPane'
 import { useReaderScrollKeys } from './useReaderScrollKeys'
 import { useDragSelectAutoscroll } from './useDragSelectAutoscroll'
 import { documentContextEntries } from '../../ui/documentContextMenu'
@@ -651,7 +653,9 @@ export function MarkdownPane({
       if (host === null || target === null || host.contains(target)) return
       setAction(null)
       setTranslationState({ status: 'idle' })
-      window.getSelection()?.removeAllRanges()
+      // 이 칸에서 고른 것만 걷는다: 옆 노트·메모 편집기의 선택은 서식 단추가 써야 한다
+      const anchorNode = window.getSelection()?.anchorNode ?? null
+      if (anchorNode !== null && host.contains(anchorNode)) window.getSelection()?.removeAllRanges()
     }
     document.addEventListener('pointerdown', clearSelectionOutside)
     return () => document.removeEventListener('pointerdown', clearSelectionOutside)
@@ -660,6 +664,8 @@ export function MarkdownPane({
   // ---------- 노트 ----------
   // 노트는 같은 색 창의 메모 노트 탭이 보인다(노트 바는 없다). 이 창은 형광펜과 새 메모 초안을 맡는다
   const [draftMemo, setDraftMemo] = useState<PersistentPdfHighlight | null>(null)
+  // 새 메모 칸이 포커스를 가져가 화면 선택이 사라져도 고른 글을 복사하고 찾을 수 있게
+  useShownQuote(draftMemo === null || draftMemo.kind === 'region' ? '' : draftMemo.anchor.quote)
   /** 연결선을 굵은 실선으로 보일 형광펜(가리킨 뒤 잠깐) */
   const linkActiveRef = useRef<string | null>(null)
   const jumpToMemo = (highlight: PersistentPdfHighlight) => {
@@ -738,7 +744,7 @@ export function MarkdownPane({
     if (routed !== null) begin(routed)
     // 영역 캡처는 보이는 노트가 없으면 노트를 열지 않고 조용히 넣는다. 고른 글은 노트를 열지 않고 알리기만 한다(초안도 없다)
     else if (draft.kind === 'region') void captureSilently(draft)
-    else announceNoOpenNote()
+    else announceNoOpenNote(path)
   }
   /** 영역 캡처를 노트를 열지 않고 넣고 알린다: 노트 끝에 캡션 없는 메모 블록. 노트를 못 구하면 아무것도 남기지 않는다 */
   const captureSilently = async (draft: PersistentPdfHighlight) => {
@@ -1019,6 +1025,10 @@ export function MarkdownPane({
     setTranslationState({ status: 'idle' })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routeDraft 는 렌더마다 새로 만들어지지만 workspace·paneId 만 읽는다
   }, [onBoxHighlightCreated, paneId, path, sourceFileId, sourceHash, title, workspace, zoom])
+
+  // 선택 바가 칸 오른쪽 밖으로 나가 단추가 잘리지 않게 안으로 당긴다
+  const actionStackRef = useRef<HTMLDivElement | null>(null)
+  useKeepInPane(actionStackRef, action === null ? null : `${action.left}:${action.top}`)
 
   // 번역기의 「선택한 글 넣기」가 읽을 수 있게 고른 글을 알린다
   const readerSelectionId = useId()
@@ -1680,6 +1690,7 @@ export function MarkdownPane({
       )}
       {action === null ? null : (
         <div
+          ref={actionStackRef}
           className="markdown-selection-stack"
           style={{ left: `${action.left}px`, top: `${action.top}px` } as CSSProperties}
         >
