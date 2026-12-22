@@ -12,9 +12,9 @@ import { t } from '../../i18n'
 import { imeKey } from '../../ui/ime'
 import { platformShortcut } from '../../core/platform'
 import { hasHiddenTabs, subFitsInTitle, tabsWithHiddenTitle } from './tabStripOverflow'
-import { startTabDrag, reducedMotion, tabFlipSuppressed, type TabDragHost, type TearOffInfo } from './tabDrag'
+import { startTabDrag, type TabDragHost, type TearOffInfo } from './tabDrag'
 import type { DockEdge } from './tabDock'
-import { fadeIn, slideFrom } from '../motion'
+import { TabStripMotion, tabsSettled } from './TabStripMotion'
 import { onTitleEditRequest, takeTitleEdit } from '../../pdf/memoNoteContext'
 import { fitMenuInViewport } from '../../ui/fitMenu'
 import '../../ui/tab-menu.css'
@@ -137,7 +137,7 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
   }, [menuOpen])
   const stripRef = useRef<HTMLDivElement>(null)
   // × 로 탭을 닫으면 남은 탭의 폭을 묶어 둔다(아래 closeFromStrip)
-  const [frozenWidth, setFrozenWidth] = useState<number | null>(null)
+  const [frozenWidth, setFrozenWidth] = useState<{ readonly active: number; readonly rest: number } | null>(null)
   // 탭 줄을 재는 것 셋을 한 관찰자(ResizeObserver)로 한 번에 잰다:
   //  ① 탭이 줄에 다 들어가면 개수 단추(⌄ n)를 숨긴다(넘칠 때만 보여 상단바를 조용하게 둔다)
   //  ② 보조 글(쪽 · 폴더 · 경로)은 제목이 통째로 보이고 보조 글도 통째로 들어갈 때만 보인다. 모자라면 「·」 도 글자도 아예 감춘다(「설... · p」 처럼 잘려 보이지 않게)
@@ -154,19 +154,23 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
   useLayoutEffect(() => {
     const strip = stripRef.current
     if (strip === null) return undefined
+    let live = true
     const measure = () => {
+      if (!live) return
+      const settled = tabsSettled(strip)
+      if (settled !== null) { void settled.then(measure); return }
       setOverflowing(hasHiddenTabs(strip))
       if (subKey !== '') setSubFits(subFitsInTitle(strip.querySelector<HTMLElement>('.pane-top-tab-active .pane-top-tab-title')))
       setHiddenTitlesJson(JSON.stringify(tabsWithHiddenTitle(strip)))
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return undefined
+    if (typeof ResizeObserver === 'undefined') return () => { live = false }
     const observer = new ResizeObserver(measure)
     observer.observe(strip)
     // 보는 탭의 제목 줄도 본다: 줄 폭이 그대로여도 넘침 단추(⌄ n)가 나타나면 이 칸이 좁아진다
     const activeTitleEl = strip.querySelector<HTMLElement>('.pane-top-tab-active .pane-top-tab-title')
     if (activeTitleEl !== null) observer.observe(activeTitleEl)
-    return () => observer.disconnect()
+    return () => { live = false; observer.disconnect() }
     // overflowing: 넘침 단추(⌄ n)가 나타나고 사라지면 줄 폭은 그대로여도 보는 탭의 자리가 바뀐다 — 다시 재지 않으면 보조 글이 반쯤 잘린 채(「· 노.」) 남는다
   }, [state.tabs.length, titlesKey, state.activeId, activeTitle, subKey, subFits, renaming, frozenWidth, overflowing])
   // 끌기가 시작된 때부터 놓은 뒤 따라오는 click 까지는 탭 전환이 아니다(고정 시간이 아니다: 오래 끌다 Esc 로 취소하고 탭 위에서 놓아도 click 이 막혀야 한다).
@@ -236,45 +240,26 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
   const firstTarget = targets[0] ?? null
   // 크롬처럼: × 로 탭을 닫으면 남은 탭의 폭을 그대로 묶어 둔다. 그러면 다음 탭의 × 가 마우스 밑으로 와서
   // 같은 자리를 연달아 눌러 여러 개를 닫을 수 있다. 마우스가 탭 줄을 벗어나면 폭을 다시 나눈다.
+  // 좁은 줄에서는 보는 탭이 나머지보다 넓다(240px 과 40px): 따로 묶어야 한쪽 폭이 다른 쪽에 옮겨 가 줄이 출렁이지 않는다
   const closeFromStrip = (element: HTMLElement | null, id: string) => {
-    const width = element?.closest<HTMLElement>('.pane-top-tab')?.getBoundingClientRect().width ?? 0
-    if (width > 0) setFrozenWidth(width)
+    const closed = element?.closest<HTMLElement>('.pane-top-tab') ?? null
+    const width = closed?.getBoundingClientRect().width ?? 0
+    if (closed !== null && width > 0) {
+      const widthOf = (other: Element | null | undefined) => other?.getBoundingClientRect().width || width
+      const tabs = Array.from(closed.parentElement?.querySelectorAll('.pane-top-tab') ?? [])
+      const isActive = (tab: Element) => tab.classList.contains('pane-top-tab-active')
+      setFrozenWidth({
+        active: isActive(closed) ? width : widthOf(tabs.find(isActive)),
+        rest: isActive(closed) ? widthOf(tabs.find((tab) => !isActive(tab))) : width,
+      })
+    }
     onClose(id)
     announceAction(t('{label}을 닫았습니다', { label }))
   }
 
-  // 탭 순서가 바뀌면 이웃 탭이 새 자리로 미끄러지고(FLIP), 새로 생긴 탭은 부드럽게 나타난다.
-  // 끄는 탭은 구멍이라 보이지 않고, 놓아서 옮긴 순간에는(이미 손이 만든 자리라) 미끄러지지 않는다
-  const slotsRef = useRef<Map<string, number>>(new Map())
-  const mountedRef = useRef(false)
-  const tabOrder = state.tabs.map((tab) => tab.id).join(' ')
-  useLayoutEffect(() => {
-    const elements = Array.from(stripRef.current?.querySelectorAll<HTMLElement>('.pane-top-tab') ?? [])
-    const previous = slotsRef.current
-    const next = new Map<string, number>()
-    const quiet = tabFlipSuppressed() || reducedMotion() || typeof HTMLElement.prototype.animate !== 'function'
-    for (const element of elements) {
-      const id = element.dataset.tabId ?? ''
-      next.set(id, element.offsetLeft)
-      const before = previous.get(id)
-      if (before === undefined) {
-        if (mountedRef.current && !quiet) {
-          fadeIn(element)
-        }
-        continue
-      }
-      if (before === element.offsetLeft || quiet) continue
-      slideFrom(element, 'x', before - element.offsetLeft)
-    }
-    mountedRef.current = true
-    slotsRef.current = next
-  }, [tabOrder])
-
-  useEffect(() => {
-    const active = Array.from(stripRef.current?.querySelectorAll<HTMLElement>('.pane-top-tab') ?? [])
-      .find((element) => element.dataset.tabId === state.activeId)
-    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [state.activeId, state.tabs.length])
+  const frozenOf = (active: boolean): number | null => frozenWidth === null ? null : active ? frozenWidth.active : frozenWidth.rest
+  // 미끄러짐은 TabStripMotion 이 맡는다
+  const motionKey = JSON.stringify([state.tabs.map((tab) => tab.id), frozenWidth])
 
   if (state.tabs.length === 0) {
     return (
@@ -304,8 +289,10 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
         if (stripRef.current === null || stripRef.current.scrollWidth <= stripRef.current.clientWidth) return
         stripRef.current.scrollLeft += event.deltaY
       }}>
+        <TabStripMotion stripRef={stripRef} motionKey={motionKey} activeId={state.activeId} count={state.tabs.length} />
         {state.tabs.map((tab) => {
           const active = tab.id === state.activeId
+          const frozen = frozenOf(active)
           return (
             <div
               key={tab.id}
@@ -314,7 +301,7 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
               data-preview={tab.preview === true ? '' : undefined}
               // 미리보기 탭은 두 번 누르면 보통 탭으로 고정된다
               onDoubleClick={() => { if (tab.preview === true) onPinTab?.(tab.id) }}
-              style={frozenWidth === null ? undefined : { flex: '0 0 auto', width: `${frozenWidth}px`, minWidth: `${frozenWidth}px`, maxWidth: `${frozenWidth}px` }}
+              style={frozen === null ? undefined : { flex: '0 0 auto', width: `${frozen}px`, minWidth: `${frozen}px`, maxWidth: `${frozen}px` }}
               // 가운데 단추(휠 클릭)로도 닫는다
               onAuxClick={(event) => {
                 if (event.button !== 1) return

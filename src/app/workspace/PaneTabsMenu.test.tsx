@@ -101,6 +101,30 @@ describe('PaneTabsMenu', () => {
     expect(view.container.querySelector<HTMLElement>('[data-tab-id="b"]')!.style.width).toBe('')
   })
 
+  it('폭이 다른 보는 탭과 나머지 탭은 폭을 따로 묶는다(닫은 탭의 폭이 다른 탭으로 옮겨 가지 않는다)', () => {
+    const three: TabsState = {
+      tabs: [{ id: 'a', title: 'A', kind: 'pdf' }, { id: 'b', title: 'B', kind: 'pdf' }, { id: 'c', title: 'C', kind: 'pdf' }],
+      activeId: 'c',
+    }
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = this.classList.contains('pane-top-tab-active') ? 240 : 40
+      return { left: 0, top: 0, right: width, bottom: 28, width, height: 28, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+    const widthOf = (id: string) => document.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)!.style.width
+    const view = render(<PaneTabsMenu state={three} label="PDF" onActivate={vi.fn()} onClose={vi.fn()} />)
+    // 안 보는 탭을 닫는다: 보는 탭은 그대로 넓다
+    fireEvent.click(screen.getByRole('button', { name: 'A 닫기' }))
+    view.rerender(<PaneTabsMenu state={{ tabs: three.tabs.slice(1), activeId: 'c' }} label="PDF" onActivate={vi.fn()} onClose={vi.fn()} />)
+    expect([widthOf('b'), widthOf('c')]).toEqual(['40px', '240px'])
+    view.unmount()
+    // 보는 탭을 닫는다: 나머지는 그대로 좁고, 새로 보는 탭만 넓다
+    const again = render(<PaneTabsMenu state={three} label="PDF" onActivate={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'C 닫기' }))
+    again.rerender(<PaneTabsMenu state={{ tabs: three.tabs.slice(0, 2), activeId: 'b' }} label="PDF" onActivate={vi.fn()} onClose={vi.fn()} />)
+    expect([widthOf('a'), widthOf('b')]).toEqual(['40px', '240px'])
+    rect.mockRestore()
+  })
+
   it('가운데 단추(휠 클릭)로 탭을 닫는다', () => {
     const onClose = vi.fn()
     const view = render(<PaneTabsMenu state={state} label="PDF" onActivate={vi.fn()} onClose={onClose} />)
