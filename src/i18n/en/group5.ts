@@ -270,7 +270,8 @@ export const GROUP_5: Readonly<Record<string, string>> = {
   // MemoNoteTabView, MemoNotesSection, NoteSwitcher (메모 노트를 탭으로)
   '메모 노트': 'Memo note',
   '노트 도구': 'Note tools',
-  '빈 노트입니다. 「＋」로 글 블록을 추가하세요.': 'This note is empty. Use + to add a text block.',
+  '빈 노트입니다.': 'This note is empty.',
+  '글 블록': 'Text block',
   '탭으로 열기': 'Open in tab',
 
   // BehaviorSettings (미리보기 탭)

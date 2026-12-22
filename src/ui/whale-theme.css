@@ -196,6 +196,9 @@
 .note-add-text:hover { background: var(--field-hover); }
 .note-empty, .note-empty-hint { margin: 8px 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
 .note-empty p { margin: 0 0 8px; color: var(--text-strong); }
+.note-empty-hint p { margin: 0 0 6px; }
+.note-empty-add { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 28px; padding: 0 10px; border: 1px solid var(--divider-strong); border-radius: var(--r-sm); background: var(--paper); color: var(--text-strong); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; }
+.note-empty-add:is(:hover, :focus-visible) { background: var(--chrome-hover); outline: none; }
 .note-empty button { height: 30px; padding: 0 14px; border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-contrast); font: inherit; font-weight: 600; cursor: pointer; }
 .note-text-card { background: var(--paper); }
 .note-text-label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12px; }

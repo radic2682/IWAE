@@ -132,6 +132,15 @@ describe('MemoNoteTabView', () => {
     expect(screen.getByText('새 글')).toBeTruthy()
   })
 
+  it('빈 노트는 안내 아래 「글 블록」 단추로 글 블록을 더해 바로 쓴다', () => {
+    const spies = makeSpies()
+    render(<Harness spies={spies} start={{ ...initialNote(), blocks: [] }} />)
+    expect(screen.getByText('빈 노트입니다.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '글 블록' }))
+    expect(spies.updateNoteAt).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('textbox', { name: '글' })).toBeTruthy()
+  })
+
   it('노트 바가 같은 노트를 열고 있으면 같은 저장소의 열린 노트(updateOpen)로 고친다', () => {
     const spies = makeSpies()
     render(<Harness spies={spies} openPath={PATH} />)

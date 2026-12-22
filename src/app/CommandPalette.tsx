@@ -232,7 +232,12 @@ export function CommandPalette({ commands, onClose, initialQuery = '', onRunLine
                 {command.kind === 'action' ? <TerminalWindow size={15} aria-hidden="true" /> : <DocumentFormatIcon format={command.format ?? (command.kind === 'pdf' ? 'pdf' : 'markdown')} size={15} />}
                 <span className="command-palette-label">{command.label}</span>
                 {command.description === undefined ? null : <span className="command-palette-desc">{command.description}</span>}
-                {command.shortcut === undefined ? null : <kbd className="command-palette-kbd">{command.shortcut}</kbd>}
+                {command.shortcut === undefined ? null : (
+                  // 접두 키 뒤에 누르는 키(「Ctrl+B w」)는 칸을 나눠 그려 오타처럼 보이지 않게 한다
+                  <span className="command-palette-keys">
+                    {command.shortcut.split(' ').map((part, at) => <kbd key={`${part}-${at}`} className="command-palette-kbd">{part}</kbd>)}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

@@ -447,7 +447,15 @@ export function MemoNoteTabView({ path, highlights, docTitles, onHighlightUpdate
                 if (memoId !== undefined && memoId !== '') sendPoint(memoId, 'note')
               }}
             >
-              {lock === null && items.length === 0 && draft === null ? <p className="note-empty-hint">{t('빈 노트입니다. 「＋」로 글 블록을 추가하세요.')}</p> : null}
+              {lock === null && items.length === 0 && draft === null ? (
+                <div className="note-empty-hint">
+                  <p>{t('빈 노트입니다.')}</p>
+                  <button type="button" className="note-empty-add" onClick={flow.appendText}>
+                    <Plus size={13} weight="bold" aria-hidden="true" />
+                    {t('글 블록')}
+                  </button>
+                </div>
+              ) : null}
               <div className="memo-note-flow-wrap" inert={lock !== null}>
               <MemoNoteContext.Provider value={flow.scopedApi}>
                 <MemoFormatSlotContext.Provider value={flow.formatSlot}>

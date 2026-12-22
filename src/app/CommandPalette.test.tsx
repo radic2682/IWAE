@@ -282,3 +282,10 @@ describe('CommandPalette: 명령줄의 Tab 완성과 ↑/↓ 기록', () => {
     expect(JSON.parse(window.localStorage.getItem('iwae:command-history:v1')!)).toEqual(['new-window', 'kill-pane'])
   })
 })
+
+describe('CommandPalette: 단축키 칸', () => {
+  it('접두 키 조합은 칸을 나눠 그리고, 한 조합은 한 칸이다', () => {
+    render(<CommandPalette commands={[{ ...command('a', '번역기 열기'), shortcut: 'Ctrl+B w' }, { ...command('b', '설정 열기'), shortcut: 'Ctrl+,' }]} onClose={vi.fn()} />)
+    expect([...document.querySelectorAll('.command-palette-kbd')].map((cap) => cap.textContent)).toEqual(['Ctrl+B', 'w', 'Ctrl+,'])
+  })
+})

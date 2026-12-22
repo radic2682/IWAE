@@ -33,8 +33,21 @@ function tidy(text: string): string {
     .replace(/\s+/gu, ' ')
 }
 
-/** 찾은 낱말 앞에 보일 글 길이. 한 줄 반쯤이라 무슨 문장인지 알 수 있다 */
+/** 찾은 낱말 앞에 보일 글 폭(로마자 1, 한글·한자 2). 무슨 문장인지 알 수 있되 찾은 낱말이 줄 제한(4줄) 안에 들어온다 */
 const SNIPPET_HEAD = 72
+const WIDE = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/u
+
+/** 폭이 limit 안에 드는 가장 긴 끝부분 */
+function tailByWidth(text: string, limit: number): string {
+  let width = 0
+  let at = text.length
+  while (at > 0) {
+    width += WIDE.test(text[at - 1]!) ? 2 : 1
+    if (width > limit) break
+    at -= 1
+  }
+  return text.slice(at)
+}
 /** 뒤에 보일 글 길이. 화면에서는 몇 줄로 다시 접는다 */
 const SNIPPET_TAIL = 150
 
@@ -47,8 +60,8 @@ export function cleanSnippet(before: string, after: string): { readonly before: 
   // 앞 글은 낱말 경계에서 시작한다(잘린 첫 낱말은 버린다)
   if (before.length > 0 && !/^\s/u.test(before)) head = head.replace(/^\S+\s?/u, '')
   head = head.trimStart()
-  if (head.length > SNIPPET_HEAD) {
-    const cut = head.slice(-SNIPPET_HEAD)
+  const cut = tailByWidth(head, SNIPPET_HEAD)
+  if (cut.length < head.length) {
     const space = cut.indexOf(' ')
     head = space >= 0 && space < cut.length - 1 ? cut.slice(space + 1) : cut
     head = `…${head}`

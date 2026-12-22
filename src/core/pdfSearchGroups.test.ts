@@ -23,6 +23,13 @@ describe('pdfSearchGroups', () => {
     expect(long.before.length).toBeLessThanOrEqual(74)
   })
 
+  it('한글은 폭이 두 배라 앞 글을 반만 보인다(찾은 낱말이 줄 제한에 잘리지 않게)', () => {
+    const long = cleanSnippet('노트를 엮는 '.repeat(20), '')
+    expect(long.before.startsWith('…')).toBe(true)
+    expect(long.before.length).toBeLessThanOrEqual(50)
+    expect(long.before.length).toBeGreaterThan(30)
+  })
+
   it('절별로 묶고 목차 줄은 맨 아래 한 묶음으로 모은다', () => {
     const outline = [
       { title: 'Contents', page: 2, depth: 0 },
