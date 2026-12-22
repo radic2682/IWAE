@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { fitMenuInViewport } from '../../ui/fitMenu'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { ArrowSquareIn, ArrowSquareOut, Browsers, ClipboardText, Eraser, PencilSimple, Smiley, Trash } from '@phosphor-icons/react'
 import type { FolderColor } from '../../core/folderColors'
 import type { MemoNoteEntry } from '../../core/memoNote'
@@ -28,6 +29,7 @@ export function DocNoteRows({ entries, openPath, depth, onOpen, onOpenInTab, onR
   readonly onCopyPath?: (path: string) => void
 }) {
   const [menu, setMenu] = useState<{ path: string; title: string; x: number; y: number } | null>(null)
+  useEscapeToClose(menu !== null, () => setMenu(null))
   const [renaming, setRenaming] = useState<{ path: string; value: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause))

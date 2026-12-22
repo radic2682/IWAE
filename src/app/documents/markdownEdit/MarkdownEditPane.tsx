@@ -16,6 +16,7 @@ import { claimMarkdownSession, createMarkdownSession, releaseMarkdownSession, ty
 import { IDLE_FORMAT_STATE, type EditorHandle, type FormatCommand, type FormatState, type TableOperation } from './editorHandle'
 import { MarkdownSourceEditor } from './MarkdownSourceEditor'
 import { MarkdownSplit } from './MarkdownSplit'
+import { MarkdownEditSearch } from './MarkdownEditSearch'
 import { MarkdownWysiwyg, markdownThemeVars } from './MarkdownWysiwyg'
 import { useCtrlWheelZoom } from './useCtrlWheelZoom'
 import { letterKeyOf } from '../../../core/letterKey'
@@ -45,6 +46,10 @@ export interface MarkdownEditPaneProps {
   readonly onSaved: (path: string, text: string) => void
   /** 새로 만든 문서처럼 열자마자 쓰기 시작할 때 */
   readonly autoFocus?: boolean
+  /** 왼쪽 바 「이 문서」 검색이 들어갈 자리(이 칸이 검색을 받을 때만) · 검색어(읽기 화면과 함께 쓴다) */
+  readonly searchSlot?: HTMLElement | null
+  readonly searchQuery?: string
+  readonly onSearchQueryChange?: (query: string) => void
 }
 
 type Loaded =
@@ -125,7 +130,7 @@ export function MarkdownEditPane(props: MarkdownEditPaneProps) {
   return <ReadyPane {...props} session={loaded.session} absolutePath={loaded.absolutePath} />
 }
 
-function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom, onZoomChange, mode, onModeChange, externalText, autoFocus = false, onSectionsChange, sectionRequest }: MarkdownEditPaneProps & { readonly session: MarkdownEditSession; readonly absolutePath: string }) {
+function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom, onZoomChange, mode, onModeChange, externalText, autoFocus = false, onSectionsChange, sectionRequest, searchSlot = null, searchQuery = '', onSearchQueryChange }: MarkdownEditPaneProps & { readonly session: MarkdownEditSession; readonly absolutePath: string }) {
   const [state, setState] = useState<EditSessionState>(session.state)
   useEffect(() => {
     setState(session.state)
@@ -277,6 +282,7 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
   }
 
   const common = { autoFocus, onEdit, onState, onReady, onImageFiles: (files: readonly File[]) => { void insertImageFiles(files) }, onSave, onLinkKey: openLink, onPickImage: pickImage, onStats: setStats, onSectionsChange, sectionRequest }
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const key = `${mode}:${state.revision}`
   const body = mode === 'wysiwyg'
     ? <MarkdownWysiwyg key={key} seed={seed} path={path} vaultRoot={vaultRoot} title={title} theme={theme} zoom={zoom} zoomPointerRef={zoomPointerRef} {...common} />
@@ -332,7 +338,10 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
           <button type="button" className="md-edit-bar-button" onClick={() => setLossyDismissed(true)}>{t('닫기')}</button>
         </div>
       ) : null}
-      <div className="md-edit-body">{body}</div>
+      <div ref={bodyRef} className="md-edit-body">{body}</div>
+      {searchSlot === null || onSearchQueryChange === undefined ? null : (
+        <MarkdownEditSearch slot={searchSlot} bodyRef={bodyRef} query={searchQuery} onQueryChange={onSearchQueryChange} layoutKey={`${key}:${zoom}`} />
+      )}
     </div>
   )
 }

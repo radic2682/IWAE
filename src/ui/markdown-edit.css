@@ -99,6 +99,14 @@
 .md-source-area::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .md-source-mirror { position: absolute; top: 0; left: -9999px; box-sizing: border-box; visibility: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
 
+/* 「이 문서」 검색: 찾은 자리를 글을 건드리지 않고 칠한다(PDF 검색과 같은 색). 「원문」의 글 칸은 일부만 칠할 수 없어, 바탕을 비우고 글자 뒤에 상자를 깐다 */
+::highlight(md-find) { background-color: var(--search-hit-fill); color: var(--on-search-mark); }
+::highlight(md-find-active) { background-color: var(--search-hit-active-fill); color: var(--on-search-mark); }
+.md-source-host:has(> .md-find-layer) > .md-source-area { position: relative; z-index: 1; background: transparent; }
+.md-find-layer { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.md-find-box { position: absolute; border-radius: 2px; background: color-mix(in srgb, var(--search-hit-fill) 42%, transparent); box-shadow: 0 0 0 1px var(--search-hit-edge); }
+.md-find-box-active { background: color-mix(in srgb, var(--search-hit-active-fill) 50%, transparent); box-shadow: 0 0 0 2px var(--search-hit-active-edge); }
+
 /* 「나란히」 */
 .md-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; height: 100%; }
 .md-split > .md-source-host { border-right: 1px solid var(--divider); }

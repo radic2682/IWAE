@@ -10,37 +10,44 @@ export interface MarkdownSearchHit {
   readonly after: string
 }
 
-/** 글(렌더된 본문 글자)에서 검색어 자리들. 대소문자는 가리지 않는다(본문 표시와 같은 규칙) */
-export function markdownSearchHits(text: string, rawQuery: string, context = 40): MarkdownSearchHit[] {
-  const query = rawQuery.trim()
-  if (query === '') return []
+/** 글에서 검색어가 시작하는 자리들. 대소문자는 가리지 않는다(본문 표시와 같은 규칙) */
+export function searchPositions(text: string, rawQuery: string): number[] {
+  const needle = rawQuery.trim().toLocaleLowerCase()
+  if (needle === '') return []
   const haystack = text.toLocaleLowerCase()
-  const needle = query.toLocaleLowerCase()
-  const hits: MarkdownSearchHit[] = []
-  let at = haystack.indexOf(needle)
-  while (at >= 0 && hits.length < 2000) {
-    hits.push({
-      index: hits.length,
-      before: text.slice(Math.max(at - context, 0), at).replace(/\s+/gu, ' '),
-      quote: text.slice(at, at + query.length),
-      after: text.slice(at + query.length, at + query.length + context).replace(/\s+/gu, ' '),
-    })
-    at = haystack.indexOf(needle, at + query.length)
-  }
-  return hits
+  const positions: number[] = []
+  for (let at = haystack.indexOf(needle); at >= 0 && positions.length < 2000; at = haystack.indexOf(needle, at + needle.length)) positions.push(at)
+  return positions
+}
+
+/** 찾은 자리마다 목록에 보일 앞뒤 글 */
+export function hitsAt(text: string, positions: readonly number[], length: number, context = 40): MarkdownSearchHit[] {
+  return positions.map((at, index) => ({
+    index,
+    before: text.slice(Math.max(at - context, 0), at).replace(/\s+/gu, ' '),
+    quote: text.slice(at, at + length),
+    after: text.slice(at + length, at + length + context).replace(/\s+/gu, ' '),
+  }))
+}
+
+/** 글(렌더된 본문 글자)에서 검색어 자리들 */
+export function markdownSearchHits(text: string, rawQuery: string, context = 40): MarkdownSearchHit[] {
+  return hitsAt(text, searchPositions(text, rawQuery), rawQuery.trim().length, context)
 }
 
 /**
  * 왼쪽 바 「검색」 보기의 Markdown 판: 검색 칸 · 결과 수 · 앞뒤 단추 · 결과 목록(앞뒤 글과 함께).
  * 누르거나 앞뒤로 옮기면 본문의 그 자리로 간다.
  */
-export function MarkdownSearchPanel({ query, onQueryChange, hits, activeIndex, onSelect }: {
+export function MarkdownSearchPanel({ query, onQueryChange, hits, activeIndex, onSelect, autoFocus = true }: {
   readonly query: string
   readonly onQueryChange: (query: string) => void
   /** 본문에 칠한 검색 자리(차례대로) */
   readonly hits: readonly MarkdownSearchHit[]
   readonly activeIndex: number
   readonly onSelect: (index: number) => void
+  /** 뜨자마자 검색 칸에 초점을 줄지 */
+  readonly autoFocus?: boolean
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   // Ctrl+F: 고른 글자가 오면 검색어로 넣고, 검색 칸에 초점을 주어 글자를 모두 골라 둔다
@@ -64,7 +71,7 @@ export function MarkdownSearchPanel({ query, onQueryChange, hits, activeIndex, o
           aria-label={t('Markdown 검색어')}
           placeholder={t('이 문서에서 찾기')}
           value={query}
-          autoFocus
+          autoFocus={autoFocus}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {

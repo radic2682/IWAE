@@ -1,5 +1,6 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { fitMenuInViewport } from '../../ui/fitMenu'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import type { CSSProperties, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import { LEFT_BAR_BASE } from '../../core/barZoom'
 import { startInternalDrag } from '../../core/internalDrag'
@@ -569,6 +570,7 @@ export function Sidebar({
   const [renamingVersion, setRenamingVersion] = useState<{ docId: string; value: string } | null>(null)
   /** 버전 알약 우클릭 메뉴: 열기 · 이름 바꾸기 · 묶음에서 빼기 */
   const [versionMenu, setVersionMenu] = useState<{ docId: string; label: string; x: number; y: number } | null>(null)
+  useEscapeToClose(versionMenu !== null, () => setVersionMenu(null))
   // 다른 Vault 로 바뀌면 그 Vault 에서 펼쳐 둔 것을 불러온다(처음 그릴 때는 위 초기값이 이미 그것이다)
   const [loadedStorageKey, setLoadedStorageKey] = useState(expandedStorageKey)
   if (loadedStorageKey !== expandedStorageKey) {

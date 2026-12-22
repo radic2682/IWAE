@@ -1,5 +1,6 @@
 import { t } from '../../i18n'
 import { fitMenuInViewport } from '../../ui/fitMenu'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowSquareIn, ArrowSquareOut, ArrowsInLineVertical, Browsers, ArrowsOutLineVertical, CaretDown, CaretRight, ClipboardText, Eraser, Export, FilePlus, Folder, FolderPlus, Notebook, NotePencil, Palette, PencilSimple, Plus, Smiley, Trash } from '@phosphor-icons/react'
 import { memoNotesFolder, isInsideMemoFolder, memoParentOf, type MemoNoteEntry } from '../../core/memoNote'
@@ -146,6 +147,7 @@ export function MemoNotesSection({
   paneDrop,
 }: MemoNotesSectionProps) {
   const [menu, setMenu] = useState<{ kind: 'note' | 'folder'; path: string; title: string; x: number; y: number } | null>(null)
+  useEscapeToClose(menu !== null, () => setMenu(null))
   const [colorPop, setColorPop] = useState<{ key: string; label: string; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<{ kind: 'note' | 'folder'; path: string; value: string } | null>(null)
   const [draftFolder, setDraftFolder] = useState<{ parent: string; value: string } | null>(null)

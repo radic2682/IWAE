@@ -863,6 +863,9 @@ export function DocumentView(props: DocumentViewProps) {
                   externalText={source}
                   onSaved={(path, text) => props.onMarkdownSaved?.(path, text)}
                   autoFocus={freshPath === tab.id}
+                  searchSlot={props.shortcutTarget ? props.searchSlot ?? null : null}
+                  searchQuery={markdownQuery}
+                  onSearchQueryChange={setMarkdownQuery}
                 />
                 </Suspense>
               )
