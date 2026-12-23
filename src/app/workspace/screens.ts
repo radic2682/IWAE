@@ -130,6 +130,21 @@ export function replaceScreen(state: ScreensState, screen: Screen): ScreensState
   return { ...state, screens: state.screens.map((candidate) => (candidate.id === screen.id ? screen : candidate)) }
 }
 
+/**
+ * 모든 화면의 칸에 같은 변환을 한다(파일을 옮기거나 지우면 보지 않는 화면의 탭도 따라가야 한다).
+ * update 가 그대로 돌려준 화면은 같은 객체이고, 바뀐 화면이 없으면 상태도 같은 객체다.
+ */
+export function mapScreenPanes(state: ScreensState, update: (panes: PanesState) => PanesState): ScreensState {
+  let changed = false
+  const screens = state.screens.map((screen) => {
+    const panes = update(screen.panes)
+    if (panes === screen.panes) return screen
+    changed = true
+    return { ...screen, panes }
+  })
+  return changed ? { ...state, screens } : state
+}
+
 /** 보는 화면의 「크게」 칸을 정한다(null 이면 푼다). 그 화면에 없는 칸이면 그대로 */
 export function setZoomed(state: ScreensState, pane: string | null): ScreensState {
   const active = activeScreenOf(state)

@@ -330,6 +330,21 @@ describe('MarkdownPane', () => {
     expect(notices).toEqual(['열 수 없는 링크입니다', '열 수 없는 링크입니다'])
   })
 
+  it('다른 문서의 「#절」 링크로 열리면 그 절로 간다', () => {
+    const seen: string[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function scroll(this: Element) { seen.push(this.textContent ?? '') }
+    const onJumpHandled = vi.fn()
+    const { container, unmount } = render(<MarkdownPane title="b" path="b.md" source={'# 처음\n\n글\n\n## 둘째 절\n\n글'} jumpRequest={null} />)
+    const heading = [...container.querySelectorAll('h2')].at(-1)!.id
+    unmount()
+    render(<MarkdownPane title="b" path="b.md" source={'# 처음\n\n글\n\n## 둘째 절\n\n글'} jumpRequest={{ kind: 'markdown', path: 'b.md', startOffset: 0, endOffset: 0, quote: '', heading }} onJumpHandled={onJumpHandled} />)
+    Element.prototype.scrollIntoView = original
+    expect(heading).not.toBe('')
+    expect(seen).toContain('둘째 절')
+    expect(onJumpHandled).toHaveBeenCalled()
+  })
+
   it('HTML 문서 안의 링크도 같은 길로 txt·xml 을 연다', () => {
     const onOpenDocument = vi.fn()
     const { container } = render(<MarkdownPane title="a" path="docs/a.html" source={'<p><a href="log.txt">로그</a> <a href="cfg.xml#n">설정</a></p>'} onOpenDocument={onOpenDocument} />)

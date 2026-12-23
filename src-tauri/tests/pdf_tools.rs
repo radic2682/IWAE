@@ -403,3 +403,50 @@ fn flatten_keeps_an_image_box_upright_on_a_rotated_page_and_skips_unsafe_paths()
     assert!(pixel(325, 125).iter().all(|c| *c > 245), "폴더 밖 그림은 굽지 않는다");
     assert!(pixel(425, 125).iter().all(|c| *c > 245), ".. 경로는 굽지 않는다");
 }
+
+#[test]
+fn flatten_redaction_also_covers_my_own_marks_under_it() {
+    if !pdfium_present() {
+        return;
+    }
+    let pdf = PdfThread::shared();
+    let source = fixture_dir().join("tool-redact-overlay.pdf");
+    let _ = std::fs::remove_file(&source);
+    pdf.create_blank_blocking(source.clone(), 612.0, 792.0, 1).expect("빈 PDF");
+    let meta = pdf.open_blocking(source).expect("열기");
+    let png = write_overlay_png("secret.png", [220, 30, 30], 40, 20);
+
+    let target = new_file("tool-redact-overlay-out.pdf");
+    let ToolTarget::NewFile { path } = &target else { unreachable!() };
+    let path = path.clone();
+    // 그림 상자의 왼쪽 절반과 글 상자 전체를 가린다
+    let image = FlatOverlay::Image { page: 0, x: 100.0, y: 200.0, w: 200.0, h: 100.0, path: png.to_string_lossy().into_owned() };
+    let text = FlatOverlay::Text {
+        page: 0, x: 100.0, y: 400.0, w: 200.0, text: "SECRET NAME".into(), size: 14.0, color: "#d9363e".into(),
+        bold: false, fill: None, border: false, border_color: None, font: None,
+    };
+    let redactions = vec![
+        Redaction { page: 0, rect: LinkRect { x: 100.0, y: 200.0, w: 100.0, h: 100.0 } },
+        Redaction { page: 0, rect: LinkRect { x: 90.0, y: 390.0, w: 220.0, h: 40.0 } },
+    ];
+    let note = |y: f32, text: &str| app_lib::pdf::FlatNote { page: 0, rect: LinkRect { x: 100.0, y, w: 50.0, h: 20.0 }, text: text.into() };
+    let result = pdf
+        .tool_blocking(meta.doc_id, ToolOp::Flatten { highlights: vec![], overlays: vec![image, text], notes: vec![note(210.0, "hidden memo"), note(600.0, "open memo")], redactions }, target)
+        .expect("굽기");
+    assert_eq!(result.report.rasterized, 1);
+    assert_eq!(result.report.written, 3, "그림·글 상자·가리지 않은 쪽지만");
+
+    let baked = pdf.open_blocking(path.clone()).expect("구운 PDF");
+    let words = pdf.page_text_blocking(baked.doc_id.clone(), 0).expect("글자").text;
+    assert!(!words.contains("SECRET"), "{words:?}");
+    let pixel = rendered_pixels(&pdf, baked.doc_id, 0, baked.page_sizes[0]);
+    let is_black = |p: [u8; 3]| p.iter().all(|c| *c < 20);
+    for (x, y) in [(110, 210), (150, 250), (190, 290), (120, 410), (200, 405)] {
+        assert!(is_black(pixel(x, y)), "({x}, {y}): {:?}", pixel(x, y));
+    }
+    // 가리지 않은 절반은 그대로 보인다
+    let open = pixel(250, 250);
+    assert!(open[0] > 180 && open[1] < 80, "{open:?}");
+    let raw = std::fs::read(&path).unwrap();
+    assert!(!raw.windows(11).any(|bytes| bytes == b"hidden memo"));
+}

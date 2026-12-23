@@ -31,6 +31,6 @@ const options: PersistedListOptions<PersistentMarkdownHighlight> = {
 }
 
 export function useMarkdownHighlights(storage: MarkdownHighlightStorage) {
-  const { items, add, remove } = usePersistedIdList(storage, options)
-  return { highlights: items, add, remove }
+  const { items, add, remove, mapAll } = usePersistedIdList(storage, options)
+  return { highlights: items, add, remove, mapAll }
 }

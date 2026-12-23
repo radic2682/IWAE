@@ -3,9 +3,11 @@ import { t } from '../../i18n'
 import { announceAction } from '../actionFeedback'
 import { createSaveNotifier, loadOrQuarantine, reportLoadFailure } from './storageRecovery'
 import { recordUndo } from '../undoStack'
+import { renameKeys } from '../vault/markdownMoved'
 import { applySnapshotChange } from '../../core/jsonMerge'
+import type { PageMove } from '../../core/pdfPageEdit'
 import { pdfOverlaysCodec, readPdfOverlays, subscribeVaultFile, writePdfOverlays, type VaultHandle } from '../../bridge/vault'
-import { addOverlay, removeOverlay, remapOverlayPages, updateOverlay, type OverlayPatch, type PdfOverlay, type PdfOverlaysFile } from '../../core/pdfOverlays'
+import { addOverlay, removeOverlay, remapOverlayPages, shiftOverlays, updateOverlay, type OverlayPatch, type PdfOverlay, type PdfOverlaysFile } from '../../core/pdfOverlays'
 
 type Overlays = Readonly<Record<string, readonly PdfOverlay[]>>
 
@@ -105,7 +107,10 @@ export function usePdfOverlays(vault: VaultHandle | null) {
   const commit = useCallback((next: Overlays, key = 'all', undoable = true) => {
     if (next === ref.current) return
     const before = ref.current
-    if (undoable) recordUndo({ key: `overlay:${key}`, undo: () => write(applySnapshotChange(next, before, ref.current)), redo: () => write(applySnapshotChange(before, next, ref.current)) })
+    if (undoable) {
+      const apply = (from: Overlays, to: Overlays) => write(applySnapshotChange(from, to, ref.current))
+      recordUndo({ key: `overlay:${key}`, change: { before, after: next, apply }, undo: () => apply(next, before), redo: () => apply(before, next) })
+    }
     ref.current = next
     setOverlays(next)
     persist(next)
@@ -113,11 +118,16 @@ export function usePdfOverlays(vault: VaultHandle | null) {
 
   return {
     overlays,
-    add: useCallback((docId: string, overlay: PdfOverlay) => commit(addOverlay(ref.current, docId, overlay)), [commit]),
+    // 획·도형 하나가 한 칸이다(열쇠에 id). 지우개로 끈 것은 같은 열쇠(all)라 한 칸으로 합쳐진다
+    add: useCallback((docId: string, overlay: PdfOverlay) => commit(addOverlay(ref.current, docId, overlay), `${overlay.id}:add`), [commit]),
     // 같은 칸을 잇달아 고치는 것(글자 치기·끌어 옮기기)만 한 칸으로 합친다. 다른 칸(크기 → 배경 → 테두리)은 따로 되돌려지게 칸 이름을 열쇠에 넣는다
     update: useCallback((docId: string, id: string, patch: OverlayPatch) => commit(updateOverlay(ref.current, docId, id, patch), `${id}:${Object.keys(patch).sort().join('+')}`), [commit]),
     remove: useCallback((docId: string, id: string) => commit(removeOverlay(ref.current, docId, id)), [commit]),
-    /** 쪽 편집 뒤 쪽 번호 옮기기 */
-    remapPages: useCallback((docId: string, moves: ReadonlyMap<number, number>, options: { readonly undoable?: boolean } = {}) => commit(remapOverlayPages(ref.current, docId, moves), 'all', options.undoable !== false), [commit]),
+    /** 쪽 편집 뒤 쪽 번호 옮기기(돌린 쪽은 자리도 돌린다) */
+    remapPages: useCallback((docId: string, moves: ReadonlyMap<number, number | PageMove>, options: { readonly undoable?: boolean; readonly pageSizes?: readonly (readonly [number, number])[] } = {}) => commit(remapOverlayPages(ref.current, docId, moves, options.pageSizes), 'all', options.undoable !== false), [commit]),
+    /** 글 문서가 옮겨졌다(열쇠가 파일 경로). 파일을 따라가는 것이라 되돌리기에 남기지 않는다 */
+    moveDocs: useCallback((moved: ReadonlyMap<string, string>) => commit(renameKeys(ref.current, moved), 'all', false), [commit]),
+    /** 여백 자르기 뒤 자리 당기기. 원본을 바꾼 것을 따르므로 되돌리기에 남기지 않는다 */
+    shiftOrigin: useCallback((docId: string, dx: number, dy: number) => commit(shiftOverlays(ref.current, docId, dx, dy), 'all', false), [commit]),
   }
 }

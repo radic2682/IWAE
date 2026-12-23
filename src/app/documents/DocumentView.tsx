@@ -39,6 +39,8 @@ import { parseGoto, resolveGoto } from '../../core/pdfGoto'
 import { buildAnchor } from '../../core/anchor'
 import { pageTextIndex, pdfOutline } from '../../bridge/pdf'
 import { announceAction } from '../actionFeedback'
+import { isRedaction } from '../../core/pdfOverlays'
+import { redactedMarkdownHtml } from './markdownRedact'
 import { CrossRefPreview } from './CrossRefPreview'
 import type { PdfBookmark } from '../../core/pdfBookmarks'
 import type { PdfPinPatch } from './usePdfBookmarks'
@@ -376,7 +378,17 @@ export function DocumentView(props: DocumentViewProps) {
     setPdfQueries((current) => ({ ...current, [id]: query }))
   }
   const [markdownQuery, setMarkdownQuery] = useState('')
-  const [toolMode, setToolMode] = useState<PdfToolMode>('text')
+  const [toolMode, setToolModeState] = useState<PdfToolMode>('text')
+  // 표시를 숨긴 채 그리는 도구를 켜면 그린 것이 보이지 않는다: 표시를 도로 보이고 알린다
+  const viewPrefsRef = useRef({ prefs: props.pdfViewPrefs, onChange: props.onPdfViewPrefsChange })
+  viewPrefsRef.current = { prefs: props.pdfViewPrefs, onChange: props.onPdfViewPrefsChange }
+  const setToolMode = useCallback((mode: PdfToolMode) => {
+    setToolModeState(mode)
+    const { prefs, onChange } = viewPrefsRef.current
+    if (prefs.clean !== true || !(mode === 'edit' || mode === 'highlight' || mode === 'box')) return
+    onChange({ ...prefs, clean: false })
+    announceAction(t('숨긴 표시를 다시 보입니다'))
+  }, [])
   // Markdown 보기 방식(탭마다): 읽기가 기본. .md 만 고칠 수 있고 텍스트 · HTML · XML 은 읽기 전용이다
   const [viewModes, setViewModes] = useState<Readonly<Record<string, MarkdownViewMode>>>({})
   const [freshPath, setFreshPath] = useState<string | null>(null)
@@ -574,14 +586,26 @@ export function DocumentView(props: DocumentViewProps) {
   }, [props.shortcutTarget])
   // Ctrl+P: 마지막으로 만진 PDF 의 인쇄 창
   const canPrint = (tab.kind === 'pdf' && meta !== null) || tab.kind === 'markdown'
-  /** Markdown 은 보이는 본문을 그대로 인쇄한다 */
+  /** Markdown 은 보이는 본문을 그대로 인쇄한다. 가리기 상자가 덮은 글은 검게 바꿔 찍는다 */
   const printMarkdownTab = () => {
-    const html = rootRef.current?.querySelector('.markdown-pane')?.innerHTML
-    if (html !== undefined) void import('./pdfPrint').then((m) => m.printMarkdown(props.fullTitle, html))
+    const article = rootRef.current?.querySelector<HTMLElement>('.markdown-pane')
+    const overlays = props.overlays ?? []
+    // 편집 화면은 글 자리가 달라 가리기 상자를 맞출 수 없다
+    if (viewMode !== 'read' && overlays.some(isRedaction)) {
+      announceAction(t('가리기 상자가 있는 문서는 「읽기」에서 인쇄하세요'))
+      return
+    }
+    if (article == null) return
+    const html = redactedMarkdownHtml(article, overlays, markdownZoom)
+    void import('./pdfPrint').then((m) => m.printMarkdown(props.fullTitle, html))
   }
+  const openPrintNow = () => (tab.kind === 'markdown' ? printMarkdownTab() : setPrintOpen(true))
+  // 단축키도 늘 지금의 문서·가리기 상자로 찍는다(처음 열었을 때의 것을 붙들지 않는다)
+  const openPrintRef = useRef(openPrintNow)
+  openPrintRef.current = openPrintNow
   useEffect(() => {
     if (!props.shortcutTarget || !canPrint) return
-    const openPrint = () => (tab.kind === 'markdown' ? printMarkdownTab() : setPrintOpen(true))
+    const openPrint = () => openPrintRef.current()
     window.addEventListener('iwae:print', openPrint)
     return () => window.removeEventListener('iwae:print', openPrint)
   }, [canPrint, props.shortcutTarget])
@@ -615,6 +639,7 @@ export function DocumentView(props: DocumentViewProps) {
       onOpenSources={props.onOpenSources}
       github={tab.kind === 'markdown' ? props.github : undefined}
       onCopyFile={props.onCopyFile}
+      onPrint={canPrint ? openPrintNow : undefined}
       onEditPages={tab.kind === 'pdf' && docId !== null && props.onEditPages !== undefined ? () => props.onEditPages?.(docId) : undefined}
       onInsertImages={tab.kind === 'pdf' && props.onOverlayAdd !== undefined ? (files) => imageInserterRef.current?.(files) : undefined}
       marginWriting={tab.kind === 'markdown' ? props.pdfViewPrefs.markdownMarginWriting === true : props.pdfViewPrefs.marginWriting === true}

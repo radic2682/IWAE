@@ -82,7 +82,7 @@ import { isMarkdownEditAllowed } from '../core/markdownEditPermission'
 import { DocumentView, type DocumentViewController, type DocumentViewState } from './documents/DocumentView'
 import { DocumentSearchPanel, SearchScopeSwitch, useDocumentSearch } from './sidebar/DocumentSearchPanel'
 import { forgetPageEditDraft, setPageDragHost } from './documents/pageDrag'
-import { initialPageItems, pageMoves, planOf, remapAnchor, remapDocumentReferences, type PageEditItem, type PageRotation } from '../core/pdfPageEdit'
+import { initialPageItems, pageMoves, planOf, remapDocumentReferences, remapHighlight, shiftDocumentReferences, shiftHighlight, shiftPageRatio, type PageEditItem, type PageRotation } from '../core/pdfPageEdit'
 import type { CanvasTranslationResult, ReaderExcerptInsertRequest } from './notes/NoteCanvas'
 import { createInitialCanvasDocument } from '../core/initialCanvasDocument'
 import {
@@ -239,7 +239,9 @@ import { dockTabAtRoot, rootBandOffered, rootDockPlan } from './workspace/worksp
 import { currentWindowMode, ownsSession, windowQuery } from '../core/windowMode'
 import { closePlan, detachPlan, findClient, newClientPlan, nextClientLetter } from '../core/clients'
 import { hideThisWindow, openClientWindow, showAppWindow } from '../bridge/clients'
+import { NO_CLOSED_TABS, takeClosedTab, trackClosedTabs, type ClosedTabs } from './workspace/closedTabs'
 import { findSessionName } from '../core/sessionNames'
+import { MARKDOWN_MOVED_EVENT, moveAnchoredHighlight, moveMarkdownHighlight, moveReadingPositions, type MarkdownMove } from './vault/markdownMoved'
 import { queueInitialZoom } from './workspace/pendingViewState'
 import { hasPendingVaultRecovery } from '../bridge/vaultRecovery'
 import { listenForDocumentDrop } from '../bridge/fileDrop'
@@ -492,6 +494,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     openedDocs,
     panes,
     setPanes,
+    setAllPanes,
     channels,
     setChannels,
     paneLayout: layoutRoot,
@@ -1664,9 +1667,29 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   // 메모 노트: 오른쪽 바에 PDF 와 따로 여는 노트(여러 PDF 의 메모 + 글 블록). 처음 한 번 예전 카테고리를 노트로 옮긴다
   const memoNoteDocTitle = useCallback((docId: string) => docTitles[docId] ?? '', [docTitles])
   // 노트 경로가 바뀌면(이름 바꾸기·옮기기) 그 노트를 탭으로 연 창의 탭도 따라가고, 지워진 노트의 탭은 닫는다
-  const followMovedMemoNotes = useFollowMovedMemoNotes(setPanes)
+  const followMovedMemoNotes = useFollowMovedMemoNotes(setAllPanes)
   const memoNotes = useMemoNotes(vault, pdfHighlights.highlights, memoNoteDocTitle, announceAction, followMovedMemoNotes)
-  useSyncMemoNoteTabs(setPanes, memoNotes.loaded, memoNotes.entries)
+  useSyncMemoNoteTabs(setAllPanes, memoNotes.loaded, memoNotes.entries)
+  // 글 문서는 파일 경로가 곧 id 다: 파일을 옮기면 그 문서의 표시·책갈피·출처·노트도 새 경로로 옮긴다
+  const followMarkdownMovesRef = useRef<(moves: readonly MarkdownMove[]) => void>(() => undefined)
+  followMarkdownMovesRef.current = (moves) => {
+    const moved = new Map(moves.map(({ from, to }) => [from, to]))
+    pdfHighlights.mapAll((item) => moveAnchoredHighlight(item, moved), { undoable: false })
+    markdownHighlights.mapAll((item) => moveMarkdownHighlight(item, moved), { undoable: false })
+    pdfBookmarks.mapAll((bookmark) => {
+      const docId = moved.get(bookmark.docId)
+      return docId === undefined ? bookmark : { ...bookmark, docId, id: pdfBookmarkId(docId, bookmark.page, bookmark.y) }
+    })
+    pdfOverlays.moveDocs(moved)
+    docSources.moveDocs(moved)
+    memoNotes.moveOwners(moved)
+    moveReadingPositions(moved)
+  }
+  useEffect(() => {
+    const listen = (event: Event) => followMarkdownMovesRef.current((event as CustomEvent<{ moves: readonly MarkdownMove[] }>).detail.moves)
+    window.addEventListener(MARKDOWN_MOVED_EVENT, listen)
+    return () => window.removeEventListener(MARKDOWN_MOVED_EVENT, listen)
+  }, [])
   // PDF 별 노트: 문서 id → 노트를 가지는 줄(버전 묶음이면 대표 문서). 지워졌거나 찾을 수 없는 PDF 의 노트는 일반 노트로 보인다
   const noteKnownDocIds = useMemo(() => new Set(shownLibrary.filter((doc) => !missingDocIds.includes(doc.docId)).map((doc) => doc.docId)), [missingDocIds, shownLibrary])
   const noteDocOwner = useCallback(
@@ -2955,17 +2978,15 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   }, [translation])
 
   const openTabIds = allPaneTabs(panes)
-  // 닫은 탭(마우스 제스처 ㄱ 으로 다시 연다). 옮기기는 닫기가 아니다: 어느 패널에도 없어진 탭만
-  const closedTabsRef = useRef<Tab[]>([])
-  const previousTabsRef = useRef<readonly Tab[]>(openTabIds)
+  // 닫은 탭(마우스 제스처 ㄱ 으로 다시 연다). 옮기기 · 화면 바꾸기는 닫기가 아니다: 어느 화면의 어느 패널에도 없어진 탭만.
+  // 세션이나 Vault 를 바꾸면 처음부터 다시 센다(앞 세션의 탭이 닫은 탭으로 쌓이지 않게)
+  const closedTabsRef = useRef<ClosedTabs>(NO_CLOSED_TABS)
   useEffect(() => {
-    const now = new Set(openTabIds.map((tab) => tab.id))
-    const closed = previousTabsRef.current.filter((tab) => !now.has(tab.id))
-    if (closed.length > 0) closedTabsRef.current = [...closedTabsRef.current, ...closed].slice(-20)
-    previousTabsRef.current = openTabIds
+    closedTabsRef.current = trackClosedTabs(closedTabsRef.current, `${vault?.root ?? ''}|${sessionEpoch}`, screensState.screens.flatMap((screen) => allPaneTabs(screen.panes)))
   })
   const reopenClosedTab = () => {
-    const tab = closedTabsRef.current.pop()
+    const { tab, rest } = takeClosedTab(closedTabsRef.current)
+    closedTabsRef.current = rest
     if (tab === undefined) {
       announceAction(t('다시 열 탭이 없습니다'))
       return
@@ -3029,11 +3050,10 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     // 쪽 편집 저장은 되돌리기에 남지 않는다: 그것을 따라가는 옮기기도 되돌리기에 남기지 않는다(Ctrl+Z 가 PDF 는 그대로 두고 형광펜만 옛 쪽으로 돌리지 않게)
     pdfHighlights.mapAll((highlight) => {
       if (highlight.anchor.docId !== docId) return highlight
-      const anchor = remapAnchor(highlight.anchor, moves, sizes)
-      return anchor === null ? null : { ...highlight, anchor }
+      return remapHighlight(highlight, moves, sizes)
     }, { undoable: false })
     // 쪽이 옮겨지면 그 쪽 위의 글 상자·선도 같이 옮긴다(없어진 쪽의 것은 뺀다)
-    pdfOverlays.remapPages(docId, new Map([...moves].map(([from, move]) => [from, move.to] as const)), { undoable: false })
+    pdfOverlays.remapPages(docId, moves, { undoable: false, pageSizes: sizes })
     pdfBookmarks.mapAll((bookmark) => {
       if (bookmark.docId !== docId) return bookmark
       const move = moves.get(bookmark.page)
@@ -3117,7 +3137,22 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
           ocr: () => ocrDocument(docId),
           applyInPlace: async (op) => {
             const wasProtected = isPasswordProtectedDoc(docId)
-            const result = await applyDocumentTool(docId, op)
+            // 여백을 자르면 노트도 고쳐야 하므로 저장 전 노트를 먼저 쓴다
+            if (op.kind === 'crop') await flushCanvasSaves(undefined, { skip: [MARKDOWN_SAVE_KEY] })
+            const result = await applyDocumentTool(docId, op, op.kind === 'crop' ? (document) => shiftDocumentReferences(document, docId, op) : undefined)
+            // 여백 자르기는 쪽의 원점을 옮긴다: 표시도 같이 당긴다(원본 편집이라 되돌리기에 남기지 않는다)
+            if (op.kind === 'crop') {
+              pdfHighlights.mapAll((highlight) => highlight.anchor.docId === docId ? shiftHighlight(highlight, op) : highlight, { undoable: false })
+              pdfOverlays.shiftOrigin(docId, Math.max(op.left, 0), Math.max(op.top, 0))
+              pdfBookmarks.mapAll((bookmark) => {
+                const size = meta?.pageSizes[bookmark.page]
+                if (bookmark.docId !== docId || bookmark.y === undefined || size === undefined) return bookmark
+                const y = shiftPageRatio(bookmark.y, size, op)
+                return { ...bookmark, y, id: pdfBookmarkId(docId, bookmark.page, y) }
+              })
+              setDraftPdfHighlight(null)
+              setCanvasEpoch((epoch) => epoch + 1)
+            }
             const message = wasProtected && result.report.unencryptedCopy === true
               ? unprotectedSaveNotice(docId)
               : outsidePdfPath(docId) === undefined
@@ -3762,7 +3797,11 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     }
     const node = find(tree)
     if (node === null) announceAction(t('Vault에 없는 문서입니다: {path}', { path }))
-    else void openMarkdown(node)
+    else {
+      // 「다른문서.md#절」: 문서가 열린 뒤 그 절로 간다
+      const opened = openMarkdown(node)
+      if (anchor !== null && anchor !== '') void opened.then(() => setMarkdownJumpRequest({ kind: 'markdown', path: node.path, startOffset: 0, endOffset: 0, quote: '', heading: anchor }))
+    }
   }
   /**
    * PDF 안 링크: Vault 안 파일(Markdown 을 PDF 로 바꾼 문서의 상대 링크는 file:/// 로 남는다)은 앱 안에서 열고,
@@ -4281,6 +4320,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   )
 
   // 사이드바 노트 목록에 넘기는 값. 데이터(목록·폴더·열린 노트)가 바뀔 때만 새 객체가 되고, 함수는 늘 최신 것을 부른다(App 이 다시 그려져도 사이드바가 따라 그려지지 않게)
+  // 칠할 노트는 칸에 보이는 노트다: 마지막으로 만진 노트(openPath)가 보이면 그것, 아니면 보이는 노트(앱을 막 켰을 때 다른 노트가 칠해지지 않게)
+  const shownNotePaths = leaves(layoutRoot).flatMap((pane) => { const tab = activeTab(tabsOf(panes, pane)); return tab?.kind === 'memoNote' ? [tab.id] : [] })
+  const sidebarNotePath = memoNotes.openPath !== null && shownNotePaths.includes(memoNotes.openPath) ? memoNotes.openPath : shownNotePaths[0] ?? null
   const buildSidebarMemoNotes = (): MemoNotesSectionProps | undefined => vault === null ? undefined : {
         docOwner: noteDocOwner,
         onCreateForDoc: (docId) => {
@@ -4291,7 +4333,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
           })
         },
         entries: orderMemoNoteEntries(memoNotes.entries, noteOrder),
-        openPath: memoNotes.openPath,
+        openPath: sidebarNotePath,
         onReorder: setNoteOrder,
         onOpen: (path) => { openMemoNoteTab(path) },
         onCreate: () => {
@@ -4347,7 +4389,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     }
     return stable as unknown as MemoNotesSectionProps
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 데이터가 바뀔 때만(함수는 ref 로 최신을 부른다)
-  }, [vault === null, memoNotes.entries, noteOrder, memoNotes.openPath, memoNotes.folders, noteDocOwner])
+  }, [vault === null, memoNotes.entries, noteOrder, sidebarNotePath, memoNotes.folders, noteDocOwner])
 
   // 설정 창은 처음 열 때 불러오고, 한 번 연 뒤에는 닫아도 붙여 둔다(보던 항목이 남도록)
   const settingsEverOpened = useRef(false)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { docSourcesCodec, readDocSources, subscribeVaultFile, writeDocSources, type VaultHandle } from '../../bridge/vault'
 import { addSource, createDocSource, type DocSource } from '../../core/docSources'
+import { renameKeys } from '../vault/markdownMoved'
 
 /**
  * 문서별 원본 출처. Vault 가 있으면 `.iwae/sources.json` 에 두고, 쓰기는 하나씩 줄을 세운다
@@ -71,6 +72,12 @@ export function useDocSources(vault: VaultHandle | null) {
     commit({ ...ref.current, [docId]: (ref.current[docId] ?? []).filter((item) => item.id !== sourceId) })
   }, [commit])
 
+  /** 글 문서가 옮겨졌다(열쇠가 파일 경로) */
+  const moveDocs = useCallback((moved: ReadonlyMap<string, string>) => {
+    const next = renameKeys(ref.current, moved)
+    if (next !== ref.current) commit(next)
+  }, [commit])
+
   /** 문서가 Vault 에서 지워졌을 때 */
   const forget = useCallback((docId: string) => {
     if (ref.current[docId] === undefined) return
@@ -78,5 +85,5 @@ export function useDocSources(vault: VaultHandle | null) {
     commit(rest)
   }, [commit])
 
-  return { sources, add, update, remove, forget }
+  return { sources, add, update, remove, forget, moveDocs }
 }

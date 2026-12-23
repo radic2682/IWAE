@@ -51,6 +51,14 @@ export function DocFormatStrip({ icon, label, onClose, hint, children }: {
   const anchorRef = useCallback((element: HTMLSpanElement | null) => {
     setHost(element?.closest<HTMLElement>('.pane-frame') ?? null)
   }, [])
+  // 띠가 칸 위쪽을 차지하는 만큼 문서를 같이 굴려, 도구를 켜고 끌 때 읽던 줄이 커서 밑에서 움직이지 않게 한다
+  useLayoutEffect(() => {
+    if (host === null || cardSlot !== null) return undefined
+    const height = stripRef.current?.offsetHeight ?? 0
+    const scrollers = Array.from(host.querySelectorAll<HTMLElement>('[data-pdf-pane]:not(.pdf-pane-paged)'))
+    for (const scroller of scrollers) scroller.scrollTop += height
+    return () => { for (const scroller of scrollers) scroller.scrollTop -= height }
+  }, [host, cardSlot])
   // 자리가 모자라면 먼저 조작 안내(hint)를, 그래도 모자라면 Esc 표시를 감춘다(겹침·찌그러짐 방지). 안내는 칩 풍선 도움말로 옮긴다.
   // 그래도 안 들어가면 띠가 옆으로 밀리고, 잘린 쪽 끝은 흐려져 더 있다는 것을 보인다
   const stripRef = useRef<HTMLDivElement | null>(null)

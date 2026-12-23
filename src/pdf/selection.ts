@@ -135,11 +135,27 @@ export function selectionRange(
 ): readonly [number, number] | null {
   if (index.text.length === 0) return null
   if (from.x === to.x && from.y === to.y) return null
+  if (!dragTouchesText(index, renderScale, from, to)) return null
 
   const a = charIndexAtPoint(index, renderScale, from)
   const b = charIndexAtPoint(index, renderScale, to)
 
   return [Math.min(a, b), Math.max(a, b) + 1]
+}
+
+/**
+ * 끈 자리가 글줄 높이에 걸쳤는가(위아래로 한 줄쯤의 여유). 글이 없는 빈 곳만 끌었으면 false —
+ * 그때 가장 가까운 글자로 붙이면 멀리 떨어진 엉뚱한 글이 칠해진다. 쪽 옆 여백에서 줄을 따라 끄는 것은 글줄 높이라 그대로 된다.
+ */
+function dragTouchesText(
+  index: PageTextIndex,
+  renderScale: number,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): boolean {
+  const top = toPagePoint(renderScale, from.y <= to.y ? from : to).y
+  const bottom = toPagePoint(renderScale, from.y <= to.y ? to : from).y
+  return index.chars.some((box) => isVisible(box) && bottom >= box.y - box.h && top <= box.y + box.h * 2)
 }
 
 /** 낱말 가장자리에서 떼어 낼 문장부호 */

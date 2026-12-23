@@ -9,11 +9,23 @@
  * - 되돌리는 동안 저장소가 다시 남기는 것은 받지 않는다.
  */
 
+import { applySnapshotChange } from '../core/jsonMerge'
+
+/** 전·후 상태로 적어 둔 변화. 합칠 때 클로저를 쌓지 않고 처음의 전 상태와 마지막 후 상태만 남긴다 */
+export interface UndoChange {
+  readonly before: unknown
+  readonly after: unknown
+  /** from 에서 to 로 가는 변화만 지금 상태에 얹는다(다른 창의 변경은 남는다) */
+  apply(from: unknown, to: unknown): void
+}
+
 export interface UndoEntry {
   /** 같은 대상을 잇달아 고칠 때 합치는 열쇠(예: note:경로) */
   readonly key: string
   readonly undo: () => void
   readonly redo: () => void
+  /** 저장소가 전·후의 차이를 얹는 방식이면 반드시 준다. 없으면 합칠 때 처음 undo 와 마지막 redo 만 쓴다(통째로 덮어쓰는 기록에만 맞다) */
+  readonly change?: UndoChange
   /** 사람이 한 고침임을 알린다. 이름 있는 묶음(AI 변경)이 열려 있어도 그 묶음에 섞지 않는다 */
   readonly user?: boolean
 }
@@ -125,6 +137,22 @@ function mergeInto(group: Group, entry: UndoEntry) {
     return
   }
   const first = group.entries[index]!
+  const from = first.change
+  const next = entry.change
+  if (from !== undefined) {
+    // 같은 열쇠로 변화 없이 또 남긴 것은 같은 고침을 바깥에서 한 번 더 적은 것이다(MCP 노트 고침)
+    if (next === undefined) return
+    // 두 고침 사이에 바깥에서 들어온 변경은 되돌리기가 지우지 않게 「전」 상태에도 얹는다
+    const before = next.before === from.after ? from.before : applySnapshotChange(from.after, next.before, from.before)
+    const change: UndoChange = { before, after: next.after, apply: next.apply }
+    group.entries[index] = {
+      key: entry.key,
+      change,
+      undo: () => change.apply(change.after, change.before),
+      redo: () => change.apply(change.before, change.after),
+    }
+    return
+  }
   group.entries[index] = { key: entry.key, undo: first.undo, redo: entry.redo }
 }
 

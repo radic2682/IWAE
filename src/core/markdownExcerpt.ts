@@ -36,6 +36,8 @@ export interface MarkdownSourceJumpRequest {
   readonly startOffset: number
   readonly endOffset: number
   readonly quote: string
+  /** 글자 범위 대신 갈 절(제목 id). 다른 문서의 「#절」 링크 */
+  readonly heading?: string
 }
 
 const FORMATS = new Set<MarkdownExcerptFormat>([

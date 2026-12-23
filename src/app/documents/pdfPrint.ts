@@ -1,8 +1,9 @@
 import { pageImageUrl } from '../../bridge/pdf'
-import { inkPath, textFillColor, type PdfImageBox, type PdfLine, type PdfOverlay, type PdfTextBox } from '../../core/pdfOverlays'
+import { dashArray, dashOf, inkPath, isRedaction, textFillColor, type PdfImageBox, type PdfLine, type PdfOverlay, type PdfShape, type PdfTextBox } from '../../core/pdfOverlays'
 import { clipOverlaysToPages } from '../../core/marginWriting'
 import { overlayFontCss, PRINT_DEFAULT_FONT_CSS } from '../../core/overlayFonts'
 import { addTransientSheet } from '../runtimeStyle'
+import { markdownThemeVars } from '../../core/markdownTheme'
 
 /** 인쇄용 쪽 그림 폭(px). A4·Letter 를 약 200dpi 로 */
 const PRINT_WIDTH = 1700
@@ -180,8 +181,10 @@ export function printedPageWithOverlays(
   svg.setAttribute('viewBox', `0 0 ${pageW} ${pageH}`)
   svg.setAttribute('preserveAspectRatio', 'none')
   svg.setAttribute('class', 'iwae-print-lines')
+  // 화면과 같은 차례: 도형 → 선 → 펜
+  for (const item of overlays) if (item.kind === 'shape' && !isRedaction(item)) appendPrintedShape(svg, svgNs, item)
+  for (const item of overlays) if (item.kind === 'line') appendPrintedLine(svg, svgNs, item)
   for (const item of overlays) {
-    if (item.kind === 'line') appendPrintedLine(svg, svgNs, item)
     if (item.kind === 'ink') {
       const path = document.createElementNS(svgNs, 'path')
       path.setAttribute('d', inkPath(item.points))
@@ -198,7 +201,37 @@ export function printedPageWithOverlays(
   for (const item of overlays) {
     if (item.kind === 'text') wrap.appendChild(printedText(item, pageW, pageH, mmPerPoint))
   }
+
+  // 가리기는 맨 위에 불투명하게: 종이에 가린 글·그림·글 상자가 비치면 안 된다
+  const redactions = overlays.filter(isRedaction)
+  if (redactions.length > 0) {
+    const top = svg.cloneNode(false) as SVGElement
+    for (const item of redactions) appendPrintedShape(top, svgNs, item)
+    wrap.appendChild(top)
+  }
   return wrap
+}
+
+function appendPrintedShape(svg: Element, ns: string, shape: PdfShape) {
+  const element = document.createElementNS(ns, shape.shape === 'ellipse' ? 'ellipse' : 'rect')
+  const set = (values: Readonly<Record<string, string | number>>) => {
+    for (const [name, value] of Object.entries(values)) element.setAttribute(name, String(value))
+  }
+  if (shape.shape === 'ellipse') set({ cx: shape.x + shape.w / 2, cy: shape.y + shape.h / 2, rx: shape.w / 2, ry: shape.h / 2 })
+  else set({ x: shape.x, y: shape.y, width: shape.w, height: shape.h })
+  if (shape.shape === 'redact') {
+    // 둥근 모서리도 두지 않는다(모서리로 글자가 새지 않게). CSS 배경은 인쇄에서 빠질 수 있어 SVG 칠을 쓴다
+    set({ fill: '#000000', stroke: 'none' })
+  } else {
+    const dash = dashOf(shape)
+    set({ stroke: shape.color, 'stroke-width': shape.width, fill: shape.fill === true ? shape.color : 'none' })
+    if (shape.shape === 'rect') set({ rx: 1.5 })
+    if (shape.fill === true) set({ 'fill-opacity': 0.14 })
+    const pattern = dashArray(dash, shape.width)
+    if (pattern !== undefined) set({ 'stroke-dasharray': pattern })
+    if (dash === 'dot') set({ 'stroke-linecap': 'round' })
+  }
+  svg.appendChild(element)
 }
 
 function appendPrintedLine(svg: Element, ns: string, line: PdfLine) {
@@ -214,22 +247,26 @@ function appendPrintedLine(svg: Element, ns: string, line: PdfLine) {
   body.setAttribute('x2', String(line.x2))
   body.setAttribute('y2', String(line.y2))
   stroke(body)
-  if (line.dashed === true) body.setAttribute('stroke-dasharray', `${line.width * 3} ${line.width * 2}`)
+  const pattern = dashArray(dashOf(line), line.width)
+  if (pattern !== undefined) body.setAttribute('stroke-dasharray', pattern)
   svg.appendChild(body)
-  if (line.arrow === true) {
-    const angle = Math.atan2(line.y2 - line.y1, line.x2 - line.x1)
+  // 화면(PdfOverlayLayer 의 arrowHead)과 같은 촉 모양
+  const appendHead = (tipX: number, tipY: number, fromX: number, fromY: number) => {
+    const angle = Math.atan2(tipY - fromY, tipX - fromX)
     const size = Math.max(6, line.width * 4)
     const spread = Math.PI / 7
     const head = document.createElementNS(ns, 'polyline')
     head.setAttribute('points', [
-      `${line.x2 - Math.cos(angle - spread) * size},${line.y2 - Math.sin(angle - spread) * size}`,
-      `${line.x2},${line.y2}`,
-      `${line.x2 - Math.cos(angle + spread) * size},${line.y2 - Math.sin(angle + spread) * size}`,
+      `${tipX - Math.cos(angle - spread) * size},${tipY - Math.sin(angle - spread) * size}`,
+      `${tipX},${tipY}`,
+      `${tipX - Math.cos(angle + spread) * size},${tipY - Math.sin(angle + spread) * size}`,
     ].join(' '))
     stroke(head)
     head.setAttribute('stroke-linejoin', 'round')
     svg.appendChild(head)
   }
+  if (line.arrow === true) appendHead(line.x2, line.y2, line.x1, line.y1)
+  if (line.arrowStart === true) appendHead(line.x1, line.y1, line.x2, line.y2)
 }
 
 function printedImage(box: PdfImageBox, url: string, pageW: number, pageH: number): HTMLImageElement {
@@ -266,6 +303,9 @@ function printedText(box: PdfTextBox, pageW: number, pageH: number, mmPerPoint: 
 export function printMarkdown(title: string, html: string, options: PrintOptions = readPrintOptions()): void {
   const root = document.createElement('div')
   root.className = 'iwae-print-root iwae-print-markdown'
+  // 종이는 늘 희다: 앱·문서 테마가 어두워도 밝은 문서 색으로 찍는다
+  root.setAttribute('data-markdown-theme', 'light')
+  for (const [name, value] of Object.entries(markdownThemeVars('light', 100))) root.style.setProperty(name, String(value))
   root.setAttribute('aria-hidden', 'true')
   const article = document.createElement('article')
   article.className = 'markdown-pane markdown-print-body'
@@ -275,7 +315,7 @@ export function printMarkdown(title: string, html: string, options: PrintOptions
   const [paperWidth, paperHeight] = paperSizeMm(options.paper, orientation)
   const removeStyle = addTransientSheet([
     `@page { size: ${paperWidth}mm ${paperHeight}mm; margin: ${options.marginMm}mm; }`,
-    '@media print { .iwae-print-markdown .markdown-print-body { display: block; height: auto; overflow: visible; padding: 0; color: #111; background: #fff; font-size: 10.5pt; } .iwae-print-markdown .markdown-print-body > * { max-width: none; zoom: 1; } }',
+    '@media print { .iwae-print-markdown .markdown-print-body { display: block; height: auto; overflow: visible; padding: 0; color: #111; background: #fff; font-size: 10.5pt; } .iwae-print-markdown .markdown-print-body > * { max-width: none; zoom: 1; } .iwae-print-redacted { color: #000 !important; background: #000; } .iwae-print-redacted-box { display: inline-block; height: 0; max-width: 100%; border: 0 solid #000; } }',
   ].join(' '))
   document.body.appendChild(root)
   const previousTitle = document.title

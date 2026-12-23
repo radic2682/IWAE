@@ -7,7 +7,8 @@ import { useMarkdownImageViewer } from '../MarkdownImageViewer'
 import { MarkdownScrollbar } from '../MarkdownScrollbar'
 import { useZoomAnchor } from '../useZoomAnchor'
 import { useDomHeadings } from './scrollHeadings'
-import { makeImageResolver, markdownThemeVars } from './MarkdownWysiwyg'
+import { makeImageResolver } from './MarkdownWysiwyg'
+import { markdownThemeVars } from '../../../core/markdownTheme'
 
 /** 나란히 보기의 오른쪽: 읽기 화면과 같은 글을 그대로 보여 준다(고칠 수 없다). 고친 글이 멎은 뒤에 다시 그린다 */
 export interface MarkdownPreviewProps {

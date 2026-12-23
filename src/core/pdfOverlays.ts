@@ -5,6 +5,7 @@
 
 import { isOverlayFont } from './overlayFonts'
 import { clampOverlayCoord } from './marginWriting'
+import { rotatePoint, rotateRect, rotateUpright, type PageMove, type PageRotation } from './pdfPageEdit'
 
 /** 색: 기본 일곱 가지 또는 직접 고른 #rrggbb */
 export type OverlayColor = string
@@ -337,13 +338,55 @@ export function removeOverlay(all: Overlays, docId: string, id: string): Overlay
   return { ...all, [docId]: next }
 }
 
-/** 쪽 편집(순서·회전·끼움)으로 쪽이 옮겨졌을 때. moves: 옛 쪽 → 새 쪽(없으면 그 쪽이 사라진 것이라 덮개도 뺀다) */
-export function remapOverlayPages(all: Overlays, docId: string, moves: ReadonlyMap<number, number>): Overlays {
+/** 글 상자는 높이를 저장하지 않는다: 돌릴 때의 가운데를 정하는 어림값. 글·크기·폭만 쓰므로 네 번 돌려도 같다 */
+function textBoxHeight(box: PdfTextBox): number {
+  const perLine = Math.max(box.w / box.size, 1)
+  const lines = box.text.split('\n').reduce((sum, line) => sum + Math.max(Math.ceil([...line].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e7f ? 1 : 0.55), 0) / perLine), 1), 0)
+  return lines * box.size * 1.25
+}
+
+/** 쪽을 돌렸을 때의 덮개 자리. size 는 돌리기 전 쪽. 그림·글 상자는 바로 선 채 크기를 지키고 가운데만 따라간다 */
+function rotateOverlay(item: PdfOverlay, rotate: PageRotation, size: readonly [number, number]): PdfOverlay {
+  if (rotate === 0) return item
+  switch (item.kind) {
+    case 'ink': return { ...item, points: item.points.map(([x, y]) => rotatePoint(x, y, rotate, size)) }
+    case 'line': {
+      const [x1, y1] = rotatePoint(item.x1, item.y1, rotate, size)
+      const [x2, y2] = rotatePoint(item.x2, item.y2, rotate, size)
+      return { ...item, x1, y1, x2, y2 }
+    }
+    case 'shape': return { ...item, ...rotateRect({ x: item.x, y: item.y, w: item.w, h: item.h }, rotate, size) }
+    case 'image': return { ...item, ...rotateUpright(item.x, item.y, item.w, item.h, rotate, size) }
+    case 'text': return { ...item, ...rotateUpright(item.x, item.y, item.w, textBoxHeight(item), rotate, size) }
+  }
+}
+
+/** 여백 자르기로 쪽의 원점이 (dx, dy) 옮겨졌을 때 문서의 덮개를 (-dx, -dy) 만큼 당긴다 */
+export function shiftOverlays(all: Overlays, docId: string, dx: number, dy: number): Overlays {
+  const list = all[docId]
+  if (list === undefined || (dx === 0 && dy === 0)) return all
+  return {
+    ...all,
+    [docId]: list.map((item): PdfOverlay => {
+      if (item.kind === 'ink') return { ...item, points: item.points.map(([x, y]) => [x - dx, y - dy] as const) }
+      if (item.kind === 'line') return { ...item, x1: item.x1 - dx, y1: item.y1 - dy, x2: item.x2 - dx, y2: item.y2 - dy }
+      return { ...item, x: item.x - dx, y: item.y - dy }
+    }),
+  }
+}
+
+/**
+ * 쪽 편집(순서·회전·끼움)으로 쪽이 옮겨졌을 때. moves: 옛 쪽 → 새 쪽, 또는 새 쪽과 돌린 각도(없으면 그 쪽이 사라진 것이라 덮개도 뺀다).
+ * 돌린 쪽은 pageSizes(옛 쪽 차례의 크기)로 자리도 돌린다.
+ */
+export function remapOverlayPages(all: Overlays, docId: string, moves: ReadonlyMap<number, number | PageMove>, pageSizes: readonly (readonly [number, number])[] = []): Overlays {
   const list = all[docId]
   if (list === undefined) return all
   const next = list.flatMap((item): PdfOverlay[] => {
-    const to = moves.get(item.page)
-    return to === undefined ? [] : [{ ...item, page: to }]
+    const move = moves.get(item.page)
+    if (move === undefined) return []
+    if (typeof move === 'number') return [{ ...item, page: move }]
+    return [{ ...rotateOverlay(item, move.rotate, pageSizes[item.page] ?? [612, 792]), page: move.to }]
   })
   if (next.length === 0) {
     const { [docId]: _gone, ...rest } = all

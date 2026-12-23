@@ -79,6 +79,127 @@ export function rotateRect(rect: AnchorRect, rotate: PageRotation, size: readonl
   }
 }
 
+/** 시계 방향으로 rotate 만큼 돌린 쪽에서의 점. size 는 돌리기 전 쪽의 [폭, 높이] */
+export function rotatePoint(x: number, y: number, rotate: PageRotation, size: readonly [number, number]): [number, number] {
+  const rect = rotateRect({ x, y, w: 0, h: 0 }, rotate, size)
+  return [rect.x, rect.y]
+}
+
+/** 바로 선 채로 남는 상자(그림·글): 크기는 그대로 두고 가운데만 돌린 자리로 옮긴다 */
+export function rotateUpright(x: number, y: number, w: number, h: number, rotate: PageRotation, size: readonly [number, number]): { x: number; y: number } {
+  const [cx, cy] = rotatePoint(x + w / 2, y + h / 2, rotate, size)
+  return { x: cx - w / 2, y: cy - h / 2 }
+}
+
+/** 높이를 정하지 않은 박스 메모의 가운데를 어림하는 높이 */
+const BOX_MEMO_HEIGHT = 40
+
+/** 형광펜과 함께 저장된 쪽 좌표: 앵커, 박스 메모 자리, 영역 메모의 쪽 크기 */
+interface PlacedHighlight {
+  readonly anchor: Anchor
+  readonly box?: { readonly x: number; readonly y: number; readonly w: number; readonly h?: number }
+  readonly pageSize?: readonly [number, number]
+}
+
+/** 쪽 편집 뒤의 형광펜. 원본 쪽을 뺐으면 null */
+export function remapHighlight<T extends PlacedHighlight>(highlight: T, moves: ReadonlyMap<number, PageMove>, pageSizes: readonly (readonly [number, number])[]): T | null {
+  const anchor = remapAnchor(highlight.anchor, moves, pageSizes)
+  if (anchor === null) return null
+  const { rotate } = moves.get(highlight.anchor.page)!
+  const size = pageSizes[highlight.anchor.page] ?? [612, 792]
+  const { box, pageSize } = highlight
+  return {
+    ...highlight,
+    anchor,
+    ...(box === undefined || rotate === 0 ? {} : { box: { ...box, ...rotateUpright(box.x, box.y, box.w, box.h ?? BOX_MEMO_HEIGHT, rotate, size) } }),
+    ...(pageSize === undefined || (rotate !== 90 && rotate !== 270) ? {} : { pageSize: [pageSize[1], pageSize[0]] as const }),
+  }
+}
+
+/** 「여백 자르기」의 여백(PDF 포인트) */
+export interface CropMargins {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+/** Rust crop_pages 와 같은 계산: 음수는 0, 남는 쪽은 36pt 이상 */
+function cropped(size: readonly [number, number], crop: CropMargins): [number, number] {
+  return [
+    Math.max(size[0] - Math.max(crop.left, 0) - Math.max(crop.right, 0), 36),
+    Math.max(size[1] - Math.max(crop.top, 0) - Math.max(crop.bottom, 0), 36),
+  ]
+}
+
+function shiftRect<R extends { readonly x: number; readonly y: number }>(rect: R, crop: CropMargins): R {
+  return { ...rect, x: rect.x - Math.max(crop.left, 0), y: rect.y - Math.max(crop.top, 0) }
+}
+
+/** 여백을 자른 뒤 쪽 안의 높이 비율(책갈피 자리). size 는 자르기 전 쪽 */
+export function shiftPageRatio(y: number, size: readonly [number, number], crop: CropMargins): number {
+  return Math.min(Math.max((y * size[1] - Math.max(crop.top, 0)) / cropped(size, crop)[1], 0), 1)
+}
+
+/** 여백을 자른 뒤의 형광펜 */
+export function shiftHighlight<T extends PlacedHighlight>(highlight: T, crop: CropMargins): T {
+  return {
+    ...highlight,
+    anchor: { ...highlight.anchor, rects: highlight.anchor.rects.map((rect) => shiftRect(rect, crop)) },
+    ...(highlight.box === undefined ? {} : { box: shiftRect(highlight.box, crop) }),
+    ...(highlight.pageSize === undefined ? {} : { pageSize: cropped(highlight.pageSize, crop) }),
+  }
+}
+
+/**
+ * 노트(.canvas) JSON 안의 이 문서 좌표를 여백만큼 당긴다: 앵커의 rects, 발췌의 crop·글자·쪽 크기, 발췌 위 형광펜.
+ * 발췌 crop 은 새 쪽 밖이면 노트를 읽지 못하므로 안으로 붙인다. 바뀐 것이 없으면 null.
+ */
+export function shiftDocumentReferences(value: unknown, docId: string, crop: CropMargins): unknown | null {
+  if (![crop.left, crop.top, crop.right, crop.bottom].some((margin) => margin > 0)) return null
+  let changed = false
+  const record = (node: unknown): Record<string, unknown> | null => typeof node === 'object' && node !== null && !Array.isArray(node) ? node as Record<string, unknown> : null
+  const isSelection = (node: unknown): boolean => record(record(node)?.anchor)?.docId === docId && isRect(record(node)?.crop)
+  const shiftAll = (list: unknown): unknown => Array.isArray(list) ? list.map((rect) => isPoint(rect) ? shiftRect(rect, crop) : rect) : list
+  const visit = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(visit)
+    const source = record(node)
+    if (source === null) return node
+    const next: Record<string, unknown> = {}
+    for (const [key, child] of Object.entries(source)) next[key] = visit(child)
+    if (source.docId === docId && typeof source.page === 'number' && Array.isArray(next.rects)) {
+      changed = true
+      next.rects = shiftAll(next.rects)
+    }
+    if (isSelection(source)) {
+      changed = true
+      const pageSize = Array.isArray(source.pageSize) ? cropped(source.pageSize as unknown as [number, number], crop) : null
+      const area = shiftRect(source.crop as AnchorRect, crop)
+      if (pageSize === null) next.crop = area
+      else {
+        const x = Math.min(Math.max(area.x, 0), pageSize[0] - 1)
+        const y = Math.min(Math.max(area.y, 0), pageSize[1] - 1)
+        const right = Math.min(Math.max(area.x + area.w, x + 1), pageSize[0])
+        const bottom = Math.min(Math.max(area.y + area.h, y + 1), pageSize[1])
+        next.crop = { x, y, w: right - x, h: bottom - y }
+        next.pageSize = pageSize
+      }
+      next.glyphs = shiftAll(next.glyphs)
+    }
+    // 발췌 위 형광펜은 docId 없이 블록 안에 쪽 좌표로 있다
+    if (Array.isArray(next.highlights) && (isSelection(record(source.excerpt)?.selection) || isSelection(source.selection))) {
+      next.highlights = next.highlights.map((item) => ({ ...(item as Record<string, unknown>), rects: shiftAll((item as Record<string, unknown>).rects) }))
+    }
+    return next
+  }
+  const result = visit(value)
+  return changed ? result : null
+}
+
+function isPoint(value: unknown): value is { readonly x: number; readonly y: number } {
+  return typeof value === 'object' && value !== null && typeof (value as { x?: unknown }).x === 'number' && typeof (value as { y?: unknown }).y === 'number'
+}
+
 /** 앵커를 새 쪽으로 옮긴다. 원본 쪽을 뺐으면 null */
 export function remapAnchor(
   anchor: Anchor,

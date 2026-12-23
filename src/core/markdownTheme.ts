@@ -61,3 +61,19 @@ export function isMarkdownThemeId(value: unknown): value is MarkdownThemeId {
 export function getMarkdownTheme(id: MarkdownThemeId): MarkdownTheme {
   return MARKDOWN_THEMES.find((theme) => theme.id === id) ?? MARKDOWN_THEMES[0]!
 }
+
+/** 문서 테마를 CSS 변수로 */
+export function markdownThemeVars(theme: MarkdownThemeId, zoom: number): Record<`--md-${string}`, string> {
+  const tokens = getMarkdownTheme(theme).tokens
+  return {
+    '--md-background': tokens.background,
+    '--md-foreground': tokens.foreground,
+    '--md-muted': tokens.muted,
+    '--md-border': tokens.border,
+    '--md-link': tokens.link,
+    '--md-code-background': tokens.codeBackground,
+    '--md-quote-border': tokens.quoteBorder,
+    '--md-max-width': tokens.maxWidth,
+    '--md-zoom': String(zoom / 100),
+  }
+}

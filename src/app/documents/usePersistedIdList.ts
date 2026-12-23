@@ -136,9 +136,14 @@ export function usePersistedIdList<T extends { readonly id: string }>(storage: P
     if (readyRef.current) persist(list)
   }, [persist])
   const remember = useCallback((before: readonly T[], after: readonly T[], key: string) => {
-    recordUndo({ key: `${optionsRef.current.undoKey}:${key}`, // 다른 창의 변경이 들어와 있어도 이 동작의 변화만 되돌린다(병합)
-      undo: () => restore(applySnapshotChange(after, before, itemsRef.current)),
-      redo: () => restore(applySnapshotChange(before, after, itemsRef.current)) })
+    // 다른 창의 변경이 들어와 있어도 이 동작의 변화만 되돌린다(병합)
+    const apply = (from: readonly T[], to: readonly T[]) => restore(applySnapshotChange(from, to, itemsRef.current))
+    recordUndo({
+      key: `${optionsRef.current.undoKey}:${key}`,
+      change: { before, after, apply },
+      undo: () => apply(after, before),
+      redo: () => apply(before, after),
+    })
   }, [restore])
 
   /** 새 목록을 반영하고, 준비가 되었으면 저장한다. 준비 전이면 false 를 돌려줘 호출한 쪽이 보류 처리를 하게 한다 */

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Editor, type Extensions } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { composeMarkdown, openForEditing, type DocNode } from '../../../core/markdownEditCodec'
 import { isImageFile } from '../../../core/markdownImage'
 import { resolveImageFile } from '../../../core/imageRef'
 import { resolveRelativePath } from '../../../core/markdown'
-import { getMarkdownTheme, type MarkdownThemeId } from '../../../core/markdownTheme'
+import { markdownThemeVars, type MarkdownThemeId } from '../../../core/markdownTheme'
 import { loadMarkdownImage } from '../MarkdownPane'
 import { useMarkdownImageViewer } from '../MarkdownImageViewer'
 import { MarkdownScrollbar } from '../MarkdownScrollbar'
@@ -51,21 +51,6 @@ const isAbsolute = (path: string): boolean => /^(?:[a-z]:[\\/]|[\\/])/iu.test(pa
 
 /** 처음 커서 자리를 잡으려고 넣은 트랜잭션 표시 */
 const CARET_SETUP = 'iwae-md-caret-setup'
-
-export function markdownThemeVars(theme: MarkdownThemeId, zoom: number): CSSProperties {
-  const tokens = getMarkdownTheme(theme).tokens
-  return {
-    '--md-background': tokens.background,
-    '--md-foreground': tokens.foreground,
-    '--md-muted': tokens.muted,
-    '--md-border': tokens.border,
-    '--md-link': tokens.link,
-    '--md-code-background': tokens.codeBackground,
-    '--md-quote-border': tokens.quoteBorder,
-    '--md-max-width': tokens.maxWidth,
-    '--md-zoom': String(zoom / 100),
-  } as CSSProperties
-}
 
 /** 그림 한 줄(`images/a.png`)을 읽을 수 있는 blob 주소로(읽기 화면과 같은 길 · 같은 검사) */
 export function makeImageResolver(path: string, vaultRoot: string): (source: string) => Promise<string | null> {

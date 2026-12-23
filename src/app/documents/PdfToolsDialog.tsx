@@ -1,7 +1,7 @@
 import { rangeFillStyle } from '../../ui/rangeFill'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  ArrowSquareOut, ArrowsClockwise, ArrowsInSimple, Broom, Copy, Crop, Eraser, EyeSlash, Export, FileImage, Highlighter, FileText, GitDiff, Hash, LockOpen, MagnifyingGlass, NotePencil, Scissors, SquaresFour, Stack, Stamp, TextT,
+  ArrowSquareOut, ArrowsClockwise, ArrowsInSimple, Broom, Copy, Crop, Eraser, EyeSlash, Export, FileImage, FilePdf, Highlighter, FileText, GitDiff, Hash, LockOpen, MagnifyingGlass, NotePencil, Scissors, SquaresFour, Stack, Stamp, TextT,
 } from '@phosphor-icons/react'
 import type { PdfToolOp } from '../../bridge/pdf'
 import { formatBytes } from '../../bridge/vaultBackup'
@@ -84,7 +84,7 @@ export const PDF_TOOL_GROUPS: readonly { readonly title: string; readonly tools:
   ] },
   { title: '주석', tools: [
     { id: 'importMarks', label: 'PDF의 기존 주석 가져오기', icon: <Highlighter size={16} /> },
-    { id: 'flatten', label: '주석 포함 PDF 저장', icon: <Stamp size={16} /> },
+    { id: 'flatten', label: '주석 포함 PDF 저장', icon: <FilePdf size={16} /> },
     { id: 'redact', label: '민감 정보를 가려서 저장', icon: <EyeSlash size={16} /> },
   ] },
   { title: '쪽', tools: [

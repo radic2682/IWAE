@@ -290,6 +290,20 @@ export function syncMemoNoteTabs(panes: PanesState, titles: ReadonlyMap<string, 
   return next
 }
 
+/** 파일 경로가 바뀌었다: 탭 id 와 활성 탭이 move 를 따라간다. 바뀐 것이 없으면 같은 객체 */
+export function retargetTabs(panes: PanesState, move: (id: string) => string): PanesState {
+  if (!allPaneTabs(panes).some((tab) => move(tab.id) !== tab.id)) return panes
+  return mapPanes(panes, (state) => ({
+    tabs: state.tabs.map((tab) => move(tab.id) === tab.id ? tab : { ...tab, id: move(tab.id) }),
+    activeId: state.activeId === null ? null : move(state.activeId),
+  }))
+}
+
+/** matches 인 탭을 모든 칸에서 닫는다. 바뀐 것이 없으면 같은 객체 */
+export function closeTabsWhere(panes: PanesState, matches: (tab: Tab) => boolean): PanesState {
+  return allPaneTabs(panes).filter(matches).reduce((next, tab) => closeTabEverywhere(next, tab.id), panes)
+}
+
 export function mapPaneTabs(panes: PanesState, map: (tab: Tab) => Tab): PanesState {
   return mapPanes(panes, (state) => ({ ...state, tabs: state.tabs.map(map) }))
 }

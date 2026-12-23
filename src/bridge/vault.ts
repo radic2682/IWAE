@@ -16,6 +16,7 @@ import type { SessionState } from '../core/session'
 import { SESSIONS_DIR, SESSIONS_META_FILE, emptySessionsMeta, parseSessionsMeta, touchSessionMeta, type SessionsMeta } from '../core/sessionNames'
 import {
   createVaultIndexEntry,
+  indexPathKey,
   isFlowVaultEntry,
   kindFromPath,
   libraryEntryVaultPath,
@@ -517,17 +518,36 @@ export async function readLibrary(vault: VaultHandle): Promise<VaultLibraryEntry
   } catch (err) {
     throw new Error(t('문서 목록을 읽지 못했습니다: {error}', { error: errorText(err) }))
   }
+  let parsed: VaultLibraryEntry[]
   try {
     const raw = JSON.parse(text) as unknown
     noteNewerVersion(vault, 'library.json', isRecord(raw) ? raw.version : undefined, REGISTRY_VERSION)
     const skipped: [string, unknown][] = []
-    const parsed = parseLibrary(raw, skipped)
+    parsed = parseLibrary(raw, skipped)
     setKeptItems(vault, 'library.json', skipped)
     trackRead(path, text)
-    return parsed
   } catch (err) {
     throw new VaultFileCorruptError(t('문서 목록을 읽지 못했습니다: {error}', { error: errorText(err) }))
   }
+  return Promise.all(parsed.map((entry) => rebaseVaultPath(vault, entry)))
+}
+
+/**
+ * Vault 에 복사해 둔 PDF 는 적힌 절대 경로를 믿지 않고 지금 Vault 자리에서 다시 잇는다: 폴더를 옮기면 안 열리고,
+ * 복사하면 원래 Vault 의 파일을 덮어쓴다. 적힌 경로가 그 상대 경로로 끝나지 않으면(밖의 파일로 다시 연결해 둔 옛 항목 등) 알 수 없으니 둔다.
+ * 여기서는 쓰지 않는다(다음에 목록을 쓸 때 함께 고쳐진다).
+ */
+async function rebaseVaultPath(vault: VaultHandle, entry: VaultLibraryEntry): Promise<VaultLibraryEntry> {
+  const relative = libraryEntryVaultPath(entry)
+  if (relative === null) return entry
+  const segments = relative.split('/')
+  if (segments.some((segment) => segment === '.' || segment === '..')) return entry
+  const stored = indexPathKey(entry.path)
+  const wanted = indexPathKey(relative)
+  if (stored !== wanted && !stored.endsWith(`/${wanted}`)) return entry
+  const { join } = await import('@tauri-apps/api/path')
+  const path = await join(vault.root, ...segments)
+  return indexPathKey(path) === stored ? entry : { ...entry, path }
 }
 
 export async function writeLibrary(
@@ -1514,12 +1534,65 @@ export async function relinkDocument(
     throw new Error(t('고른 파일은 같은 문서가 아닙니다.'))
   }
 
+  if (libraryEntryVaultPath(current) !== null) return relinkVaultCopy(vault, current, entries, newPath)
+
   const updated = { ...current, path: newPath }
   await writeLibrary(
     vault,
     entries.map((entry) => (entry.docId === docId ? updated : entry)),
   )
   return updated
+}
+
+/**
+ * Vault 에 복사해 둔 PDF 를 다시 연결한다. 경로만 바꾸면 폴더·이름이 옛것이라 다음 맞추기에서 다시 「없음」이 되므로,
+ * 항목(폴더·정책·경로)과 색인을 함께 옮긴다. Vault 밖의 파일은 원래 폴더로 복사한다(있는 파일은 덮지 않는다).
+ */
+async function relinkVaultCopy(
+  vault: VaultHandle,
+  current: VaultLibraryEntry,
+  entries: readonly VaultLibraryEntry[],
+  newPath: string,
+): Promise<VaultLibraryEntry> {
+  const { join } = await import('@tauri-apps/api/path')
+  const { copyFile, exists, mkdir, remove } = await import('@tauri-apps/plugin-fs')
+  const index = await readVaultIndex(vault)
+  let relative = vaultRelativePath(vault.root, newPath)
+  // .iwae 안(휴지통·이력)의 파일이나 다른 문서가 쓰는 파일은 가리키지 않고 복사해 온다
+  if (relative !== null) {
+    const key = indexPathKey(relative)
+    const taken = entries.some((other) => other.docId !== current.docId && indexPathKey(libraryEntryVaultPath(other) ?? '') === key)
+    if (taken || key.split('/')[0] === '.iwae') relative = null
+  }
+  let copied: string | null = null
+  if (relative === null) {
+    const policy = current.attachmentPolicy
+    const folder = validatedFolderPath(current.folderPath ?? (policy !== undefined && policy.kind !== 'reference' ? policy.folderPath : ''))
+    const segments = folder === '' ? [] : folder.split('/')
+    const name = sourceFilename(newPath)
+    const dot = name.lastIndexOf('.')
+    let free = name
+    for (let number = 2; await exists(await join(vault.root, ...segments, free)); number += 1) {
+      free = dot > 0 ? `${name.slice(0, dot)} (${number})${name.slice(dot)}` : `${name} (${number})`
+    }
+    if (segments.length > 0) await mkdir(await join(vault.root, ...segments), { recursive: true })
+    copied = await join(vault.root, ...segments, free)
+    await copyFile(newPath, copied)
+    relative = [...segments, free].join('/')
+  }
+  const library = [...entries]
+  const indexEntries = [...index.entries]
+  relinkMovedPdf(current, relative, await join(vault.root, ...relative.split('/')), library, indexEntries)
+  try {
+    await writeLibrary(vault, library)
+    await writeVaultIndex(vault, { version: 1, entries: indexEntries })
+  } catch (error) {
+    // 방금 복사해 온 사본만 거두고 목록을 되돌린다
+    await writeLibrary(vault, entries).catch(() => undefined)
+    if (copied !== null) await remove(copied).catch(() => undefined)
+    throw error
+  }
+  return library.find((entry) => entry.docId === current.docId)!
 }
 
 /**

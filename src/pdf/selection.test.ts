@@ -162,6 +162,16 @@ describe('selectionRange', () => {
     expect(selectionRange(page, 1, { x: 74, y: 105 }, { x: 74, y: 105 })).toBeNull()
   })
 
+  it('글줄에서 멀리 떨어진 빈 곳만 끌면 null 이다 — 가까운 글자로 붙이지 않는다', () => {
+    const page = makePage(['AB', 'CD'])
+    expect(selectionRange(page, 1, { x: 74, y: 400 }, { x: 80, y: 430 })).toBeNull()
+  })
+
+  it('쪽 옆 여백에서 줄을 따라 끌면 그 줄들을 고른다', () => {
+    const page = makePage(['AB', 'CD'])
+    expect(selectionRange(page, 1, { x: 5, y: 105 }, { x: 300, y: 119 })).not.toBeNull()
+  })
+
   it('빈 페이지에서는 드래그해도 null 이다 — 가리킬 글자가 실제로 없다', () => {
     const empty: PageTextIndex = { text: '', chars: [] }
     expect(selectionRange(empty, 1, { x: 0, y: 0 }, { x: 100, y: 100 })).toBeNull()

@@ -39,3 +39,35 @@ describe('note undo after rename', () => {
     expect(blocks()).toBe(1)
   })
 })
+
+describe('옮긴 글 문서의 노트', () => {
+  it('노트의 docId 가 새 경로를 따라가고 되돌리기에는 남지 않는다', async () => {
+    clearUndo()
+    files.set('노트/A.iwnote', { version: 1, blocks: [], docId: 'a.md' })
+    const vault = { root: 'C:/vault-owner' } as never
+    const { result } = renderHook(() => useMemoNotes(vault, [], () => '', () => {}))
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    act(() => result.current.moveOwners(new Map([['a.md', '폴더/a.md']])))
+    expect(result.current.noteAt('노트/A.iwnote')?.docId).toBe('폴더/a.md')
+    act(() => { undo() })
+    expect(result.current.noteAt('노트/A.iwnote')?.docId).toBe('폴더/a.md')
+    files.set('노트/A.iwnote', { version: 1, blocks: [] })
+  })
+})
+
+describe('note undo merging', () => {
+  it('잇달아 고친 것은 한 번에 첫 고침 전으로 돌아간다', async () => {
+    clearUndo()
+    const vault = { root: 'C:/vault-merge' } as never
+    const { result } = renderHook(() => useMemoNotes(vault, [], () => '', () => {}))
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    const ids = () => result.current.noteAt('노트/A.iwnote')?.blocks.map((block) => block.id)
+    for (const id of ['a', 'b', 'c']) {
+      await act(async () => { result.current.updateNoteAt('노트/A.iwnote', (note) => ({ ...note, blocks: [...note.blocks, { id, kind: 'text', text: id }] })) })
+    }
+    act(() => { undo() })
+    expect(ids()).toEqual([])
+    act(() => { redo() })
+    expect(ids()).toEqual(['a', 'b', 'c'])
+  })
+})

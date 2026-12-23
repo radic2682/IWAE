@@ -507,8 +507,8 @@ pub fn add_highlight_annotations(document: &PdfDocument, highlights: &[ExportHig
     Ok(())
 }
 
-/// 내 표시 굽기. 가리기를 먼저 한다 — 가린 쪽은 그림 한 장이 되고(글자·주석이 정말로 사라진다), 그 위에
-/// 나머지 표시를 얹는다.
+/// 내 표시 굽기. 그림·글 상자·선을 먼저 얹고 가리기를 나중에 한다 — 가린 쪽은 그림 한 장이 되고(글자·주석이 정말로
+/// 사라진다), 가리기 밑에 둔 그림도 같이 가려진다. 형광펜·쪽지 주석은 그 뒤에, 가린 곳과 겹치지 않는 것만 단다.
 fn flatten(
     document: &mut PdfDocument,
     highlights: &[ExportHighlight],
@@ -523,21 +523,6 @@ fn flatten(
             by_page.entry(redaction.page).or_default().push(redaction.rect);
         }
     }
-    let mut redacted: Vec<i32> = by_page.keys().copied().collect();
-    redacted.sort_unstable();
-    for page in &redacted {
-        rasterize_redacted_page(document, *page, &by_page[page])?;
-        report.rasterized += 1;
-    }
-
-    // 가린 쪽 안의 형광펜은 버린다(가린 글자를 가리키는 주석이 남으면 안 된다)
-    let kept: Vec<ExportHighlight> = highlights
-        .iter()
-        .filter(|highlight| !by_page.get(&highlight.page).is_some_and(|rects| highlight.rects.iter().any(|rect| rects.iter().any(|hidden| overlaps(*rect, *hidden)))))
-        .cloned()
-        .collect();
-    add_highlight_annotations(document, &kept)?;
-
     let unicode_font = find_unicode_font().and_then(|font| document.fonts_mut().load_true_type_from_file(&font, true).ok());
     let fallback = document.fonts_mut().helvetica();
     let fallback_bold = document.fonts_mut().helvetica_bold();
@@ -587,8 +572,26 @@ fn flatten(
         document.pages().get(page_index).map_err(tool_err("page"))?.regenerate_content().map_err(tool_err("regenerate"))?;
     }
 
+    let mut redacted: Vec<i32> = by_page.keys().copied().collect();
+    redacted.sort_unstable();
+    for page in &redacted {
+        rasterize_redacted_page(document, *page, &by_page[page])?;
+        report.rasterized += 1;
+    }
+
+    // 가린 쪽 안의 형광펜은 버린다(가린 글자를 가리키는 주석이 남으면 안 된다)
+    let kept: Vec<ExportHighlight> = highlights
+        .iter()
+        .filter(|highlight| !by_page.get(&highlight.page).is_some_and(|rects| highlight.rects.iter().any(|rect| rects.iter().any(|hidden| overlaps(*rect, *hidden)))))
+        .cloned()
+        .collect();
+    add_highlight_annotations(document, &kept)?;
+
     for note in notes {
         if note.page < 0 || note.page >= page_count || note.text.trim().is_empty() {
+            continue;
+        }
+        if by_page.get(&note.page).is_some_and(|rects| rects.iter().any(|hidden| overlaps(note.rect, *hidden))) {
             continue;
         }
         let mut page = document.pages().get(note.page).map_err(tool_err("page"))?;

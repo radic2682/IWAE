@@ -99,6 +99,8 @@ export function useMemoNotes(
   /** 다른 프로그램이 바꾼 파일과 저장하지 않은 내 변경이 부딪친 노트(없으면 null). 정할 때까지 그 노트는 파일에 저장하지 않는다 */
   readonly conflict: { readonly path: string; readonly title: string } | null
   /** 충돌을 푼다: mine 내 것으로 덮어쓰기, file 파일의 것으로 되돌리기(내 변경 버림), copy 내 것을 「(충돌 사본)」 노트로 따로 두고 파일의 것으로 */
+  /** 옮긴 글 문서(옛 경로 → 새 경로)에 딸린 노트가 새 경로를 따라가게 한다 */
+  readonly moveOwners: (moved: ReadonlyMap<string, string>) => void
   readonly resolveConflict: (choice: 'mine' | 'file' | 'copy') => Promise<void>
 } {
   const [notes, setNotes] = useState<ReadonlyMap<string, MemoNote>>(new Map())
@@ -413,11 +415,8 @@ export function useMemoNotes(
   const putNote = useCallback((path: string, note: MemoNote) => {
     const before = notesRef.current.get(path)
     if (before !== undefined && before !== note) {
-      recordUndo({
-        key: `note:${path}`,
-        undo: () => { const at = currentPathOf(path); const current = notesRef.current.get(at); if (current !== undefined) writeNote(at, applySnapshotChange(note, before, current)) },
-        redo: () => { const at = currentPathOf(path); const current = notesRef.current.get(at); if (current !== undefined) writeNote(at, applySnapshotChange(before, note, current)) },
-      })
+      const apply = (from: MemoNote, to: MemoNote) => { const at = currentPathOf(path); const current = notesRef.current.get(at); if (current !== undefined) writeNote(at, applySnapshotChange(from, to, current)) }
+      recordUndo({ key: `note:${path}`, change: { before, after: note, apply }, undo: () => apply(note, before), redo: () => apply(before, note) })
     }
     writeNote(path, note)
   }, [writeNote])
@@ -689,6 +688,13 @@ export function useMemoNotes(
       open(path)
     }
   }, [open, putNote])
+  /** 글 문서가 옮겨졌다: 그 문서에 딸린 노트의 docId(파일 경로)를 바꾼다. 노트를 펼치지도, 되돌리기에 남기지도 않는다 */
+  const moveOwners = useCallback((moved: ReadonlyMap<string, string>) => {
+    for (const [path, note] of notesRef.current) {
+      const to = note.docId === undefined ? undefined : moved.get(note.docId)
+      if (to !== undefined) writeNote(path, { ...note, docId: to })
+    }
+  }, [writeNote])
   const isNoteHeld = useCallback((path: string): boolean => heldRef.current.has(path), [])
   /** 이 노트의 쓰기 대기를 지금 끝낸다. 충돌로 붙들려 있거나 저장이 안 되면 false(블록을 옮길 때 받는 노트가 디스크에 닿았는지 확인하는 데 쓴다) */
   const flushNote = useCallback(async (path: string): Promise<boolean> => {
@@ -795,6 +801,7 @@ export function useMemoNotes(
     noteAt,
     noteLock,
     updateNoteAt,
+    moveOwners,
     isNoteHeld,
     flushNote,
     notesOf,

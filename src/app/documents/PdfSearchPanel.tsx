@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { CaretDown, CaretRight, ClockCounterClockwise, MagnifyingGlass, X } from '@phosphor-icons/react'
+import { CaretDown, CaretRight, CaretUp, ClockCounterClockwise, MagnifyingGlass, X } from '@phosphor-icons/react'
 import type { PdfSearchMatch, PdfSearchOptions } from '../../core/pdfSearch'
 import { cleanSnippet, groupSearchMatches, type SearchOutlineEntry } from '../../core/pdfSearchGroups'
 import type { UsePdfSearchResult } from './usePdfSearch'
@@ -474,6 +474,12 @@ function DockedSearchResults({
             <span style={{ width: `${(search.progress.completed / search.progress.total) * 100}%` }} />
           </span>
         ) : null}
+        {search.matches.length === 0 ? null : (
+          <span className="pdf-search-steps">
+            <button type="button" className="markdown-search-icon" aria-label={t('이전 결과')} title={t('이전 (Shift+Enter)')} onClick={() => search.previous()}><CaretUp size={13} aria-hidden="true" /></button>
+            <button type="button" className="markdown-search-icon" aria-label={t('다음 결과')} title={t('다음 (Enter)')} onClick={() => search.next()}><CaretDown size={13} aria-hidden="true" /></button>
+          </span>
+        )}
       </header>
 
       {search.status === 'error' ? (

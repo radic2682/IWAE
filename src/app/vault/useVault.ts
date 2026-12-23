@@ -81,7 +81,8 @@ import { dropMarkdownSessions, retargetMarkdownSessions } from '../documents/mar
 import { folderAccessText, isFolderAccessDenied } from '../../core/vaultAccess'
 import { adoptLegacyTranslatorFloat, mayAdoptLegacyTranslator } from '../translation/translatorPanelState'
 import { captureSession, dormantTabsOf, emptySession, parseSession, readLegacyLayoutId, screensFromSession, singleScreenSnapshot, type DormantTabs, type ScreenSnapshot, type ScreensSnapshot, type SessionState } from '../../core/session'
-import { allScreenPaneIds, screenPaneIds, activeScreenOf, addScreen, blankScreen, breakPane, closeScreen, lastScreenOf, newScreenId, renameScreen, reorderScreen, setZoomed, stepScreen, switchScreen, switchScreenAt, withActiveWorkspace, workspaceOf, type Screen, type ScreensState } from '../workspace/screens'
+import { allScreenPaneIds, screenPaneIds, activeScreenOf, addScreen, blankScreen, breakPane, closeScreen, lastScreenOf, newScreenId, renameScreen, reorderScreen, setZoomed, stepScreen, switchScreen, switchScreenAt, withActiveWorkspace, workspaceOf, mapScreenPanes, type Screen, type ScreensState } from '../workspace/screens'
+import { announceMarkdownMoves } from './markdownMoved'
 import { hasPane, layoutForLegacyId, leaves, newPaneId, paneNode, type LayoutNode } from '../../core/layoutTree'
 import { memoNoteTitleOf } from '../../core/memoNote'
 import { findSessionName, removeFromMeta, renameInMeta, emptySessionsMeta, touchSessionMeta, uniqueSessionName, validateSessionName, type SessionSummary, type SessionsMeta } from '../../core/sessionNames'
@@ -103,11 +104,11 @@ import {
   vaultTreeOrder,
 } from '../../core/vaultTree'
 import {
-  closeTabEverywhere,
+  closeTabsWhere,
   emptyTabs,
   isDocumentKind,
   mapPaneTabs,
-  mapPanes,
+  retargetTabs,
   markPreviewTabs,
   moveTabToPane,
   openTabInPanes,
@@ -116,6 +117,7 @@ import {
   type PanesState,
   type Tab,
   type TabsState,
+  tabDocId,
 } from '../workspace/tabs'
 import { useVaultWatcher } from './useVaultWatcher'
 import { type PaneChannel, type PaneChannels } from '../workspace/workspaceChannels'
@@ -536,6 +538,10 @@ export function useVault(options: UseVaultOptions = {}) {
       const next = typeof update === 'function' ? update(current.panes) : update
       return next === current.panes ? current : { ...current, panes: next }
     })
+  }, [])
+  /** 파일이 옮겨지거나 지워진 일은 보는 화면뿐 아니라 모든 화면의 탭에 닿아야 한다 */
+  const setAllPanes = useCallback((update: (panes: PanesState) => PanesState) => {
+    setScreensState((current) => mapScreenPanes(current, update))
   }, [])
   // 창마다 색 채널(같은 색의 창끼리 연동). 새 칸은 나눈 칸의 색을 받는다
   const setChannels = useCallback((update: SetStateAction<PaneChannels>) => {
@@ -1484,9 +1490,10 @@ export function useVault(options: UseVaultOptions = {}) {
     const nextIndex = vaultIndex.map((entry) => entry.id === stableId ? updated : entry)
     setVaultIndex(nextIndex)
     setTree(buildVaultWorkspaceTree(treeEntries, displayEntries(entries, nextIndex), treeOrder, indexedDisplayNames(nextIndex), nextIndex))
-    setPanes((current) => mapPaneTabs(current, (tab) => (
-      tab.id === updated.path || (isDocumentKind(tab.kind) && tab.id === id) ? { ...tab, title: shownDocumentName(updated.path, updated.displayName) } : tab
-    )))
+    const renamed = (tab: Tab) => tab.id === updated.path || (isDocumentKind(tab.kind) && tabDocId(tab) === id)
+    setAllPanes((current) => allPaneTabs(current).some(renamed)
+      ? mapPaneTabs(current, (tab) => renamed(tab) ? { ...tab, title: shownDocumentName(updated.path, updated.displayName) } : tab)
+      : current)
   }, [entries, injected, treeEntries, treeOrder, vault, vaultIndex])
 
   /**
@@ -1555,6 +1562,21 @@ export function useVault(options: UseVaultOptions = {}) {
     setOpenedDocs((current) => current.map((doc) => doc.docId === docId ? meta : doc))
   }, [])
 
+  /** PDF 원본을 고친 뒤 노트 파일 안의 출처를 따라 고친다. remap 이 null 이면 그 노트는 그대로 */
+  const remapNotes = useCallback(async (remap: (document: unknown) => unknown | null) => {
+    if (vault === null) return
+    for (const note of notebooks.flatMap((group) => group.notes)) {
+      try {
+        const document = await readCanvas(vault, note.path)
+        if (document === null) continue
+        const next = remap(document)
+        if (next !== null) await writeCanvas(vault, note.path, next as Parameters<typeof writeCanvas>[2])
+      } catch {
+        // 노트 하나를 못 고쳐도 PDF 편집은 끝났다. 그 노트의 출처만 예전 자리를 가리킨다.
+      }
+    }
+  }, [notebooks, vault])
+
   /**
    * PDF 쪽 편집을 원본에 덮어쓴다. 문서 id 는 그대로 두고(형광펜·책갈피·노트 출처가 따라오게)
    * 목록·색인의 해시·크기·쪽 수만 고친다. 노트(.canvas) 안의 이 문서 출처는 remapNote 로 옮긴다.
@@ -1572,25 +1594,16 @@ export function useVault(options: UseVaultOptions = {}) {
     const meta = await editPdfPages(docId, source.kind === 'vault' ? source.entry.path : source.path, backup, plan)
     if (source.kind === 'vault') await commitReplacedDocument(docId, meta)
     else commitReplacedOutside(docId, meta)
-    if (vault === null) return meta
-    for (const note of notebooks.flatMap((group) => group.notes)) {
-      try {
-        const document = await readCanvas(vault, note.path)
-        if (document === null) continue
-        const next = remapNote(document)
-        if (next !== null) await writeCanvas(vault, note.path, next as Parameters<typeof writeCanvas>[2])
-      } catch {
-        // 노트 하나를 못 고쳐도 PDF 편집은 끝났다. 그 노트의 출처만 예전 쪽을 가리킨다.
-      }
-    }
+    await remapNotes(remapNote)
     return meta
-  }, [backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, notebooks, vault])
+  }, [backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, remapNotes, vault])
 
   /**
    * PDF 도구를 원본에 적용한다(OCR 글자 층·쪽 번호·워터마크·여백 자르기처럼 쪽 수·순서가 그대로인 것).
    * 문서 id 는 그대로라 형광펜·메모가 따라온다. 덮기 전 원본은 Vault PDF 면 .iwae/history/pdf-edits, Vault 밖 PDF 면 이 PC 의 앱 폴더에 남는다.
+   * 여백 자르기처럼 쪽 좌표가 옮겨지는 도구는 remapNote 로 노트의 출처도 고친다.
    */
-  const applyDocumentTool = useCallback(async (docId: string, op: PdfToolOp): Promise<PdfToolResult> => {
+  const applyDocumentTool = useCallback(async (docId: string, op: PdfToolOp, remapNote?: (document: unknown) => unknown | null): Promise<PdfToolResult> => {
     const source = editSourceOf(docId)
     if (source.kind === 'vault' && vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
     const backup = await backupFor(source)
@@ -1598,8 +1611,9 @@ export function useVault(options: UseVaultOptions = {}) {
     if (result === null || result.meta === null) throw new Error(t('PDF를 수정하지 못했습니다'))
     if (source.kind === 'vault') await commitReplacedDocument(docId, result.meta)
     else commitReplacedOutside(docId, result.meta)
+    if (remapNote !== undefined) await remapNotes(remapNote)
     return result
-  }, [backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, vault])
+  }, [backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, remapNotes, vault])
 
   /**
    * 새 파일의 자리: 원본 옆(같은 폴더, 또는 그 안 하위 폴더). 이름이 겹치면 (2)·(3)… 을 붙인다.
@@ -1958,10 +1972,8 @@ export function useVault(options: UseVaultOptions = {}) {
     const updated = await moveVaultEntry(vault, id, destinationFolder)
     if (previous !== undefined && previous.path !== updated.path) {
       retargetMarkdownSessions(vault.root, (path) => (path === previous.path ? updated.path : path))
-      setPanes((current) => {
-        const renamed = mapPaneTabs(current, (tab) => tab.id === previous.path ? { ...tab, id: updated.path } : tab)
-        return mapPanes(renamed, (state) => ({ ...state, activeId: state.activeId === previous.path ? updated.path : state.activeId }))
-      })
+      setAllPanes((current) => retargetTabs(current, (tab) => (tab === previous.path ? updated.path : tab)))
+      if (previous.storage === 'vault' && isFlowVaultEntry(previous)) announceMarkdownMoves([{ from: previous.path, to: updated.path }])
       setMarkdownSources((current) => {
         const source = current[previous.path]
         if (source === undefined) return current
@@ -2023,7 +2035,8 @@ export function useVault(options: UseVaultOptions = {}) {
     if (entry !== undefined) dropMarkdownSessions(vault.root, (path) => path === entry.path)
     if (itemIcons[id] !== undefined) setItemIcon(id, null)
     if (entry !== undefined) {
-      setPanes((current) => closeTabEverywhere(closeTabEverywhere(current, id), entry.path))
+      // 같은 PDF 의 두 번째 보기("docId#2")도 닫는다
+      setAllPanes((current) => closeTabsWhere(current, (tab) => tabDocId(tab) === id || tab.id === entry.path))
       setOpenedDocs((current) => current.filter((document) => document.docId !== id))
       setMarkdownSources((current) => Object.fromEntries(
         Object.entries(current).filter(([path]) => path !== entry.path),
@@ -2063,12 +2076,7 @@ export function useVault(options: UseVaultOptions = {}) {
     const removedPaths = vaultIndex.filter((entry) => removed.has(entry.id)).map((entry) => entry.path)
     dropMarkdownSessions(vault.root, inside)
     remapFolderIcons(folder, null, removedIds)
-    setPanes((current) => {
-      let next = current
-      for (const id of removedIds) next = closeTabEverywhere(next, id)
-      for (const path of removedPaths) next = closeTabEverywhere(next, path)
-      return next
-    })
+    setAllPanes((current) => closeTabsWhere(current, (tab) => removed.has(tabDocId(tab)) || removedPaths.includes(tab.id)))
     setOpenedDocs((current) => current.filter((document) => !removed.has(document.docId)))
     setMarkdownSources((current) => Object.fromEntries(
       Object.entries(current).filter(([path]) => !inside(path)),
@@ -2091,15 +2099,15 @@ export function useVault(options: UseVaultOptions = {}) {
         .then(() => window.dispatchEvent(new Event('iwae:github-links-changed')))
         .catch(() => undefined)
     }
-    setPanes((current) => {
-      const renamed = mapPaneTabs(current, (tab) => ({ ...tab, id: movePath(tab.id) }))
-      return mapPanes(renamed, (state) => ({ ...state, activeId: state.activeId === null ? null : movePath(state.activeId) }))
-    })
+    setAllPanes((current) => retargetTabs(current, movePath))
+    announceMarkdownMoves(vaultIndex
+      .filter((entry) => entry.storage === 'vault' && isFlowVaultEntry(entry) && movePath(entry.path) !== entry.path)
+      .map((entry) => ({ from: entry.path, to: movePath(entry.path) })))
     setMarkdownSources((current) => Object.fromEntries(
       Object.entries(current).map(([path, source]) => [movePath(path), source]),
     ))
     return renameFolderInTreeOrder(order, folder, nextFolder)
-  }, [remapFolderIcons, vault])
+  }, [remapFolderIcons, vault, vaultIndex])
 
   const renameFolder = useCallback(async (folderPath: string, name: string) => {
     if (vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
@@ -2280,8 +2288,10 @@ export function useVault(options: UseVaultOptions = {}) {
       const path = await pickPdfFile()
       if (path === null) return
       const updated = await relinkDocument(vault, docId, path)
-      const meta = await openPdf(updated.path)
       setEntries((current) => current.map((entry) => entry.docId === docId ? updated : entry))
+      // 색인·트리를 다시 읽어야 왼쪽 바의 「찾을 수 없음」이 풀린다
+      await refreshVaultFiles(vault)
+      const meta = await openPdf(updated.path)
       setOpenedDocs((current) => [
         ...current.filter((doc) => doc.docId !== docId),
         meta,
@@ -2291,7 +2301,7 @@ export function useVault(options: UseVaultOptions = {}) {
     } catch (err) {
       setError(errorText(err))
     }
-  }, [vault])
+  }, [refreshVaultFiles, vault])
 
   const closeVault = useCallback(() => {
     searchGenerationRef.current += 1
@@ -2545,6 +2555,7 @@ export function useVault(options: UseVaultOptions = {}) {
     openedDocs,
     panes,
     setPanes,
+    setAllPanes,
     channels,
     setChannels,
     paneLayout,

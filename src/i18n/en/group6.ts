@@ -74,6 +74,8 @@ export const GROUP_6: Readonly<Record<string, string>> = {
   '주소(https://…)나 폴더·파일 경로를 입력하세요.': 'Enter a URL (https://…) or a folder/file path.',
   '이미 같은 출처가 있습니다.': 'This source already exists.',
   '원본 출처': 'Original sources',
+  '숨긴 표시를 다시 보입니다': 'Hidden marks are shown again',
+  '가리기 상자가 있는 문서는 「읽기」에서 인쇄하세요': 'Switch to Reading to print a document with redaction boxes',
   '원본 출처 ({count})': 'Original sources ({count})',
   '등록된 출처가 없습니다.': 'No sources yet.',
   '출처 제안': 'Suggested sources',

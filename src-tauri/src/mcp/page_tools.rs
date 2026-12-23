@@ -53,7 +53,22 @@ fn document_path(root: &Path, doc_id: &str) -> Result<PathBuf, String> {
     .ok_or_else(|| format!("doc_id {doc_id} 인 PDF 가 없습니다. list_documents 로 확인하세요."))?;
     let path = entry.get("path").and_then(Value::as_str).ok_or("문서 경로가 없습니다.")?;
     let path = PathBuf::from(path);
-    Ok(if path.is_absolute() { path } else { root.join(path) })
+    if !path.is_absolute() {
+        return Ok(root.join(path));
+    }
+    // Vault 에 복사해 둔 PDF 는 지금 Vault 자리의 파일을 읽는다(폴더를 옮기거나 복사했으면 적힌 절대 경로는 옛 자리다)
+    let policy = entry.get("attachmentPolicy");
+    let copied = policy.and_then(|policy| policy.get("kind")).and_then(Value::as_str).is_some_and(|kind| kind != "reference");
+    let folder = entry.get("folderPath").or_else(|| policy.and_then(|policy| policy.get("folderPath"))).and_then(Value::as_str).unwrap_or("");
+    let folder: PathBuf = folder.split(['/', '\\']).filter(|part| !part.is_empty() && *part != "." && *part != "..").collect();
+    if let (true, Some(name)) = (copied, path.file_name()) {
+        let relative = folder.join(name);
+        let here = root.join(&relative);
+        if path.ends_with(&relative) && here.is_file() {
+            return Ok(here);
+        }
+    }
+    Ok(path)
 }
 
 /// 1부터 세는 쪽 번호 → 0부터 세는 인덱스. 아주 큰 값이 i32 로 넘쳐 엉뚱한 쪽이 되지 않게 검사한다
@@ -132,6 +147,26 @@ mod tests {
         assert!(page_index(4_294_967_297, 3).is_err());
         assert!(page_index(i64::MAX, 3).is_err());
         assert!(page_index(0, 3).is_err());
+    }
+
+    #[test]
+    fn a_copied_vault_reads_its_own_pdf_not_the_original() {
+        let base = std::env::temp_dir().join(format!("iwae-page-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let copy = base.join("copy");
+        std::fs::create_dir_all(copy.join(".iwae")).unwrap();
+        std::fs::create_dir_all(copy.join("papers")).unwrap();
+        std::fs::write(copy.join("papers").join("a.pdf"), b"%PDF").unwrap();
+        let original = base.join("original").join("papers").join("a.pdf");
+        let outside = base.join("elsewhere").join("b.pdf");
+        let library = serde_json::json!({ "documents": {
+            "copied": { "docId": "copied", "path": original, "attachmentPolicy": { "kind": "copy-current", "folderPath": "papers" } },
+            "linked": { "docId": "linked", "path": outside, "attachmentPolicy": { "kind": "reference" } },
+        } });
+        std::fs::write(copy.join(".iwae").join("library.json"), library.to_string()).unwrap();
+        assert_eq!(document_path(&copy, "copied").unwrap(), copy.join("papers").join("a.pdf"));
+        assert_eq!(document_path(&copy, "linked").unwrap(), outside);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

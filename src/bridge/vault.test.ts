@@ -1217,3 +1217,84 @@ describe('isMissingPathError', () => {
     expect(isMissingPathError(new Error('Access is denied. (os error 5)'))).toBe(false)
   })
 })
+
+describe('옮기거나 복사한 Vault 의 PDF 경로', () => {
+  const moved = { root: 'D:/Copy/Vault' }
+  const copied: VaultLibraryEntry = {
+    ...entry, docId: 'copied000000', path: 'C:/Vault/Specs/a.pdf', folderPath: 'Specs',
+    attachmentPolicy: { kind: 'copy-current-folder', folderPath: 'Specs' },
+  }
+  const read = async (...documents: VaultLibraryEntry[]) => {
+    fsMocks.exists.mockReset()
+    fsMocks.readTextFile.mockReset()
+    fsMocks.writeTextFile.mockReset()
+    fsMocks.exists.mockResolvedValue(true)
+    fsMocks.readTextFile.mockResolvedValue(JSON.stringify({ version: 1, documents: Object.fromEntries(documents.map((item) => [item.docId, item])) }))
+    return readLibrary(moved)
+  }
+
+  it('Vault 에 복사해 둔 PDF 는 지금 Vault 자리의 경로로 읽고, 읽기만으로는 쓰지 않는다', async () => {
+    await expect(read(copied)).resolves.toEqual([{ ...copied, path: 'D:/Copy/Vault/Specs/a.pdf' }])
+    expect(fsMocks.writeTextFile).not.toHaveBeenCalled()
+  })
+
+  it('folderPath 가 없는 예전 항목은 첨부 정책의 폴더로 잇는다(역슬래시 경로 포함)', async () => {
+    const { folderPath: _dropped, ...old } = copied
+    const [result] = await read({ ...old, path: "C:\\Vault\\Specs\\a.pdf" })
+    expect(result?.path).toBe('D:/Copy/Vault/Specs/a.pdf')
+  })
+
+  it('참조 항목과, 상대 경로를 확실히 알 수 없는 항목은 그대로 둔다', async () => {
+    const reference: VaultLibraryEntry = { ...entry, attachmentPolicy: { kind: 'reference' } }
+    const elsewhere: VaultLibraryEntry = { ...copied, docId: 'elsewhere000', path: 'D:/Downloads/a.pdf' }
+    const result = await read(reference, elsewhere)
+    expect(result.map((item) => item.path).sort()).toEqual(['C:/Specs/original.pdf', 'D:/Downloads/a.pdf'])
+  })
+})
+
+describe('relinkDocument — Vault 에 복사해 둔 PDF', () => {
+  const libraryJson = 'C:/Vault/.iwae/library.json'
+  const indexJson = 'C:/Vault/.iwae/index.json'
+  const copied: VaultLibraryEntry = {
+    ...entry, path: 'C:/Vault/Specs/old.pdf', title: 'old', folderPath: 'Specs',
+    attachmentPolicy: { kind: 'copy-another-folder', folderPath: 'Specs' },
+  }
+  let files: Map<string, string>
+  const libraryNow = () => (JSON.parse(files.get(libraryJson)!) as { documents: Record<string, VaultLibraryEntry> }).documents[copied.docId]!
+  const indexNow = () => (JSON.parse(files.get(indexJson)!) as { entries: { path: string; storage: string; missing: boolean; displayName: string }[] }).entries[0]!
+
+  beforeEach(() => {
+    for (const mock of Object.values(fsMocks)) mock.mockReset()
+    vi.mocked(openPdf).mockReset()
+    files = new Map([
+      [libraryJson, JSON.stringify({ version: 1, documents: { [copied.docId]: copied } })],
+      [indexJson, JSON.stringify({ version: 1, entries: [{ id: copied.docId, kind: 'pdf', storage: 'vault', path: 'Specs/old.pdf', displayName: 'old', contentHash: copied.sha256, size: copied.size, modifiedAt: null, addedAt: copied.addedAt, missing: true }] })],
+    ])
+    fsMocks.exists.mockImplementation(async (path: string) => files.has(path))
+    fsMocks.readTextFile.mockImplementation(async (path: string) => files.get(path) ?? '')
+    fsMocks.writeTextFile.mockImplementation(async (path: string, text: string) => { files.set(path, text) })
+    fsMocks.rename.mockImplementation(async (from: string, to: string) => { files.set(to, files.get(from) ?? ''); files.delete(from) })
+    fsMocks.copyFile.mockImplementation(async (_from: string, to: string) => { files.set(to, 'pdf') })
+    fsMocks.mkdir.mockResolvedValue(undefined)
+    fsMocks.remove.mockResolvedValue(undefined)
+    vi.mocked(openPdf).mockResolvedValue({ docId: copied.docId, sha256: copied.sha256, size: copied.size, title: 'x', pageCount: copied.pages, pageSizes: [[612, 792]], hasText: true })
+  })
+
+  it('Vault 안의 파일을 고르면 그 자리로 목록과 색인을 옮긴다(복사하지 않는다)', async () => {
+    files.set('C:/Vault/Other/new.pdf', 'pdf')
+    const updated = await relinkDocument(vault, copied.docId, 'C:/Vault/Other/new.pdf')
+    expect(updated).toMatchObject({ path: 'C:/Vault/Other/new.pdf', folderPath: 'Other', title: 'new', attachmentPolicy: { folderPath: 'Other' } })
+    expect(libraryNow()).toEqual(updated)
+    expect(indexNow()).toMatchObject({ path: 'Other/new.pdf', storage: 'vault', missing: false, displayName: 'new' })
+    expect(fsMocks.copyFile).not.toHaveBeenCalled()
+  })
+
+  it('Vault 밖의 파일은 원래 폴더로 복사하고, 같은 이름이 있으면 덮지 않고 번호를 붙인다', async () => {
+    files.set('C:/Vault/Specs/new.pdf', 'someone else')
+    const updated = await relinkDocument(vault, copied.docId, 'D:/Down/new.pdf')
+    expect(fsMocks.copyFile).toHaveBeenCalledWith('D:/Down/new.pdf', 'C:/Vault/Specs/new (2).pdf')
+    expect(updated).toMatchObject({ path: 'C:/Vault/Specs/new (2).pdf', folderPath: 'Specs' })
+    expect(files.get('C:/Vault/Specs/new.pdf')).toBe('someone else')
+    expect(indexNow()).toMatchObject({ path: 'Specs/new (2).pdf', missing: false })
+  })
+})

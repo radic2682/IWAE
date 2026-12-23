@@ -483,7 +483,9 @@ button.note-source-page:hover { color: var(--accent); }
 
 /* ---------- 왼쪽 바 PDF 검색 결과: 절별 묶음 ---------- */
 .pdf-search-docked .pdf-search-grouped { display: flex; flex-direction: column; gap: 6px; overflow: hidden; padding: 0; }
-.pdf-search-summary { display: flex; flex-direction: column; gap: 5px; padding: 0 4px; color: var(--text-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pdf-search-steps { display: flex; margin-left: auto; }
+.pdf-search-summary > .pdf-search-meter { flex: 1 0 100%; order: 1; }
+.pdf-search-summary { display: flex; flex-flow: row wrap; align-items: center; gap: 5px; min-height: 24px; padding: 0 4px; color: var(--text-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
 .pdf-search-summary:empty { display: none; }
 .pdf-search-meter { display: block; height: 2px; border-radius: 2px; background: var(--field); overflow: hidden; }
 .pdf-search-meter > span { display: block; height: 100%; background: var(--accent); transition: width .2s; }

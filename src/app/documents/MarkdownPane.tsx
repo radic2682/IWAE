@@ -1130,6 +1130,14 @@ export function MarkdownPane({
   useEffect(() => {
     const root = articleRef.current
     if (root === null || jumpRequest === null || jumpRequest.path !== path) return
+    if (jumpRequest.heading !== undefined) {
+      const id = jumpRequest.heading
+      // HTML 문서의 제목 id 에는 flow- 가 붙는다
+      const target = Array.from(root.querySelectorAll('[id]')).find((element) => element.id === id || element.id === `flow-${id}`)
+      target?.scrollIntoView({ block: 'start' })
+      onJumpHandled?.()
+      return
+    }
     const range = rangeFromOffsets(root, jumpRequest.startOffset, jumpRequest.endOffset)
     if (range === null) return
     const selection = window.getSelection()
