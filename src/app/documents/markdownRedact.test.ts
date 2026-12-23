@@ -28,7 +28,7 @@ const box = (x: number, y: number, w: number, h: number) => createShape(0, 'reda
 describe('Markdown 가리기 인쇄', () => {
   it('상자에 닿은 글자만 검은 칸으로 바꾸고 원래 글자·주소를 남기지 않는다', () => {
     const article = document.createElement('article')
-    article.innerHTML = '<p>name <a href="mailto:kim@x.com" title="kim">KIM</a> end</p><p>KIM two</p>'
+    article.innerHTML = '<p>name <a href="mailto:kim@example.com" title="kim">KIM</a> end</p><p>KIM two</p>'
     document.body.append(article)
     layout(article)
     const before = article.innerHTML
