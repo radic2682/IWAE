@@ -15,14 +15,17 @@ import {
   isKeylessProvider,
   loadTranslationSettings,
   parseTranslationSettings,
+  readStoredTranslationSettings,
   saveTranslationSettings,
+  TRANSLATION_SETTINGS_KEY,
   type TranslationSettings,
   type TranslationSettingsStorage,
 } from '../../core/translationSettings'
 import { t } from '../../i18n'
 
 const AUTO_TARGET_LATENCY_MS = 2500
-const activeTranslations = new WeakMap<TranslationProvider, symbol>()
+/** 번역기마다 마지막으로 줄 선 요청. 다음 요청은 이것이 끝난 뒤에 보낸다 */
+const translationQueue = new WeakMap<TranslationProvider, Promise<unknown>>()
 
 export interface UseTranslationOptions {
   readonly provider: TranslationProvider
@@ -125,7 +128,9 @@ export function useTranslation({ provider, storage }: UseTranslationOptions): Tr
   const [refreshNonce, setRefreshNonce] = useState(0)
   const [benchmarkNonce, setBenchmarkNonce] = useState(0)
   const forceBenchmark = useRef(false)
+  // 취소(설정 변경 포함)할 때마다 올라간다. 그 전에 부른 번역은 버린다
   const requestId = useRef(0)
+  const pendingTranslations = useRef(0)
   const mounted = useRef(true)
   const storageRef = useRef(storage)
   storageRef.current = storage
@@ -153,7 +158,7 @@ export function useTranslation({ provider, storage }: UseTranslationOptions): Tr
         // DeepL 은 고를 모델이 없다(모델 칸이 비어도 된다)
         const keyless = isKeylessProvider(settings.externalProvider)
         const externalModel = settings.externalModel !== '' ? settings.externalModel : settings.externalProvider === 'deepl' ? 'DeepL' : keyless ? 'Google' : ''
-        const configured = externalModel !== '' && provider.translateExternal !== undefined
+        const configured = externalModel !== '' && settings.externalEndpoint !== '' && provider.translateExternal !== undefined
         const hasKey = keyless || externalApiKey.trim() !== ''
         const message = !configured ? t('외부 API endpoint와 모델을 설정하세요.') : !hasKey ? t('API key를 입력하세요.') : undefined
         setStatus({
@@ -263,10 +268,24 @@ export function useTranslation({ provider, storage }: UseTranslationOptions): Tr
   const updateSettings = useCallback((update: Partial<TranslationSettings>) => {
     cancelTranslation()
     setSettings((current) => {
-      const next = parseTranslationSettings({ ...current, ...update })
+      // 다른 창이 고친 값 위에 바꾼 칸만 얹는다
+      const stored = readStoredTranslationSettings(storageRef.current) ?? current
+      const next = parseTranslationSettings({ ...stored, ...update })
       saveTranslationSettings(next, storageRef.current)
       return next
     })
+  }, [cancelTranslation])
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== TRANSLATION_SETTINGS_KEY) return
+      const stored = readStoredTranslationSettings(storageRef.current)
+      if (stored === null) return
+      cancelTranslation()
+      setSettings(stored)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [cancelTranslation])
 
   const externalProvider = settings.externalProvider
@@ -294,16 +313,13 @@ export function useTranslation({ provider, storage }: UseTranslationOptions): Tr
       setError(message)
       throw new Error(message)
     }
-    if (activeTranslations.has(provider)) throw new Error(t('번역 요청이 이미 진행 중입니다.'))
-
-    const token = Symbol('translation')
-    activeTranslations.set(provider, token)
-    const currentRequest = requestId.current + 1
-    requestId.current = currentRequest
+    const currentRequest = requestId.current
+    pendingTranslations.current += 1
     setIsTranslating(true)
     setError(null)
 
-    try {
+    const run = async (): Promise<TranslationResult | null> => {
+      if (requestId.current !== currentRequest) return null
       const result = settings.executionMode === 'external-api'
         ? await translateWithExternalProvider(provider, {
             provider: settings.externalProvider,
@@ -324,12 +340,20 @@ export function useTranslation({ provider, storage }: UseTranslationOptions): Tr
       if (requestId.current !== currentRequest || !mounted.current) return null
       setLastResult(result)
       return result
+    }
+    const previous = translationQueue.get(provider)
+    const pending = previous === undefined ? run() : previous.then(run)
+    const tail: Promise<void> = pending.then(() => undefined, () => undefined)
+    translationQueue.set(provider, tail)
+    try {
+      return await pending
     } catch (caught) {
       if (requestId.current === currentRequest && mounted.current) setError(errorMessage(caught))
       throw caught
     } finally {
-      if (activeTranslations.get(provider) === token) activeTranslations.delete(provider)
-      if (requestId.current === currentRequest && mounted.current) setIsTranslating(false)
+      if (translationQueue.get(provider) === tail) translationQueue.delete(provider)
+      pendingTranslations.current -= 1
+      if (pendingTranslations.current === 0 && mounted.current) setIsTranslating(false)
     }
   }, [externalApiKey, provider, selectedModel, settings.endpoint, settings.executionMode, settings.externalEndpoint, settings.externalProvider, settings.targetLanguage, status])
 

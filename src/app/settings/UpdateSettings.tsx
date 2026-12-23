@@ -102,7 +102,7 @@ export function UpdateSettings({ currentVersion, state, historyFocusVersion = nu
       <div className="update-settings-status">
         <span>{t('마지막 확인')}</span>
         <strong>{checkedAtLabel(state.preferences.lastCheckedAt)}</strong>
-        <button type="button" aria-label={t('지금 확인')} disabled={state.status === 'checking'} onClick={() => void state.checkNow()}>
+        <button type="button" aria-label={t('지금 확인')} disabled={state.status === 'checking' || state.status === 'downloading' || state.status === 'ready' || state.status === 'installing'} onClick={() => void state.checkNow()}>
           <ArrowClockwise size={14} aria-hidden="true" /> {state.status === 'checking' ? t('확인 중…') : t('지금 확인')}
         </button>
       </div>

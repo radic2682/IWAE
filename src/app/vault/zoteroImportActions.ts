@@ -66,6 +66,8 @@ export async function importZoteroLibrary(path: string, deps: ZoteroImportDeps):
           title: meta.title,
           pages: meta.pageCount,
           policy: { kind: 'copy-another-folder', folderPath: zoteroFolderFor(item) },
+          // Zotero 첨부는 이름이 같은 다른 파일이 흔하다(fulltext.pdf)
+          numberOnCollision: true,
         })
         known = new Set([...known, meta.sha256])
         if (wasKnown) existing += 1

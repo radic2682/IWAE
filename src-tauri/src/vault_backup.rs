@@ -84,6 +84,8 @@ pub struct BackupProgress {
 pub struct TrashStats {
     /// 휴지통 목록(index.json)에 적힌 항목 수
     pub entries: u64,
+    /// trash/notes 안의 메모 노트 수(index.json 에는 적히지 않는다)
+    pub notes: u64,
     /// 휴지통 폴더 안 실제 파일 수(index.json 제외)
     pub files: u64,
     pub bytes: u64,
@@ -480,7 +482,7 @@ fn dir_size(path: &Path) -> (u64, u64) {
 pub fn trash_stats(root: &Path) -> Result<TrashStats, String> {
     let dir = trash_dir(root);
     if !dir.is_dir() {
-        return Ok(TrashStats { entries: 0, files: 0, bytes: 0 });
+        return Ok(TrashStats { entries: 0, notes: 0, files: 0, bytes: 0 });
     }
     let entries = fs::read_to_string(dir.join("index.json"))
         .ok()
@@ -497,7 +499,20 @@ pub fn trash_stats(root: &Path) -> Result<TrashStats, String> {
         files += count;
         bytes += size;
     }
-    Ok(TrashStats { entries, files, bytes })
+    Ok(TrashStats { entries, notes: count_notes(&dir.join("notes")), files, bytes })
+}
+
+/// 폴더째 옮긴 것까지 센다
+fn count_notes(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => count_notes(&entry.path()),
+            Ok(_) => u64::from(entry.file_name().to_string_lossy().to_ascii_lowercase().ends_with(".iwnote")),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 /// 휴지통의 파일을 모두 영구히 지우고 목록을 비운다. 지운 양을 돌려준다.
@@ -738,11 +753,25 @@ mod tests {
     #[test]
     fn trash_stats_and_empty() {
         let root = sample_vault();
-        assert_eq!(trash_stats(&root).unwrap(), TrashStats { entries: 1, files: 2, bytes: 120 });
+        assert_eq!(trash_stats(&root).unwrap(), TrashStats { entries: 1, notes: 0, files: 2, bytes: 120 });
         let removed = empty_trash(&root).unwrap();
         assert_eq!(removed.bytes, 120);
-        assert_eq!(trash_stats(&root).unwrap(), TrashStats { entries: 0, files: 0, bytes: 0 });
+        assert_eq!(trash_stats(&root).unwrap(), TrashStats { entries: 0, notes: 0, files: 0, bytes: 0 });
         assert!(root.join(".iwae/trash/index.json").exists());
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn trashed_memo_notes_are_counted() {
+        let root = sample_vault();
+        let notes = root.join(".iwae/trash/notes");
+        fs::create_dir_all(notes.join("1-folder")).unwrap();
+        fs::write(notes.join("1-a.iwnote"), "{}").unwrap();
+        fs::write(notes.join("1-a.iwnote.why.json"), "{}").unwrap();
+        fs::write(notes.join("1-folder/b.iwnote"), "{}").unwrap();
+        assert_eq!(trash_stats(&root).unwrap().notes, 2);
+        empty_trash(&root).unwrap();
+        assert_eq!(trash_stats(&root).unwrap().notes, 0);
         let _ = fs::remove_dir_all(root.parent().unwrap());
     }
 }
@@ -812,6 +841,14 @@ pub fn prune_auto_backups_except(dir: &Path, prefix: &str, keep: usize, protect:
         .collect()
 }
 
+/// 빠진 파일이 있는 백업 뒤에는 옛 백업을 지우지 않는다(그 파일이 든 마지막 백업일 수 있다)
+fn prune_after_auto_backup(dir: &Path, prefix: &str, keep: usize, dest: &Path, skipped: &[String]) -> Vec<String> {
+    if !skipped.is_empty() {
+        return Vec::new();
+    }
+    prune_auto_backups_except(dir, prefix, keep, Some(dest))
+}
+
 /// 이름의 시각은 분 단위라 같은 분(또는 일광절약시간이 끝나 되풀이되는 시각)에 만든 백업이 서로 덮어쓰지 않게,
 /// 이미 있으면 `-2`, `-3` … 을 붙인다.
 fn unused_backup_path(dir: &Path, prefix: &str, stamp: &str) -> PathBuf {
@@ -875,7 +912,7 @@ pub async fn vault_backup_auto(
         let backup = create_backup(&root, &dest, include_index, utc_offset_minutes.unwrap_or(0).clamp(-14 * 60, 14 * 60), &cancel, &|progress| {
             let _ = app.emit(PROGRESS_EVENT, progress);
         })?;
-        let removed = prune_auto_backups_except(&dir, &prefix, keep.clamp(1, 100) as usize, Some(&dest));
+        let removed = prune_after_auto_backup(&dir, &prefix, keep.clamp(1, 100) as usize, &dest, &backup.skipped);
         Ok(AutoBackupResult { backup, removed })
     })
     .await
@@ -976,6 +1013,19 @@ mod auto_tests {
         assert_eq!(std::fs::read(&first).unwrap(), b"first", "먼저 만든 백업은 덮이지 않는다");
         // 이 이름들은 모두 자동 백업으로 알아본다
         assert_eq!(prune_auto_backups(&dir, "V-auto-", 1).len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_backup_with_skipped_files_prunes_nothing() {
+        let dir = scratch("prune-skipped");
+        let prefix = "V-auto-";
+        backup_made(&dir, "V-auto-2026-01-01-0000.zip", 3);
+        backup_made(&dir, "V-auto-2026-02-01-0000.zip", 2);
+        let newest = backup_made(&dir, "V-auto-2026-03-01-0000.zip", 0);
+        assert!(prune_after_auto_backup(&dir, prefix, 1, &newest, &["locked.md".into()]).is_empty());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        assert_eq!(prune_after_auto_backup(&dir, prefix, 1, &newest, &[]).len(), 2);
         let _ = std::fs::remove_dir_all(dir);
     }
 

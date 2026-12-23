@@ -3,6 +3,8 @@
  * 들고 있는 열린 Vault 다 — 화면은 저장할 위치만 넘긴다.
  */
 
+import { t } from '../i18n'
+
 export interface BackupEstimate {
   files: number
   bytes: number
@@ -16,12 +18,16 @@ export interface BackupResult {
   bytes: number
   archiveBytes: number
   millis: number
+  /** 읽지 못해 백업에서 뺀 파일. 없으면 오지 않는다 */
+  skipped?: string[]
 }
 
 export interface RestoreResult {
   path: string
   files: number
   bytes: number
+  /** 풀지 않은 항목. 없으면 오지 않는다 */
+  skipped?: string[]
 }
 
 export interface BackupProgress {
@@ -34,6 +40,8 @@ export interface BackupProgress {
 }
 
 export interface TrashStats {
+  /** 휴지통의 메모 노트 수(목록에는 없다) */
+  notes?: number
   entries: number
   files: number
   bytes: number
@@ -77,6 +85,12 @@ export async function listenBackupProgress(handler: (progress: BackupProgress) =
 export async function revealInFolder(path: string): Promise<void> {
   const { revealItemInDir } = await import('@tauri-apps/plugin-opener')
   await revealItemInDir(path)
+}
+
+/** 빠진 파일 이름을 앞의 세 개만 적는다 */
+export function skippedNames(skipped: readonly string[]): string {
+  const shown = skipped.slice(0, 3).join(', ')
+  return skipped.length > 3 ? `${shown} ${t('외 {count}개', { count: skipped.length - 3 })}` : shown
 }
 
 /** 1536 → "1.5 KB". 사람이 읽는 크기 */

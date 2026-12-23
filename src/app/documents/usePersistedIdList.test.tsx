@@ -59,6 +59,15 @@ describe('usePersistedIdList', () => {
     expect(result.current.items).toEqual([a])
   })
 
+  it('없는 id 를 지우면 저장도 되돌리기 단계도 만들지 않는다', async () => {
+    const storage = makeStorage([a])
+    const { result } = renderHook(() => usePersistedIdList(storage, options))
+    await waitFor(() => expect(result.current.items).toEqual([a]))
+    act(() => result.current.remove('zzz'))
+    await act(async () => { await flushAllWriteBehind() })
+    expect(storage.save).not.toHaveBeenCalled()
+  })
+
   it('addMany 는 중복을 빼고 한 번만 저장하며 더한 개수를 돌려준다', async () => {
     const storage = makeStorage([a])
     const { result } = renderHook(() => usePersistedIdList(storage, options))

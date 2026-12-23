@@ -221,3 +221,18 @@ describe('useVault — 다시 연결', () => {
     expect(result.current.error).toBeNull()
   })
 })
+
+describe('useVault — 늦게 끝난 새로 고침', () => {
+  it('그 사이 Vault 를 닫았으면 결과를 버린다', async () => {
+    const { result } = await withOtherScreen([mdTab])
+    let release: (value: typeof pdfEntry[]) => void = () => undefined
+    vi.mocked(readLibrary).mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    let pending: Promise<void> = Promise.resolve()
+    vi.mocked(readLibrary).mockClear()
+    act(() => { pending = result.current.refreshVault() })
+    await waitFor(() => expect(readLibrary).toHaveBeenCalled())
+    act(() => result.current.closeVault())
+    await act(async () => { release([pdfEntry]); await pending })
+    expect(result.current.library).toEqual([])
+  })
+})

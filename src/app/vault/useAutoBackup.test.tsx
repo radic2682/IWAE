@@ -7,10 +7,12 @@ let resolveBackup: ((value: unknown) => void) | null = null
 vi.mock('../../bridge/vaultBackup', () => ({
   backupAuto: vi.fn(() => new Promise((resolve) => { resolveBackup = resolve })),
   formatBytes: (n: number) => `${n} B`,
+  skippedNames: (names: string[]) => names.join(', '),
 }))
 vi.mock('../actionFeedback', () => ({ announceAction: vi.fn() }))
 
 import { useAutoBackup } from './useAutoBackup'
+import { announceAction } from '../actionFeedback'
 
 describe('useAutoBackup', () => {
   beforeEach(() => { localStorage.clear() })
@@ -28,5 +30,13 @@ describe('useAutoBackup', () => {
     // A 의 기록은 A 에 남는다
     expect(readAutoBackup('C:/VaultA').lastAt).not.toBeNull()
     expect(readAutoBackup('C:/VaultB').lastAt).toBeNull()
+  })
+
+  it('빠진 파일이 있으면 알린다', async () => {
+    writeAutoBackup('C:/VaultA', { ...DEFAULT_AUTO_BACKUP, folder: 'D:/backupA' })
+    const { result } = renderHook(() => useAutoBackup('C:/VaultA'))
+    await act(async () => { void result.current.runNow() })
+    await act(async () => { resolveBackup?.({ backup: { archiveBytes: 10, skipped: ['locked.md'] }, removed: [] }) })
+    expect(announceAction).toHaveBeenLastCalledWith(expect.stringContaining('locked.md'))
   })
 })

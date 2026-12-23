@@ -1,4 +1,4 @@
-import type { PdfBookmark } from '../../core/pdfBookmarks'
+import { createPdfBookmark, type PdfBookmark } from '../../core/pdfBookmarks'
 import { t } from '../../i18n'
 import { recordUndo } from '../undoStack'
 import { op, type McpAppDeps, type OpContext, type OpDef } from './types'
@@ -48,12 +48,23 @@ const bookmarkAdd = async (args: Record<string, unknown>, ctx: OpContext) => {
   const y = await ratioOf(ctx, docId, page, args.y)
   const emoji = typeof args.emoji === 'string' && args.emoji !== '' ? args.emoji : undefined
   const options = { ...(y === undefined ? {} : { y }), ...(emoji === undefined ? {} : { emoji }) }
+  // 그 자리에 사용자의 책갈피가 이미 있으면 되돌릴 때 지우지 않는다(바꾼 이모지만 돌려놓는다)
+  const key = createPdfBookmark(docId, page, title, new Date(), y).id
+  const before = app.bookmarks.find((item) => item.id === key)
   let id = app.addBookmark(docId, page, title, options)
-  recordUndo({
-    key: `bookmark:${id}`,
-    undo: () => app.removeBookmark(id),
-    redo: () => { id = app.addBookmark(docId, page, title, options) },
-  })
+  if (before === undefined) {
+    recordUndo({
+      key: `bookmark:${id}`,
+      undo: () => app.removeBookmark(id),
+      redo: () => { id = app.addBookmark(docId, page, title, options) },
+    })
+  } else if (emoji !== undefined && emoji !== before.emoji) {
+    recordUndo({
+      key: `bookmark:${id}`,
+      undo: () => { app.updateBookmark(id, { emoji: before.emoji ?? '' }) },
+      redo: () => { app.updateBookmark(id, { emoji }) },
+    })
+  }
   ctx.change.target = title
   ctx.change.count += 1
   ctx.change.summary = t('책갈피 「{title}」 추가', { title })

@@ -86,6 +86,12 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
     serde_json::from_str(&text).ok()
 }
 
+fn text_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    // 접두어 덕에 예전 색인 줄은 한 번 새로 만든다
+    format!("text:{:x}", Sha256::digest(text.as_bytes()))
+}
+
 /// Vault 색인에 있는 PDF·Markdown·텍스트 문서를 읽는다. 읽을 수 없는 항목(사라진 파일, 아직 본문이
 /// 없는 PDF)은 빠진다 — 다음 색인 때 다시 시도된다.
 pub fn load_sources(root: &Path) -> Vec<SourceDoc> {
@@ -146,7 +152,8 @@ pub fn load_sources(root: &Path) -> Vec<SourceDoc> {
                     kind: kind.clone(),
                     title: entry.display_name,
                     path: entry.path,
-                    content_hash: entry.content_hash,
+                    // 색인 기록의 해시는 가져올 때 값이라 저장해도 안 바뀐다. 방금 읽은 글로 견준다
+                    content_hash: Some(text_hash(&text)),
                     pages: vec![text],
                     complete: true,
                 });
@@ -219,6 +226,25 @@ mod tests {
         );
         assert!(!sources[0].complete);
         assert_eq!(sources[1].pages, vec!["# 메모\n본문".to_string()]);
+    }
+
+    #[test]
+    fn an_edited_text_document_gets_a_new_hash_even_if_the_index_hash_stays() {
+        let root = std::env::temp_dir().join(format!("iwae-source-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".iwae")).unwrap();
+        std::fs::write(
+            root.join(".iwae/index.json"),
+            r#"{"version":1,"entries":[{"id":"m1","kind":"markdown","storage":"vault","path":"memo.md","displayName":"m","contentHash":"imported","size":1,"modifiedAt":null,"addedAt":"","missing":false}]}"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("memo.md"), "old").unwrap();
+        let before = load_sources(&root)[0].content_hash.clone();
+        std::fs::write(root.join("memo.md"), "new").unwrap();
+        let after = load_sources(&root)[0].content_hash.clone();
+        assert_ne!(before, after);
+        assert_ne!(before, Some("imported".into()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

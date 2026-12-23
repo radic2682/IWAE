@@ -97,3 +97,14 @@ describe('VaultBackupSettings', () => {
     expect(backupCreate).not.toHaveBeenCalled()
   })
 })
+
+describe('백업에서 빠진 파일', () => {
+  it('개수와 앞의 세 이름을 알린다', async () => {
+    vi.mocked(backupEstimate).mockResolvedValue({ files: 1, bytes: 1, rebuildableBytes: 0 })
+    dialog.save.mockResolvedValue('D:/v.zip')
+    vi.mocked(backupCreate).mockResolvedValue({ path: 'D:/v.zip', files: 1, bytes: 1, archiveBytes: 1, millis: 1, skipped: ['a.md', 'b.md', 'c.md', 'd.md'] })
+    render(<VaultBackupSettings vault={{ root: 'C:/V' }} />)
+    fireEvent.click(screen.getByRole('button', { name: /백업 파일 만들기/u }))
+    await screen.findByText('파일 4개는 읽지 못해 백업에서 빠졌습니다: a.md, b.md, c.md 외 1개')
+  })
+})

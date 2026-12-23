@@ -167,6 +167,8 @@ export function usePersistedIdList<T extends { readonly id: string }>(storage: P
   }, [commit])
 
   const remove = useCallback((id: string) => {
+    // 이미 없는 것을 또 지우면 빈 되돌리기 단계만 남는다(지우개가 같은 자리를 거듭 지난다)
+    if (readyRef.current && !itemsRef.current.some((item) => item.id === id)) return
     if (commit(itemsRef.current.filter((item) => item.id !== id), id)) return
     pendingRef.current = pendingRef.current.filter((item) => item.id !== id)
     pendingRemovalIdsRef.current = new Set([...pendingRemovalIdsRef.current, id])

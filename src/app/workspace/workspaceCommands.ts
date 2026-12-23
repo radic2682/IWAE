@@ -7,7 +7,7 @@ import { blankScreen, freeScreenNumber, normalizeFloats, activeScreenOf, addScre
 import { closePaneTree, type PaneSizer } from './tabDock'
 import { selectLayout, splitPane } from './paneLayoutOps'
 import { addFloat, closeFloat, embedPane, floatOf, floatPane, isFloatPane, selectableOrder, toggleFloating, type FloatOutcome } from './floatingPanes'
-import { activeTab, isDocumentKind, tabsOf } from './tabs'
+import { closeTabEverywhere, activeTab, isDocumentKind, tabsOf } from './tabs'
 import { channelOf, pruneChannels, withChannel, type PaneChannel } from './workspaceChannels'
 import type { LayoutPresetId, ScreenTemplateId } from './layoutPresets'
 
@@ -493,7 +493,8 @@ function joinPane(model: WorkspaceModel, ref: string, dir: SplitDir, sizeOf?: Pa
   const joined: Screen = {
     ...active,
     layout,
-    panes: { ...active.panes, [pane]: moved },
+    // 같은 탭이 한 화면의 두 칸에 있으면 하나를 닫을 때 둘 다 닫힌다: 가져온 칸의 것만 남긴다
+    panes: { ...moved.tabs.reduce((current, tab) => closeTabEverywhere(current, tab.id), active.panes), [pane]: moved },
     channels: { ...active.channels, [pane]: channelOf(source.channels, pane) },
     zoomed: null,
   }

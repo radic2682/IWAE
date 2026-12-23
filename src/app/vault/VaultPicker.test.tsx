@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createExampleVaultFolder, forgetVault, openVault, pickVaultFolder, recentVaults, rememberVault } from '../../bridge/vault'
+import { stat } from '@tauri-apps/plugin-fs'
 import { closeWindow, minimizeWindow, toggleMaximizeWindow } from '../../bridge/window'
 import { VaultPicker } from './VaultPicker'
 
@@ -13,6 +14,11 @@ vi.mock('../../bridge/vault', () => ({
   recentVaults: vi.fn(),
   rememberVault: vi.fn(),
 }))
+const drop = vi.hoisted(() => ({ handler: null as null | ((event: unknown) => void) }))
+vi.mock('@tauri-apps/api/webview', () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async (handler: (event: unknown) => void) => { drop.handler = handler; return () => undefined } }),
+}))
+vi.mock('@tauri-apps/plugin-fs', () => ({ stat: vi.fn(async (path: string) => ({ isDirectory: !path.endsWith('.pdf') })) }))
 vi.mock('../../bridge/window', () => ({
   closeWindow: vi.fn(),
   minimizeWindow: vi.fn(),
@@ -162,6 +168,17 @@ describe('VaultPicker', () => {
     await waitFor(() => {
       expect(pickVaultFolder).toHaveBeenCalledWith('C:/Vault')
     })
+  })
+
+  it('이름에 점이 있는 폴더를 끌어 놓아도 연다(파일은 무시)', async () => {
+    vi.mocked(openVault).mockResolvedValue({ root: 'D:/thesis.v2' })
+    render(<VaultPicker onOpened={vi.fn()} />)
+    await waitFor(() => expect(drop.handler).not.toBeNull())
+    drop.handler!({ payload: { type: 'drop', paths: ['D:/a.pdf'] } })
+    await waitFor(() => expect(stat).toHaveBeenCalledWith('D:/a.pdf'))
+    drop.handler!({ payload: { type: 'drop', paths: ['D:/thesis.v2'] } })
+    await waitFor(() => expect(openVault).toHaveBeenCalledWith('D:/thesis.v2'))
+    expect(openVault).toHaveBeenCalledTimes(1)
   })
 
   it('폴더 선택을 취소하면 아무 vault도 열지 않는다', async () => {

@@ -664,9 +664,16 @@ export function useVault(options: UseVaultOptions = {}) {
   const sessionMetaRef = useRef<SessionsMeta>(emptySessionsMeta)
   const sessionQueueRef = useRef<Promise<unknown>>(Promise.resolve())
 
+  const reindexTimerRef = useRef<number | null>(null)
+  const clearReindexTimer = useCallback(() => {
+    if (reindexTimerRef.current !== null) window.clearTimeout(reindexTimerRef.current)
+    reindexTimerRef.current = null
+  }, [])
+
   const loadVault = useCallback(async (handle: VaultHandle) => {
     const searchGeneration = searchGenerationRef.current + 1
     searchGenerationRef.current = searchGeneration
+    clearReindexTimer()
     setInitializing(true)
     setSessionReady(false)
     setError(null)
@@ -1687,6 +1694,8 @@ export function useVault(options: UseVaultOptions = {}) {
   const refreshVaultFiles = useCallback(async (handle: VaultHandle, orderOverride?: VaultTreeOrder) => {
     // 탐색기로 Vault 폴더에 바로 넣은 PDF 도 목록에 올린다(예전에는 「색인」을 눌러야 보였다)
     // 등록할 것이 없었으면 살펴본 목록·문서 목록·색인을 그대로 쓴다(Vault 폴더를 두 번 훑지 않는다)
+    // 훑는 사이 Vault 를 바꾸거나 닫으면 그 결과는 버린다
+    const generation = searchGenerationRef.current
     const seen: UnlistedPdfSnapshot = {}
     await registerUnlistedVaultPdfs(handle, seen).catch(() => [])
     const [rawLibraryEntries, nextTreeEntries, savedIndex] = await Promise.all([
@@ -1702,10 +1711,12 @@ export function useVault(options: UseVaultOptions = {}) {
     const settled = await settleMissingPdfs(handle, rawLibraryEntries, indexedWithLibrary, nextTreeEntries, windowMode.role === 'detached')
     const libraryEntries = settled.library
     const nextIndex = settled.index
+    if (searchGenerationRef.current !== generation) return
     setAbsentDocIds(settled.absentDocIds)
     if (JSON.stringify(nextIndex) !== JSON.stringify(savedIndex)) {
       await writeVaultIndex(handle, nextIndex)
     }
+    if (searchGenerationRef.current !== generation) return
     const groups = buildNotebookTree(nextTreeEntries)
     setEntries(libraryEntries)
     setTreeEntries(nextTreeEntries)
@@ -2305,6 +2316,7 @@ export function useVault(options: UseVaultOptions = {}) {
 
   const closeVault = useCallback(() => {
     searchGenerationRef.current += 1
+    clearReindexTimer()
     // 닫기 전에 못 쓴 변경(설정·형광펜 등)과 검색 본문 캐시를 마저 쓴다
     void flushAllWriteBehind().catch(() => undefined)
     setVault(null)
@@ -2421,7 +2433,6 @@ export function useVault(options: UseVaultOptions = {}) {
   }, [vaultIndex])
 
   // 탐색기에서 PDF 를 넣거나 지우면(파일 감시) 새로 고침과 같이 디스크와 맞춘다. 연달아 오는 알림은 한 번으로 묶는다
-  const reindexTimerRef = useRef<number | null>(null)
   const reindexWatchedFiles = useCallback(() => {
     if (vault === null) return
     if (reindexTimerRef.current !== null) window.clearTimeout(reindexTimerRef.current)

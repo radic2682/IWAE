@@ -62,6 +62,8 @@ interface TopBarProps {
   onToggleSidebar: () => void
   sidebarMode: SidebarMode
   onSidebarModeChange: (mode: SidebarMode) => void
+  /** 「이 문서에서 찾기」에 지금 걸린 키(없으면 표기하지 않는다) */
+  searchShortcut?: string
   sidebarPx: number
   onCloseWindow?: () => void
   /** 로고 메뉴의 항목들(인쇄·화면·설정 …). 주면 맨 왼쪽에 로고 메뉴 단추가 나온다 */
@@ -108,6 +110,7 @@ export function TopBar({
   onToggleSidebar,
   sidebarMode,
   onSidebarModeChange,
+  searchShortcut,
   onCloseWindow = closeWindow,
   appMenu,
   hideSidebarToggle = false,
@@ -212,7 +215,7 @@ export function TopBar({
             <button type="button" className={`topbar-navbtn${sidebarMode === 'tools' ? ' topbar-navbtn-active' : ''}`} aria-label={t('PDF 도구')} title={t('PDF 도구')} role="radio" aria-checked={sidebarMode === 'tools'} onClick={() => onSidebarModeChange('tools')}>
               <Toolbox size={15} weight="regular" aria-hidden="true" />
             </button>
-            <button type="button" className={`topbar-navbtn${sidebarMode === 'search' ? ' topbar-navbtn-active' : ''}`} aria-label={t('PDF 검색')} title={t('PDF 검색 (Ctrl+F)')} data-tour="sidebar-search" role="radio" aria-checked={sidebarMode === 'search'} onClick={() => onSidebarModeChange('search')}>
+            <button type="button" className={`topbar-navbtn${sidebarMode === 'search' ? ' topbar-navbtn-active' : ''}`} aria-label={t('PDF 검색')} title={searchShortcut === undefined ? t('PDF 검색') : `${t('PDF 검색')} (${searchShortcut})`} data-tour="sidebar-search" role="radio" aria-checked={sidebarMode === 'search'} onClick={() => onSidebarModeChange('search')}>
               <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
             </button>
           </div>

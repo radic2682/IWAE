@@ -22,6 +22,8 @@ import {
   subscribePages,
   takePageEditDraft,
 } from './pageDrag'
+import { ConfirmDialog } from '../ConfirmDialog'
+import { requestPaneLinks } from '../workspace/workspaceLinks'
 import '../../ui/page-edit.css'
 
 /** 화면의 쪽 하나. 끼워 넣은 쪽은 그 PDF 의 docId 로 그림을 그린다 */
@@ -91,6 +93,13 @@ export function PageEditDialog({ docId, title, pageCount, pageSizes = [], source
   const [anchorKey, setAnchorKey] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // 덮인 PDF 와 노트를 잇던 선을 거두고, 닫으면 다시 잇는다
+  useEffect(() => {
+    requestPaneLinks()
+    return requestPaneLinks
+  }, [])
+  const rootRef = useRef<HTMLDivElement>(null)
   const hover = useSyncExternalStore(subscribePageDragHover, getPageDragHover)
   const dropIndex = hover !== null && hover.docId === docId ? hover.index : null
   const itemsRef = useRef(items)
@@ -110,10 +119,18 @@ export function PageEditDialog({ docId, title, pageCount, pageSizes = [], source
   }, [items, pageCount])
 
   const onKey = useStableCallback((event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !busy) {
-      closedRef.current = true
-      onCancel()
+    if (event.key !== 'Escape' || busy || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+    // 이 편집기 안에서 눌렀거나, 초점이 아무 데도 없고 지금 만지는 칸이 이 칸일 때만(다른 칸·왼쪽 바의 Esc 는 그쪽 것)
+    const target = event.target
+    const inside = target instanceof Node && rootRef.current?.contains(target) === true
+    if (!inside) {
+      if (target !== document.body && target !== document.documentElement && target !== window) return
+      const scope = rootRef.current?.closest('.pane-focus-scope')
+      if (scope != null && !scope.hasAttribute('data-pane-active') && document.querySelector('.pane-focus-scope[data-pane-active]') !== null) return
     }
+    event.preventDefault()
+    if (isUnchanged(itemsRef.current, pageCount)) close()
+    else setConfirmDiscard(true)
   })
   useEffect(() => {
     window.addEventListener('keydown', onKey)
@@ -295,7 +312,18 @@ export function PageEditDialog({ docId, title, pageCount, pageSizes = [], source
       : t('쪽을 끌어 옮기거나, 골라서(Ctrl, Shift로 여러 쪽) 돌리고 뺄 수 있습니다. 저장하면 원본 PDF를 덮어쓰며, 원본은 앱 기록 폴더에 남습니다.'))
 
   return (
-    <div className="page-edit-backdrop" role="presentation">
+    <div className="page-edit-backdrop" role="presentation" ref={rootRef}>
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title={t('저장하지 않은 쪽 편집을 버릴까요?')}
+          confirmLabel={t('버리기')}
+          tone="danger"
+          onConfirm={close}
+          onCancel={() => setConfirmDiscard(false)}
+        >
+          <p>{t('바꾼 순서, 돌린 쪽, 넣고 뺀 쪽이 사라집니다.')}</p>
+        </ConfirmDialog>
+      ) : null}
       <div className="page-edit" role="region" aria-label={t('{title} 쪽 편집', { title })}>
         <header className="page-edit-head">
           <button type="button" className="page-edit-back" onClick={close} disabled={busy}><ArrowLeft size={15} aria-hidden="true" />{t('PDF로 돌아가기')}</button>

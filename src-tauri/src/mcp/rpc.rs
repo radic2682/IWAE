@@ -273,10 +273,15 @@ pub fn normalize_args(tool: &str, args: Value) -> Value {
     match tool {
         "memo_add" => {
             wrap(&mut out, "memos", &["memo", "items"]);
+            // dry_run 은 메모가 아니라 요청 전체의 것
+            let dry_run = out.remove("dry_run");
             // 메모 하나를 인자 바로 아래에 준 경우
             if !out.contains_key("memos") && out.contains_key("doc_id") {
                 let single = Value::Object(std::mem::take(&mut out));
                 out.insert("memos".into(), json!([single]));
+            }
+            if let Some(dry_run) = dry_run {
+                out.insert("dry_run".into(), dry_run);
             }
         }
         "memo_update" => {
@@ -907,6 +912,7 @@ mod tests {
     #[test]
     fn webview_tool_aliases_are_normalized() {
         assert_eq!(normalize_args("memo_add", json!({"docId": "d", "page": 1, "note": "n", "note_title": "T"})), json!({"memos": [{"doc_id": "d", "page": 1, "note": "n", "topic": "T"}]}));
+        assert_eq!(normalize_args("memo_add", json!({"doc_id": "d", "page": 1, "note": "n", "dry_run": true})), json!({"dry_run": true, "memos": [{"doc_id": "d", "page": 1, "note": "n"}]}));
         assert_eq!(normalize_args("note_move_blocks", json!({"title": "T", "block_ids": ["a"], "to_end": true}))["ids"], json!(["a"]));
         assert_eq!(normalize_args("note_read", json!({"note_title": "T"})), json!({"title": "T"}));
         assert_eq!(normalize_args("memo_move_to_note", json!({"memo_ids": ["a"], "note_title": "T"})), json!({"ids": ["a"], "note_title": "T"}));

@@ -77,6 +77,7 @@ describe('TranslationSettings', () => {
     fireEvent.change(screen.getByLabelText('Ollama 주소'), {
       target: { value: 'http://localhost:11434' },
     })
+    fireEvent.blur(screen.getByLabelText('Ollama 주소'))
     fireEvent.click(screen.getByRole('combobox', { name: '번역 언어' }))
     fireEvent.click(screen.getByRole('option', { name: 'English' }))
     fireEvent.click(screen.getByRole('radio', { name: 'GPU' }))
@@ -122,7 +123,14 @@ describe('TranslationSettings', () => {
       },
     })} />)
 
-    fireEvent.change(screen.getByLabelText('API endpoint'), { target: { value: 'https://api.example.test/v1' } })
+    // 치는 동안에는 저장하지 않고, 올바르지 않으면 알리고 저장된 값을 둔다
+    fireEvent.change(screen.getByLabelText('API endpoint'), { target: { value: 'https://openrouter.ai/' } })
+    fireEvent.change(screen.getByLabelText('API endpoint'), { target: { value: 'https://' } })
+    fireEvent.keyDown(screen.getByRole('textbox', { name: /API endpoint/ }), { key: 'Enter' })
+    expect(updateSettings).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('주소가 올바르지 않습니다')
+    fireEvent.change(screen.getByRole('textbox', { name: /API endpoint/ }), { target: { value: 'https://api.example.test/v1' } })
+    fireEvent.blur(screen.getByRole('textbox', { name: /API endpoint/ }))
     fireEvent.change(screen.getByLabelText('API model'), { target: { value: 'translator-large' } })
     fireEvent.change(screen.getByLabelText(/^API key/), { target: { value: 'session-secret' } })
 

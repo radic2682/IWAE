@@ -228,7 +228,6 @@
 }
 .settings-modal .settings-modal-body .vault-recovery-group > article strong { color: var(--text-strong); font-size: 12.5px; font-weight: 500; }
 .settings-modal .settings-modal-body .vault-recovery-group > article:hover { background: color-mix(in srgb, var(--chrome-hover) 50%, transparent); }
-.settings-modal .settings-modal-body .vault-history-item { padding: 0; border: 0; background: transparent; }
 
 /* 화면 및 문서: 고르는 상자들은 회색 바탕 없이 테두리만, 고른 것만 옅은 강조색 */
 .settings-modal .settings-modal-body :is(.theme-settings-option, .theme-palette-card) {

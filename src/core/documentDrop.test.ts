@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { partitionDroppedDocumentPaths } from './documentDrop'
+import { convertedPdfNames, partitionDroppedDocumentPaths } from './documentDrop'
 
 describe('partitionDroppedDocumentPaths', () => {
   it('accepts supported documents once without changing their original paths', () => {
@@ -41,5 +41,12 @@ describe('partitionDroppedDocumentPaths · text formats', () => {
       accepted: ['C:\\Docs\\a.TXT', 'C:\\Docs\\b.log', 'C:\\Docs\\c.html', 'C:\\Docs\\d.XML', 'C:\\Docs\\e.pptx'],
       rejected: ['C:\\Docs\\f.docx', 'C:\\Docs\\cmd'],
     })
+  })
+})
+
+describe('convertedPdfNames', () => {
+  it('이름이 같은 PowerPoint 는 번호를 붙여 서로 덮지 않는다', () => {
+    expect(convertedPdfNames(['C:\\a\\deck.ppt', 'C:\\b\\Deck.pptx', 'C:\\a\\other.pptx']).map((item) => item.name))
+      .toEqual(['deck.pdf', 'Deck (2).pdf', 'other.pdf'])
   })
 })

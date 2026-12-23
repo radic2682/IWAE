@@ -509,6 +509,13 @@ describe('vault library', () => {
     }
   })
 
+  it('numberOnCollision 이면 같은 이름의 다른 PDF 를 번호 붙인 이름으로 복사한다', async () => {
+    fsMocks.exists.mockImplementation(async (path: string) => path === 'C:/Vault/Z/source.pdf' || path === 'C:/Vault/Z/source (2).pdf')
+    vi.mocked(openPdf).mockResolvedValue({ docId: 'newdocument1', sha256: 'c'.repeat(64), size: 300, title: 'Source', pageCount: 3, pageSizes: [[612, 792]], hasText: true })
+    await attachPdfToLibrary(vault, { sourcePath: 'D:/z/source.pdf', title: 'Source', pages: 3, policy: { kind: 'copy-another-folder', folderPath: 'Z' }, numberOnCollision: true })
+    expect(fsMocks.copyFile).toHaveBeenCalledWith('D:/z/source.pdf', 'C:/Vault/Z/source (3).pdf')
+  })
+
   it('트리 형제 순서를 별도 메타데이터로 읽고 쓴다', async () => {
     fsMocks.exists.mockResolvedValue(true)
     fsMocks.readTextFile.mockResolvedValue(JSON.stringify({

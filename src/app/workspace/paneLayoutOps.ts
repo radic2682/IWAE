@@ -69,7 +69,8 @@ export function splitPane(input: TreeWorkspace, pane: PaneId, dir: SplitDir, siz
  */
 export function moveTabToNewPane(input: TreeWorkspace, tabId: string, source: PaneId, edge: DockEdge, sizeOf?: PaneSizer): SplitOutcome | { readonly refused: SplitRefusal } | null {
   const tab: Tab | undefined = tabsOf(input.panes, source).tabs.find((candidate) => candidate.id === tabId)
-  if (tab === undefined) return null
+  // 떠 있는 칸은 나누기 트리에 없어 옆에 칸을 만들 수 없다
+  if (tab === undefined || !leaves(input.layout).includes(source)) return null
   const { dir, before } = edgeSplit(edge)
   const split = splitPane(input, source, dir, sizeOf, before)
   if ('refused' in split) return split

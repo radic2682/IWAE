@@ -145,7 +145,8 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
   const commitPage = () => {
     const text = pageInput.trim()
     const value = Number(text)
-    if (text !== '' && Number.isFinite(value) && pageCount > 0) {
+    // 정수만 쪽 번호다. 「13.7」 같은 점 번호는 절 번호로 찾는다(찾기가 없는 곳은 반올림)
+    if (text !== '' && Number.isFinite(value) && pageCount > 0 && (Number.isInteger(value) || onGoto === undefined)) {
       onPageChange(Math.min(Math.max(Math.round(value), 1), pageCount))
       return
     }
@@ -157,9 +158,13 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
     setPageInput(String(page))
   }
 
+  /** Esc 로 되돌리고 나가는 중: blur 가 옛 입력값을 확정하지 않게 */
+  const revertingPageRef = useRef(false)
+
   const commitZoom = () => {
     const value = Number(zoomInput)
-    if (Number.isFinite(value)) onZoomChange(clampZoom(value))
+    // 비웠거나 그대로면 아무것도 바꾸지 않는다(폭 맞춤이 풀리지 않게)
+    if (zoomInput.trim() !== '' && Number.isFinite(value) && value !== zoomPercent) onZoomChange(clampZoom(value))
     else setZoomInput(String(zoomPercent))
   }
 
@@ -198,14 +203,16 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
           value={pageInput}
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => setPageInput(event.target.value)}
-          onBlur={commitPage}
+          onBlur={() => { if (!revertingPageRef.current) commitPage() }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
-              commitPage()
+              // 확정은 blur 한 곳에서 한 번만
               event.currentTarget.blur()
             } else if (event.key === 'Escape') {
               setPageInput(String(page))
+              revertingPageRef.current = true
               event.currentTarget.blur()
+              revertingPageRef.current = false
             }
           }}
         />

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs::File;
 use std::io::Read;
+use std::os::raw::{c_int, c_ulong, c_void};
 use std::path::{Path, PathBuf};
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -15,6 +16,8 @@ use image::{imageops, ExtendedColorType, ImageEncoder};
 use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+mod page_tree;
 
 /// 스캔본 판별에 쓸 앞쪽 페이지 수. 앞 몇 장만 봐도 텍스트 레이어 유무는 갈린다.
 const TEXT_PROBE_PAGES: i32 = 3;
@@ -594,6 +597,46 @@ pub struct PageEditOp {
     /// 있으면 어느 문서의 쪽도 옮기지 않고 이 크기(포인트)의 빈 쪽을 이 자리에 만든다(`source`·`page` 는 무시한다).
     #[serde(default)]
     pub blank: Option<BlankPage>,
+}
+
+/// 쪽 편집용 원시 문서 핸들. 버릴 때 닫는다.
+struct RawDocument {
+    raw: &'static dyn PdfiumLibraryBindings,
+    handle: FPDF_DOCUMENT,
+    /// PDFium 이 문서를 닫을 때까지 이 바이트를 읽는다.
+    _bytes: Vec<u8>,
+}
+
+impl RawDocument {
+    fn load(raw: &'static dyn PdfiumLibraryBindings, bytes: Vec<u8>, password: Option<&str>) -> Option<Self> {
+        let handle = unsafe { raw.FPDF_LoadMemDocument64(&bytes, password) };
+        (!handle.is_null()).then(|| Self { raw, handle, _bytes: bytes })
+    }
+
+    fn save_without_security(&self) -> Option<Vec<u8>> {
+        /// `FPDF_FILEWRITE` 가 첫 칸이어야 콜백에서 되찾을 수 있다.
+        #[repr(C)]
+        struct Sink {
+            base: FPDF_FILEWRITE,
+            out: Vec<u8>,
+        }
+        unsafe extern "C" fn write(this: *mut FPDF_FILEWRITE, data: *const c_void, size: c_ulong) -> c_int {
+            let sink = &mut *(this as *mut Sink);
+            sink.out.extend_from_slice(std::slice::from_raw_parts(data as *const u8, size as usize));
+            1
+        }
+        /// fpdf_save.h 의 FPDF_REMOVE_SECURITY
+        const REMOVE_SECURITY: FPDF_DWORD = 3;
+        let mut sink = Sink { base: FPDF_FILEWRITE { version: 1, WriteBlock: Some(write) }, out: Vec::new() };
+        let ok = unsafe { self.raw.FPDF_SaveAsCopy(self.handle, &mut sink as *mut Sink as *mut FPDF_FILEWRITE, REMOVE_SECURITY) };
+        (ok != 0).then_some(sink.out)
+    }
+}
+
+impl Drop for RawDocument {
+    fn drop(&mut self) {
+        unsafe { self.raw.FPDF_CloseDocument(self.handle) };
+    }
 }
 
 /// 새로 만들 빈 쪽의 크기. 단위는 PDF 포인트(1/72 인치).
@@ -1564,6 +1607,8 @@ pub struct PdfEngine {
     /// 꼴이 되는데, 바인딩은 어차피 프로세스가 끝날 때까지 살아 있으므로 할당 하나를
     /// 누설시켜 그 문제를 없앤다.
     pdfium: &'static Pdfium,
+    /// 같은 DLL 의 원시 바인딩. 쪽 편집은 pdfium-render 가 내주지 않는 호출(`FPDF_MovePages`, 암호를 뺀 저장)이 필요하다.
+    raw: &'static dyn PdfiumLibraryBindings,
 }
 
 impl PdfEngine {
@@ -1590,8 +1635,122 @@ impl PdfEngine {
             .map_err(|err| describe_load_error(path, &err, password.is_some()))
     }
 
+    /// 원본(`source` 바이트)의 사본에 쪽 순서·회전·끼워 넣기를 적용해 바이트로 만든다. 원본 문서를 고치므로 목차·문서 정보가 남는다.
+    /// 결과에는 암호가 없다.
+    pub fn edit_pages(
+        &self,
+        document: &PdfDocument,
+        source: Vec<u8>,
+        password: Option<&str>,
+        plan: &[PageEditOp],
+        passwords: PasswordLookup,
+    ) -> Result<Vec<u8>, String> {
+        if plan.is_empty() {
+            return Err(tr!("쪽이 하나도 없는 PDF 는 만들 수 없습니다", "Cannot create a PDF with no pages"));
+        }
+        let open_failed = || tr!("PDF 사본을 열지 못했습니다: {err}", "Could not open the PDF copy: {err}", err = "PDFium");
+        // 먼저 암호를 빼고, 쪽 묶음이 물려주는 값을 쪽마다 내려 적는다(옮긴 쪽의 크기·방향·글꼴이 바뀌지 않게)
+        let plain = RawDocument::load(self.raw, source, password).and_then(|copy| copy.save_without_security()).ok_or_else(open_failed)?;
+        let Some(source) = page_tree::push_down(&plain) else {
+            return self.rebuild_pages(document, plan, passwords);
+        };
+        let output = RawDocument::load(self.raw, source.clone(), None).ok_or_else(open_failed)?;
+        let count = unsafe { self.raw.FPDF_GetPageCount(output.handle) };
+        let move_failed = |page: i32| tr!("{}쪽을 옮기지 못했습니다: {err}", "Could not move page {}: {err}", page + 1, err = "PDFium");
+
+        // 원본 쪽은 처음 쓰는 자리에 그 쪽 자체를 옮긴다(목차가 따라온다). 두 번째부터는 사본을 끼운다.
+        let mut used = std::collections::BTreeSet::new();
+        let mut moved = vec![false; plan.len()];
+        let mut order = Vec::new();
+        for (index, op) in plan.iter().enumerate() {
+            if let Some(blank) = op.blank {
+                check_blank_size(blank)?;
+            } else if op.source.is_none() {
+                if op.page < 0 || op.page >= count {
+                    return Err(move_failed(op.page));
+                }
+                if used.insert(op.page) {
+                    moved[index] = true;
+                    order.push(op.page);
+                }
+            }
+        }
+        for page in (0..count).rev().filter(|page| !used.contains(page)) {
+            unsafe { self.raw.FPDFPage_Delete(output.handle, page) };
+        }
+        let kept: Vec<i32> = used.iter().copied().collect();
+        if order != kept {
+            let indices: Vec<i32> = order.iter().map(|page| kept.binary_search(page).expect("남긴 쪽") as i32).collect();
+            let ok = unsafe { self.raw.FPDF_MovePages(output.handle, indices.as_ptr(), indices.len() as _, 0) };
+            if ok == 0 {
+                return Err(move_failed(order[0]));
+            }
+        }
+
+        let mut own: Option<RawDocument> = None;
+        let mut others: HashMap<&str, RawDocument> = HashMap::new();
+        for (index, op) in plan.iter().enumerate() {
+            if moved[index] {
+                continue;
+            }
+            let destination = index as i32;
+            if let Some(blank) = op.blank {
+                let page = unsafe { self.raw.FPDFPage_New(output.handle, destination, blank.width.into(), blank.height.into()) };
+                if page.is_null() {
+                    return Err(tr!("빈 쪽을 만들지 못했습니다: {err}", "Could not create a blank page: {err}", err = "PDFium"));
+                }
+                unsafe { self.raw.FPDF_ClosePage(page) };
+                continue;
+            }
+            let from = match &op.source {
+                None => {
+                    if own.is_none() {
+                        own = Some(RawDocument::load(self.raw, source.clone(), None).ok_or_else(open_failed)?);
+                    }
+                    own.as_ref().expect("방금 넣었다")
+                }
+                Some(path) => {
+                    if !others.contains_key(path.as_str()) {
+                        let bytes = std::fs::read(path).map_err(|err| tr!("PDF 사본을 열지 못했습니다: {err}", "Could not open the PDF copy: {err}"))?;
+                        let other = match RawDocument::load(self.raw, bytes, passwords(path).as_deref()) {
+                            Some(other) => other,
+                            // 암호가 필요하거나 틀렸다는 오류 글은 load_other 가 만든다
+                            None => return Err(self.load_other(Path::new(path), passwords).err().unwrap_or_else(open_failed)),
+                        };
+                        others.insert(path.as_str(), other);
+                    }
+                    others.get(path.as_str()).expect("방금 넣었다")
+                }
+            };
+            let ok = unsafe { self.raw.FPDF_ImportPagesByIndex(output.handle, from.handle, &op.page, 1, destination) };
+            if ok == 0 {
+                return Err(move_failed(op.page));
+            }
+        }
+
+        for (index, op) in plan.iter().enumerate() {
+            if op.rotate.rem_euclid(360) == 0 {
+                continue;
+            }
+            let page = unsafe { self.raw.FPDF_LoadPage(output.handle, index as i32) };
+            if page.is_null() {
+                return Err(tr!("{}쪽을 돌리지 못했습니다: {err}", "Could not rotate page {}: {err}", index + 1, err = "PDFium"));
+            }
+            unsafe {
+                let current = self.raw.FPDFPage_GetRotation(page) * 90;
+                let turns = rotation_degrees(rotation_from_degrees(current + op.rotate)) / 90;
+                self.raw.FPDFPage_SetRotation(page, turns);
+                self.raw.FPDF_ClosePage(page);
+            }
+        }
+        output
+            .save_without_security()
+            .ok_or_else(|| tr!("편집한 PDF 를 저장하지 못했습니다: {err}", "Could not save the edited PDF: {err}", err = "PDFium"))
+    }
+
     /// 쪽 순서·회전·끼워 넣기를 적용한 새 PDF 를 바이트로 만든다. 원본은 건드리지 않는다.
-    pub fn rebuild_pages(&self, source: &PdfDocument, plan: &[PageEditOp], passwords: PasswordLookup) -> Result<Vec<u8>, String> {
+    /// 목차·문서 정보는 옮기지 못한다: `edit_pages` 가 원본을 고칠 수 없을 때만 쓴다.
+    fn rebuild_pages(&self, source: &PdfDocument, plan: &[PageEditOp], passwords: PasswordLookup) -> Result<Vec<u8>, String> {
         if plan.is_empty() {
             return Err(tr!("쪽이 하나도 없는 PDF 는 만들 수 없습니다", "Cannot create a PDF with no pages"));
         }
@@ -1694,7 +1853,8 @@ impl PdfEngine {
             .find(|path| path.is_file())
             .ok_or_else(|| missing_library_message(&candidates))?;
 
-        let bindings = Pdfium::bind_to_library(found).map_err(|err| {
+        // `Pdfium::new` 뒤에는 바인딩을 더 만들 수 없으므로 원시 바인딩을 먼저 하나 만든다.
+        let bind = || Pdfium::bind_to_library(found).map_err(|err| {
             tr!(
                 "PDFium 라이브러리를 불러오지 못했습니다: {} ({err})\n\
                  파일이 손상되었거나 아키텍처(x64)가 맞지 않을 수 있습니다.",
@@ -1702,10 +1862,13 @@ impl PdfEngine {
                  The file may be damaged or built for a different architecture (x64).",
                 found.display()
             )
-        })?;
+        });
+        let raw = bind()?;
+        let bindings = bind()?;
 
         Ok(Self {
             pdfium: Box::leak(Box::new(Pdfium::new(bindings))),
+            raw: Box::leak(raw),
         })
     }
 

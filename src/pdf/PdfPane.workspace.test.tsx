@@ -8,6 +8,8 @@ import { PaneIdContext, WorkspaceContext, getAttachRequest, getRoutedMemoDraft, 
 import { DEFAULT_CHANNELS } from '../app/workspace/workspaceChannels'
 import { emitPointSignal, resetPointSignals, subscribePointSignal, type DeliveredSignal } from '../app/workspace/workspaceSignal'
 import { PdfPane } from './PdfPane'
+import { setAppPref } from '../app/appPrefs'
+import { setOverlayTool } from './overlayToolStore'
 import { MemoNoteContext, type MemoNoteApi } from './memoNoteContext'
 import type { PersistentPdfHighlight } from './persistentHighlight'
 
@@ -450,5 +452,39 @@ describe('열린 노트가 없다는 알림', () => {
     announceNoOpenNote('b.pdf')
     expect(messages).toHaveLength(2)
     window.removeEventListener('iwae:action-feedback', listen)
+  })
+})
+
+describe('PdfPane — 지우개는 감춘 형광펜을 지우지 않는다', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'elementsFromPoint')
+    setAppPref('otherNoteHighlights', 'dim')
+    setOverlayTool('text')
+  })
+
+  it('「다른 노트의 형광펜: 숨기기」로 감춘 것은 지우개에 걸리지 않고, 보이는 것은 한 번만 지운다', async () => {
+    Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [] })
+    setAppPref('otherNoteHighlights', 'hide')
+    setOverlayTool('eraser')
+    const removed = vi.fn()
+    const { container } = render(
+      <MemoNoteContext.Provider value={noteApi({ noteAt: (path) => (path === NOTE_A ? noteOf('shown') : noteOf('hidden')), notesOf: (id) => (id === 'shown' ? [NOTE_A] : [NOTE_Z]) })}>
+        <WorkspaceContext.Provider value={link({ visibleNotePathsFor: () => [NOTE_A] })}>
+          <PaneIdContext.Provider value="left">
+            <PdfPane docId={DOC} pageSizes={[[612, 792]]} hasText interactionMode="edit" persistentHighlights={[make('shown', 0), make('hidden', 300)]}
+              onPersistentHighlightUpdated={vi.fn()} onPersistentHighlightRemoved={removed} onOverlayAdd={vi.fn()} onOverlayUpdate={vi.fn()} onOverlayRemove={vi.fn()} />
+          </PaneIdContext.Provider>
+        </WorkspaceContext.Provider>
+      </MemoNoteContext.Provider>,
+    )
+    const layer = await waitFor(() => {
+      const found = container.querySelector('.pdf-overlay-layer')
+      if (found === null) throw new Error('덮개 층이 아직 없다')
+      return found
+    })
+    fireEvent.pointerDown(layer, { button: 0, clientX: 0, clientY: 0, pointerId: 1 })
+    for (let y = 0; y <= 240; y += 20) for (let x = 0; x <= 800; x += 20) fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 800, clientY: 240, pointerId: 1 })
+    expect(removed.mock.calls.map((call) => call[0])).toEqual(['shown'])
   })
 })

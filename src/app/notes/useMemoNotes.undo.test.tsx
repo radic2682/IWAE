@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 const files = new Map<string, unknown>([['노트/A.iwnote', { version: 1, blocks: [] }]])
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({ entries: [...files.keys()].map((path) => ({ path, title: path.split('/').at(-1)!.replace('.iwnote', '') })), folders: [] })),
   readMemoNote: vi.fn(async (_vault: unknown, path: string) => files.get(path)),
   writeMemoNote: vi.fn(async () => undefined),

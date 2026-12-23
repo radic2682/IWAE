@@ -13,6 +13,7 @@ const bridge = vi.hoisted(() => ({
 }))
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({
     entries: [...files.keys()].map((path) => ({ path, title: path.split('/').at(-1)!.replace('.iwnote', '') })),
     folders: [...dirs],

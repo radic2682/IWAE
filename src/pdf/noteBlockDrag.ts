@@ -212,6 +212,11 @@ export async function transferBlocks(input: TransferInput): Promise<readonly str
     announceAction(t('블록을 옮기지 못했습니다'))
     return []
   }
+  const lock = api.noteLock?.(target.path) ?? null
+  if (lock !== null) {
+    announceAction(lock === 'newer' ? t('이 노트는 새 버전의 IWAE가 만들어 열어 보기만 할 수 있습니다. 파일은 그대로 둡니다.') : t('이 노트 파일은 읽을 수 없는 모양이라 열어 보기만 할 수 있습니다. 파일은 그대로 둡니다.'))
+    return []
+  }
   if (!link && api.isNoteHeld?.(target.path) === true) {
     announceAction(t('이 노트는 저장 충돌을 해결해야 옮길 수 있습니다'))
     return []

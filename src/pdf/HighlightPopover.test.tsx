@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { HighlightPopover } from './HighlightPopover'
+import { flushEditors } from '../app/editorFlush'
 import type { PersistentPdfHighlight } from './persistentHighlight'
 
 const highlight: PersistentPdfHighlight = {
@@ -71,5 +72,25 @@ describe('HighlightPopover', () => {
   it('hides the send button when no note is open', () => {
     setup()
     expect(screen.queryByRole('button', { name: '노트로 보내기' })).toBeNull()
+  })
+})
+
+describe('HighlightPopover — 쓰던 메모 내려 보내기', () => {
+  const type = (value: string) => fireEvent.change(screen.getByRole('textbox', { name: '형광펜 메모' }), { target: { value } })
+
+  it('저장을 기다리는 사이 사라지면 그때 저장한다', () => {
+    const onUpdate = vi.fn()
+    const view = render(<HighlightPopover highlight={highlight} point={{ x: 1, y: 1 }} onUpdate={onUpdate} onDelete={vi.fn()} onClose={vi.fn()} />)
+    type('막 쓴 글')
+    view.unmount()
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    expect(onUpdate).toHaveBeenCalledWith('h1', { note: '막 쓴 글' })
+  })
+
+  it('창 닫기 · Vault 바꾸기 전의 flushEditors 에도 저장한다', async () => {
+    const props = setup()
+    type('닫기 전 글')
+    await act(async () => { await flushEditors() })
+    expect(props.onUpdate).toHaveBeenCalledWith('h1', { note: '닫기 전 글' })
   })
 })

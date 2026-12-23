@@ -80,17 +80,20 @@ export function applyLayoutPreset(input: PresetInput): PresetOutcome {
   const anchorTab = anchor === null ? null : activeTab(tabsOf(panes, anchor))
   const activeDoc = anchorTab !== null && isDocumentKind(anchorTab.kind) ? anchorTab : shown.find((tab) => isDocumentKind(tab.kind))
   const docs = all.filter((tab) => isDocumentKind(tab.kind))
+  // 떠 있는 칸은 그대로 둔다(칸 탭도). 거기 있는 탭을 칸에 또 놓지 않는다
+  const floating = Object.fromEntries(Object.entries(panes).filter(([pane]) => !order.includes(pane)))
+  const floatingIds = new Set(Object.values(floating).flatMap((state) => state?.tabs.map((tab) => tab.id) ?? []))
   let canvases = all.filter((tab) => tab.kind === 'canvas')
   // 「정리」는 캔버스가 있어야 한다: 열린 캔버스 탭이 없으면 마지막으로 만진(또는 새) 캔버스를 놓는다
-  if (id === 'organize' && canvases.length === 0 && fallbackCanvas !== null) canvases = [fallbackCanvas]
+  if (id === 'organize' && canvases.length === 0 && fallbackCanvas !== null && !floatingIds.has(fallbackCanvas.id)) canvases = [fallbackCanvas]
   const activeCanvas = canvases.find((tab) => tab.id === lastCanvas) ?? canvases.find((tab) => shown.some((candidate) => candidate.id === tab.id)) ?? canvases[0]
   let notes = all.filter((tab) => tab.kind === 'memoNote')
-  if (notes.length === 0 && fallbackNote !== null) notes = [fallbackNote]
+  if (notes.length === 0 && fallbackNote !== null && !floatingIds.has(fallbackNote.id)) notes = [fallbackNote]
   const activeNote = notes.find((tab) => tab.id === lastTouched) ?? notes.find((tab) => shown.some((candidate) => candidate.id === tab.id)) ?? notes[0]
 
   const anchorChannel: Channel = (anchor === null ? null : channelOf(channels, anchor)) ?? pickFreeChannel(channels, order.filter((pane) => tabsOf(panes, pane).tabs.length > 0))
   // 새 배치의 칸은 지금 있는 칸 id 를 차례로 이어 쓰고(보던 칸이 그대로 남는다), 모자라면 새 id 를 만든다
-  const used = new Set(order)
+  const used = new Set([...order, ...Object.keys(floating)])
   const paneIds = (count: number): string[] => Array.from({ length: count }, (_, index) => order[index] ?? newPaneId(used)).map((pane) => { used.add(pane); return pane })
   /** 탭 줄: 차례는 그대로, 보일 탭은 activeId(없으면 첫째) */
   const strip = (list: readonly Tab[], activeId?: string): TabsState => ({
@@ -109,6 +112,7 @@ export function applyLayoutPreset(input: PresetInput): PresetOutcome {
       // 위 줄: 문서 | 노트, 아래 줄: 문서 | 노트
       layout: layoutForLegacyId('grid4', [p0, p1, p2, p3]),
       panes: {
+        ...floating,
         [p0]: strip(list(docA)),
         [p1]: strip([...list(noteA), ...canvases]),
         [p2]: strip(list(docB, ...docRest)),
@@ -126,9 +130,9 @@ export function applyLayoutPreset(input: PresetInput): PresetOutcome {
   const channelsOut: PaneChannels = { [left]: anchorChannel, [right]: anchorChannel }
   const docStrip = strip(docs, activeDoc?.id)
   const noteStrip = strip([...notes, ...canvases], activeNote?.id)
-  if (id === 'read') return { layout: twoCols, panes: { [left]: docStrip, [right]: noteStrip }, channels: channelsOut, focus: left, fresh: right }
-  if (id === 'noteLeft') return { layout: twoCols, panes: { [left]: noteStrip, [right]: docStrip }, channels: channelsOut, focus: right, fresh: left }
-  return { layout: twoCols, panes: { [left]: strip([...notes, ...docs], activeNote?.id ?? activeDoc?.id), [right]: strip(canvases, activeCanvas?.id) }, channels: channelsOut, focus: left, fresh: right }
+  if (id === 'read') return { layout: twoCols, panes: { ...floating, [left]: docStrip, [right]: noteStrip }, channels: channelsOut, focus: left, fresh: right }
+  if (id === 'noteLeft') return { layout: twoCols, panes: { ...floating, [left]: noteStrip, [right]: docStrip }, channels: channelsOut, focus: right, fresh: left }
+  return { layout: twoCols, panes: { ...floating, [left]: strip([...notes, ...docs], activeNote?.id ?? activeDoc?.id), [right]: strip(canvases, activeCanvas?.id) }, channels: channelsOut, focus: left, fresh: right }
 }
 
 // ── 화면 템플릿(설계 4·9): 「새 화면 ▸ 템플릿」과 「이 화면을 템플릿으로 다시 짜기」 ─────────────────────────────

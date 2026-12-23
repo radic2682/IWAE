@@ -254,14 +254,30 @@ export function isSafeBinding(combo: string, mac = isMacPlatform()): boolean {
 /** id → 표준형 조합. 빈 글자는 「지움(키 없음)」. 없는 id 는 기본값 */
 export type ShortcutOverrides = Readonly<Record<string, string>>
 
+/** 사용자 설정의 값 */
+let ownOverrides: ShortcutOverrides = {}
+/** 지금 열린 Vault 의 keys.conf 가 정한 값(접두키). 그 Vault 를 연 동안만 설정보다 앞서고, 설정에는 저장하지 않는다 */
+let vaultOverrides: ShortcutOverrides = {}
 let overrides: ShortcutOverrides = {}
 
 /** 설정(appPrefs)이 바뀔 때마다 부른다. 해석기는 이 값을 읽는다 */
 export function setShortcutOverrides(next: ShortcutOverrides): void {
-  overrides = next
+  ownOverrides = next
+  overrides = { ...ownOverrides, ...vaultOverrides }
+}
+/** 열린 Vault 가 정한 접두키(없으면 null). Vault 를 바꾸거나 닫을 때도 부른다 */
+export function setVaultPrefixKey(combo: string | null): void {
+  const normalized = combo === null ? null : normalizeCombo(combo)
+  vaultOverrides = normalized === null ? {} : { [PREFIX_KEY_ID]: normalized }
+  overrides = { ...ownOverrides, ...vaultOverrides }
 }
 export function getShortcutOverrides(): ShortcutOverrides {
   return overrides
+}
+
+/** 열린 Vault 의 keys.conf 가 정한 접두키(없으면 null). 설정 화면이 「지금은 이 키가 쓰인다」를 알린다 */
+export function getVaultPrefixKey(): string | null {
+  return vaultOverrides[PREFIX_KEY_ID] ?? null
 }
 
 /** 저장된 값에서 쓸 수 있는 것만 거른다(없는 id·바꿀 수 없는 id·깨진 조합은 버린다) */

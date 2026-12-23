@@ -35,3 +35,23 @@ describe('renaming a note keeps what the app knows about its content', () => {
     expect((await inspectMemoNote(vault, 'Notes/new/a.iwnote')).state).toBe('same')
   })
 })
+
+describe('대소문자만 바꾸기(Windows 는 대소문자를 가리지 않는다)', () => {
+  it('노트와 폴더 모두 「이미 있습니다」로 막지 않는다', async () => {
+    const fs = await import('@tauri-apps/plugin-fs')
+    const lower = (path: string) => [...files.keys()].some((key) => key.toLowerCase() === path.toLowerCase())
+    vi.spyOn(fs, 'exists').mockImplementation(async (path) => lower(String(path)))
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
+    const { renameMemoNote, renameMemoNoteFolder } = await import('./memoNotes')
+    files.set('C:/V/Notes/todo.iwnote', '{}')
+    await renameMemoNote(vault, 'Notes/todo.iwnote', 'Notes/TODO.iwnote')
+    expect([...files.keys()]).toEqual(['C:/V/Notes/TODO.iwnote'])
+    files.set('C:/V/Notes/work', '')
+    await renameMemoNoteFolder(vault, 'Notes/work', 'Notes/Work', [])
+    expect(files.has('C:/V/Notes/Work')).toBe(true)
+    // 다른 파일의 이름으로는 여전히 막는다
+    files.set('C:/V/Notes/b.iwnote', '{}')
+    await expect(renameMemoNote(vault, 'Notes/b.iwnote', 'Notes/todo.iwnote')).rejects.toThrow()
+    vi.restoreAllMocks()
+  })
+})

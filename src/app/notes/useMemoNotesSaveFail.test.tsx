@@ -7,6 +7,7 @@ let failWrites = true
 const writeMemoNote = vi.fn(async () => { if (failWrites) throw new Error('EACCES: permission denied') })
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({
     entries: [...files.keys()].map((path) => ({ path, title: path.split('/').at(-1)!.replace('.iwnote', '') })),
     folders: [],

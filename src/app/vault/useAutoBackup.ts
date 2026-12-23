@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { announceAction } from '../actionFeedback'
 import { autoBackupDue, backupStamp, readAutoBackup, writeAutoBackup, type AutoBackupSettings } from '../../core/autoBackup'
-import { backupAuto, formatBytes } from '../../bridge/vaultBackup'
+import { backupAuto, formatBytes, skippedNames } from '../../bridge/vaultBackup'
 import { errorText } from '../../core/errorText'
 import { isDesktop } from '../../bridge/window'
 import { t } from '../../i18n'
@@ -71,7 +71,8 @@ export function useAutoBackup(vaultRoot: string | null) {
       const next = { ...readAutoBackup(vaultRoot), lastAt: new Date().toISOString(), lastError: null }
       writeAutoBackup(vaultRoot, next)
       if (currentRootRef.current === vaultRoot) setSettings(next)
-      announceAction(result.removed.length > 0 ? t('자동 백업을 만들었습니다 ({size}, 이전 백업 {count}개 정리)', { size: formatBytes(result.backup.archiveBytes), count: result.removed.length }) : t('자동 백업을 만들었습니다 ({size})', { size: formatBytes(result.backup.archiveBytes) }))
+      const skipped = result.backup.skipped ?? []
+      announceAction(skipped.length > 0 ? t('자동 백업에서 파일 {count}개가 빠졌습니다: {names}. 이전 백업은 지우지 않았습니다.', { count: skipped.length, names: skippedNames(skipped) }) : result.removed.length > 0 ? t('자동 백업을 만들었습니다 ({size}, 이전 백업 {count}개 정리)', { size: formatBytes(result.backup.archiveBytes), count: result.removed.length }) : t('자동 백업을 만들었습니다 ({size})', { size: formatBytes(result.backup.archiveBytes) }))
     } catch (cause) {
       const message = errorText(cause)
       // 다른 백업·복원이 돌고 있으면 다음 확인 때 다시 한다

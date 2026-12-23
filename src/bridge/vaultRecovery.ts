@@ -2,6 +2,7 @@ import { t } from '../i18n'
 import { atomicWriteText, scanStorageRecovery } from './storage'
 import { createVaultIndexEntry, kindFromPath, parseVaultIndex, type VaultIndexEntry } from '../core/vaultIndex'
 import { moveDirectory } from './vaultFiles'
+import { historyFileId, legacyHistoryFileId, safeComponent, type HistoryKind } from './vaultHistoryId'
 import { readLibrary, readVaultIndex, writeLibrary, writeVaultIndex, type VaultHandle, type VaultLibraryEntry } from './vault'
 
 const TRASH_VERSION = 1
@@ -253,22 +254,78 @@ export async function listHistory(vault: VaultHandle, fileId: string): Promise<H
   return snapshots.sort((left, right) => right.createdAt - left.createdAt)
 }
 
+/** 버전 기록 하나를 되돌릴 수 있는 문서. fileId 는 그 문서를 저장할 때 쓴 값이다 */
+export interface HistoryOwner {
+  readonly entry: VaultIndexEntry
+  readonly fileId: string
+  readonly targetPath: string
+}
+
+export interface VaultHistoryItem {
+  readonly snapshot: HistorySnapshot
+  /** 둘 이상이면 어느 문서의 기록인지 알 수 없다(옛 폴더 이름은 한글 이름끼리 겹친다) */
+  readonly owners: readonly HistoryOwner[]
+}
+
+const HISTORY_KINDS: readonly HistoryKind[] = ['markdown-edit', 'markdown', 'vault', 'canvas']
+
+/** 색인에 있는 문서의 버전 기록을 모은다. 저장하는 쪽이 쓰는 fileId 로 폴더를 찾는다 */
+export async function listVaultHistory(
+  vault: VaultHandle,
+  entries: readonly VaultIndexEntry[],
+): Promise<{ readonly items: VaultHistoryItem[]; readonly skipped: number }> {
+  const { exists, readDir } = await import('@tauri-apps/plugin-fs')
+  const root = await metadataPath(vault, 'history')
+  if (!(await exists(root))) return { items: [], skipped: 0 }
+  // Windows 는 폴더 이름의 대소문자를 가리지 않는다
+  const folders = new Map((await readDir(root)).filter((item) => item.isDirectory).map((item) => [item.name.toLowerCase(), item.name]))
+  const owners = new Map<string, Map<string, HistoryOwner>>()
+  for (const entry of entries) {
+    const targetPath = entry.storage === 'vault' ? await joinVault(vault, entry.path) : entry.path
+    const ids = [entry.id]
+    for (const kind of entry.kind === 'pdf' ? [] : HISTORY_KINDS) {
+      // 편집 저장은 절대 경로, 그 밖의 저장은 Vault 상대 경로를 쓴다
+      const path = kind === 'markdown-edit' ? targetPath : entry.path
+      ids.push(historyFileId(kind, path), legacyHistoryFileId(kind, path))
+    }
+    for (const fileId of ids) {
+      const folder = folders.get(safeComponent(fileId).toLowerCase())
+      if (folder === undefined) continue
+      const claimed = owners.get(folder) ?? new Map<string, HistoryOwner>()
+      if (!claimed.has(entry.id)) claimed.set(entry.id, { entry, fileId, targetPath })
+      owners.set(folder, claimed)
+    }
+  }
+  let skipped = 0
+  const items: VaultHistoryItem[] = []
+  for (const [folder, claimed] of owners) {
+    const snapshots = await listHistory(vault, folder).catch(() => { skipped += 1; return [] as HistorySnapshot[] })
+    items.push(...snapshots.map((snapshot) => ({ snapshot, owners: [...claimed.values()] })))
+  }
+  return { items: items.sort((left, right) => right.snapshot.createdAt - left.snapshot.createdAt), skipped }
+}
+
 export async function restoreHistory(
   vault: VaultHandle,
-  input: { fileId: string; snapshotId: string; targetPath: string },
+  input: { folder: string; fileId: string; snapshotId: string; targetPath: string },
 ): Promise<void> {
-  const fileId = safeSegment(input.fileId, '파일 ID')
+  const folder = safeSegment(input.folder, '파일 ID')
   const snapshotId = safeSegment(input.snapshotId, '스냅샷 ID')
   if (!/^\d+\.bak$/u.test(snapshotId)) throw new Error(t('스냅샷 ID가 올바르지 않습니다.'))
-  const { readTextFile } = await import('@tauri-apps/plugin-fs')
-  const contents = await readTextFile(await metadataPath(vault, 'history', fileId, snapshotId))
+  const { exists, mkdir, readFile, readTextFile, writeFile } = await import('@tauri-apps/plugin-fs')
+  const contents = await readTextFile(await metadataPath(vault, 'history', folder, snapshotId))
+  // 덮기 전의 내용을 꼭 남긴다(저장 때의 기록은 1분 안에는 다시 만들지 않는다)
+  if (await exists(input.targetPath)) {
+    await mkdir(await metadataPath(vault, 'history', folder), { recursive: true })
+    await writeFile(await metadataPath(vault, 'history', folder, `${Date.now()}.bak`), await readFile(input.targetPath))
+  }
   await atomicWriteText({
     targetPath: input.targetPath,
     contents,
     expectedHash: null,
     journalRoot: await metadataPath(vault, 'journal'),
     historyRoot: await metadataPath(vault, 'history'),
-    fileId,
+    fileId: input.fileId,
   })
 }
 
@@ -312,12 +369,19 @@ export async function restoreTrash(vault: VaultHandle, id: string): Promise<void
     return
   }
   const restoredEntry = entry.indexEntry ?? legacyTrashIndexEntry(entry)
-  const { rename } = await import('@tauri-apps/plugin-fs')
-  await rename(
-    await joinVault(vault, entry.trashedPath),
-    await joinVault(vault, entry.originalPath),
-  )
-  await writeVaultIndex(vault, { version: 1, entries: [...index.entries, restoredEntry] })
+  const { exists, mkdir, rename } = await import('@tauri-apps/plugin-fs')
+  const target = await joinVault(vault, entry.originalPath)
+  const originalKey = pathParts(entry.originalPath).join('/').toLocaleLowerCase()
+  // rename 은 있는 파일을 덮어쓴다: 같은 자리에 파일이 있으면 아무것도 바꾸지 않는다
+  if (await exists(target)) {
+    throw new Error(t('같은 이름의 파일이 이미 있어 복원할 수 없습니다. 그 파일의 이름을 바꾼 뒤 다시 하세요.'))
+  }
+  const parent = pathParts(entry.originalPath).slice(0, -1).join('/')
+  if (parent !== '') await mkdir(await joinVault(vault, parent), { recursive: true })
+  await rename(await joinVault(vault, entry.trashedPath), target)
+  // 그 자리에 있다가 바깥에서 지운 파일의 색인 줄(누락)은 되살린 문서가 대신한다
+  const kept = index.entries.filter((candidate) => candidate.storage !== 'vault' || candidate.path.replaceAll('\\', '/').toLocaleLowerCase() !== originalKey)
+  await writeVaultIndex(vault, { version: 1, entries: [...kept, restoredEntry] })
   await writeTrash(vault, entries.filter((candidate) => candidate.id !== id), trash)
 }
 

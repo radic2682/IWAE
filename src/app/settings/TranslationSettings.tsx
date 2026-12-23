@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { clearTranslationCache, setTranslationCacheEnabled, useTranslationCache } from '../translation/translationCacheStore'
 import { Select } from '../../ui/Select'
 import type { ExternalTranslationProvider, PullProgress, TranslationExecutionMode, TranslationStatus } from '../../core/translation'
-import { EXTERNAL_PROVIDERS, externalProviderInfo, isKeylessProvider } from '../../core/translationSettings'
+import { EXTERNAL_PROVIDERS, externalProviderInfo, isKeylessProvider, isValidExternalEndpoint, isValidOllamaEndpoint } from '../../core/translationSettings'
 import { RECOMMENDED_TRANSLATION_MODELS } from '../../core/translation'
 import type { TranslationCoordinator } from '../translation/useTranslation'
 import { pick, t } from '../../i18n'
@@ -38,6 +38,35 @@ type TestState =
   | { readonly status: 'pending' }
   | { readonly status: 'ok'; readonly text: string; readonly ms: number; readonly model: string }
   | { readonly status: 'error'; readonly message: string }
+
+/** 주소 칸: 치는 동안은 그대로 두고, 벗어나거나 Enter 를 눌렀을 때 올바른 값만 저장한다 */
+function EndpointInput({ value, valid, onCommit }: { readonly value: string; readonly valid: (draft: string) => boolean; readonly onCommit: (next: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  const [invalid, setInvalid] = useState(false)
+  useEffect(() => { setDraft(value); setInvalid(false) }, [value])
+  const commit = () => {
+    const next = draft.trim()
+    if (next === value) { setDraft(value); setInvalid(false); return }
+    if (!valid(next)) { setInvalid(true); return }
+    setInvalid(false)
+    onCommit(next)
+  }
+  return (
+    <>
+      <input
+        className="translation-settings-input"
+        type="url"
+        value={draft}
+        spellCheck={false}
+        aria-invalid={invalid}
+        onChange={(event) => { setDraft(event.currentTarget.value); setInvalid(false) }}
+        onBlur={commit}
+        onKeyDown={(event) => { if (event.key === 'Enter') commit() }}
+      />
+      {invalid ? <small role="alert">{t('주소가 올바르지 않습니다. 저장된 주소를 계속 씁니다.')}</small> : null}
+    </>
+  )
+}
 
 const LOCAL_MODES: readonly (readonly [Exclude<TranslationExecutionMode, 'external-api'>, string, string])[] = [
   ['auto', '최대 속도 자동', '사용 가능한 CPU·GPU 중 Ollama가 가장 빠른 장치를 사용합니다.'],
@@ -179,13 +208,7 @@ export function TranslationSettings({ state }: TranslationSettingsProps) {
       <div className="translation-settings-fields">
         {!external && <label className="translation-settings-field">
           <span className="translation-settings-label">{t('Ollama 주소')}</span>
-          <input
-            className="translation-settings-input"
-            type="url"
-            value={state.settings.endpoint}
-            spellCheck={false}
-            onChange={(event) => state.updateSettings({ endpoint: event.currentTarget.value })}
-          />
+          <EndpointInput value={state.settings.endpoint} valid={isValidOllamaEndpoint} onCommit={(endpoint) => state.updateSettings({ endpoint })} />
         </label>}
 
         <label className="translation-settings-field">
@@ -215,7 +238,7 @@ export function TranslationSettings({ state }: TranslationSettingsProps) {
                   onClick={() => {
                     if (on) return
                     setTest({ status: 'idle' })
-                    state.updateSettings({ externalProvider: item.id, externalEndpoint: item.endpoint || state.settings.externalEndpoint, externalModel: item.models[0] ?? '' })
+                    state.updateSettings({ externalProvider: item.id, externalEndpoint: item.endpoint, externalModel: item.models[0] ?? '' })
                   }}
                 >
                   <strong>{t(item.label)}</strong>
@@ -234,13 +257,7 @@ export function TranslationSettings({ state }: TranslationSettingsProps) {
           )}
           <label className="translation-settings-field">
             <span className="translation-settings-label">API endpoint</span>
-            <input
-              className="translation-settings-input"
-              type="url"
-              value={state.settings.externalEndpoint}
-              spellCheck={false}
-              onChange={(event) => state.updateSettings({ externalEndpoint: event.currentTarget.value })}
-            />
+            <EndpointInput key={state.settings.externalProvider} value={state.settings.externalEndpoint} valid={isValidExternalEndpoint} onCommit={(externalEndpoint) => state.updateSettings({ externalEndpoint })} />
           </label>
           {state.settings.externalProvider === 'deepl' || keyless ? null : <label className="translation-settings-field">
             <span className="translation-settings-label">{state.settings.externalProvider === 'azure' ? t('리소스 지역 (예: global, koreacentral)') : 'API model'}</span>

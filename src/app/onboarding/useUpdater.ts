@@ -20,7 +20,8 @@ interface UseUpdaterInput {
   readonly client?: UpdaterClient
   readonly storage?: UpdatePreferencesStorage
   readonly autoStart?: boolean
-  readonly flushBeforeInstall: () => Promise<void>
+  /** false 면 사용자가 취소한 것: 설치하지 않고 「준비됨」으로 돌아간다 */
+  readonly flushBeforeInstall: () => Promise<void | boolean>
 }
 
 export interface UseUpdaterResult {
@@ -50,7 +51,14 @@ export function useUpdater({
 }: UseUpdaterInput): UseUpdaterResult {
   const storageRef = useRef(storage)
   const [preferences, setPreferences] = useState(() => loadUpdatePreferences(storage))
-  const [status, setStatus] = useState<UpdaterStatus>('idle')
+  const [status, setStatusState] = useState<UpdaterStatus>('idle')
+  const statusRef = useRef<UpdaterStatus>('idle')
+  const setStatus = useCallback((next: UpdaterStatus) => {
+    statusRef.current = next
+    setStatusState(next)
+  }, [])
+  /** 지금 화면에 보이는 패키지. 늦게 끝난 내려받기가 다른 패키지를 「준비됨」으로 만들지 않게 한다 */
+  const targetRef = useRef<UpdatePackage | null>(null)
   const [update, setUpdate] = useState<UpdatePackage | null>(null)
   const [progress, setProgress] = useState<UpdateProgress>(EMPTY_PROGRESS)
   const [error, setError] = useState<string | null>(null)
@@ -63,19 +71,24 @@ export function useUpdater({
   }, [])
 
   const performDownload = useCallback(async (target: UpdatePackage) => {
+    targetRef.current = target
     setStatus('downloading')
     setError(null)
     setProgress(EMPTY_PROGRESS)
     try {
       await target.download(setProgress)
-      setStatus('ready')
+      if (targetRef.current === target) setStatus('ready')
     } catch (cause) {
+      if (targetRef.current !== target) return
       setError(errorText(cause))
       setStatus('available')
     }
   }, [])
 
-  const checkNow = useCallback(async () => {
+  const runCheck = useCallback(async (automatic: boolean) => {
+    // 받는 중이거나 받아 둔 패키지가 있으면 확인하지 않는다(새 객체로 바꾸면 받은 것이 버려진다)
+    const busy = statusRef.current
+    if (busy === 'downloading' || busy === 'ready' || busy === 'installing') return
     setStatus('checking')
     setError(null)
     try {
@@ -86,11 +99,13 @@ export function useUpdater({
         lastCheckedAt: new Date().toISOString(),
       }
       persistPreferences(checkedPreferences)
-      if (target === null || !shouldNotifyUpdate(checkedPreferences, target.version)) {
+      // 「다시 표시 안 함」은 자동 알림만 숨긴다
+      if (target === null || (automatic && !shouldNotifyUpdate(checkedPreferences, target.version))) {
         setUpdate(null)
         setStatus('current')
         return
       }
+      targetRef.current = target
       setUpdate(target)
       setStatus('available')
       if (checkedPreferences.autoDownload) await performDownload(target)
@@ -99,26 +114,27 @@ export function useUpdater({
       setStatus('error')
     }
   }, [client, performDownload, persistPreferences])
+  const checkNow = useCallback(() => runCheck(false), [runCheck])
 
-  const latestRef = useRef({ checkNow, status, preferences })
-  latestRef.current = { checkNow, status, preferences }
+  const latestRef = useRef({ runCheck, status, preferences })
+  latestRef.current = { runCheck, status, preferences }
 
   useEffect(() => {
     if (!autoStart || !preferences.autoCheck) return
-    void checkNow()
+    void runCheck(true)
   }, [autoStart]) // 최초 실행에서 한 번만 확인한다.
 
   // 앱을 켜 둔 채 새 버전이 나와도 알 수 있게 주기적으로, 그리고 창으로 돌아올 때 다시 확인한다.
   useEffect(() => {
     if (!autoStart || !preferences.autoCheck) return undefined
     const recheck = (onlyIfStale: boolean) => {
-      const { checkNow: run, status: current, preferences: prefs } = latestRef.current
+      const { runCheck: run, status: current, preferences: prefs } = latestRef.current
       if (current !== 'idle' && current !== 'current' && current !== 'error') return
       if (onlyIfStale) {
         const last = prefs.lastCheckedAt === null ? Number.NaN : Date.parse(prefs.lastCheckedAt)
         if (Number.isFinite(last) && Date.now() - last < UPDATE_RECHECK_MS) return
       }
-      void run()
+      void run(true)
     }
     const timer = window.setInterval(() => recheck(false), UPDATE_RECHECK_MS)
     const onFocus = () => recheck(true)
@@ -139,7 +155,10 @@ export function useUpdater({
     setStatus('installing')
     setError(null)
     try {
-      await flushBeforeInstall()
+      if (await flushBeforeInstall() === false) {
+        setStatus('ready')
+        return
+      }
       await update.installAndRelaunch()
     } catch (cause) {
       setError(errorText(cause))

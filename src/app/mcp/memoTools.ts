@@ -19,6 +19,7 @@ import { t } from '../../i18n'
 import { insertBlocks, parsePosition, type BlockPosition } from './blockPlacement'
 import { cleanTitle } from './noteAdapter'
 import { op, type McpDeps, type OpContext, type OpDef } from './types'
+import { docTitleOf } from './sourceTools'
 
 /** memo_add 가 받는 메모 하나(note_build 의 memo 단계도 같은 모양) */
 export interface MemoInput {
@@ -197,10 +198,19 @@ export async function createMemoHighlights(inputs: readonly MemoInput[], ctx: Op
       const built = await buildHighlight(input, ctx)
       // 같은 자리는 id 가 아니라 지금 자리로 찾는다(쪽 순서를 바꾼 뒤에는 옛 자리 이름을 가진 다른 형광펜이 있을 수 있다)
       const spotMatch = currentHighlights(ctx.deps).find((item) => highlightSpotId(item) === highlightSpotId(built.highlight))
-      const highlight = spotMatch === undefined ? built.highlight : { ...built.highlight, id: spotMatch.id }
+      // 이미 메모가 적힌 형광펜은 그대로 둔다(고치기는 memo_update). 빈 형광펜은 메모를 달되 색은 따로 줬을 때만 바꾼다
+      const written = (spotMatch?.note ?? '').trim() !== ''
+      const colorGiven = highlightColorIdFromInput(getHighlightColors(), input.color) !== undefined
+      const highlight = spotMatch === undefined
+        ? built.highlight
+        : written
+          ? spotMatch
+          : { ...built.highlight, id: spotMatch.id, color: colorGiven ? built.highlight.color : spotMatch.color }
       const existing = spotMatch !== undefined || plans.some((plan) => plan.highlight.id === highlight.id)
       if (options.dryRun !== true) {
-        if (existing) {
+        if (written) {
+          // 사용자의 메모·색은 건드리지 않는다
+        } else if (existing) {
           // 같은 자리에 이미 형광펜이 있으면 메모·카테고리·색만 고친다
           ctx.deps.update(highlight.id, {
             note: highlight.note ?? '',
@@ -216,6 +226,7 @@ export async function createMemoHighlights(inputs: readonly MemoInput[], ctx: Op
       }
       const noteTitle = noteTitleOf(input) ?? options.defaultNoteTitle
       const warnings = [...built.warnings]
+      if (written) warnings.push('this passage already has a memo: its comment and color were kept (use memo_update to change them)')
       const ticket = ticketOf(input)
       if (built.style === 'box' && noteTitle !== undefined) warnings.push('box memos float over the page and are not added to a note')
       if (ticket !== undefined && (noteTitle === undefined || built.style === 'box')) warnings.push('ticket_id/ticket_title need a note (note_title) and style card: ignored')
@@ -283,7 +294,7 @@ const memoAdd = async (args: Record<string, unknown>, ctx: OpContext) => {
   const { plans, skipped } = await createMemoHighlights(args.memos as MemoInput[], ctx, { dryRun })
   if (!dryRun) await attachPlans(plans, ctx)
   ctx.change.count += plans.length
-  ctx.change.target = plans.find((plan) => plan.noteTitle !== undefined)?.noteTitle ?? plans[0]?.highlight.anchor.docId ?? ''
+  ctx.change.target = plans.find((plan) => plan.noteTitle !== undefined)?.noteTitle ?? (plans[0] === undefined ? '' : docTitleOf(ctx, plans[0].highlight.anchor.docId))
   ctx.change.summary = t('메모 {count}개 추가', { count: plans.length })
   return {
     ...(dryRun ? { dry_run: true } : {}),

@@ -8,6 +8,7 @@ import { emptyTabs, openTabInPanes, type PanesState, type Tab } from '../workspa
 const disk = new Map<string, MemoNote>()
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({
     entries: [...disk.keys()].map((path) => ({ path, title: path.split('/').at(-1)!.replace('.iwnote', '') })),
     folders: [],

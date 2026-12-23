@@ -50,6 +50,16 @@ function markOnboarded(): void {
   try { window.localStorage.setItem(ONBOARDED_KEY, '1') } catch { /* 이번 실행에만 */ }
 }
 
+/** 이름에 점이 있는 폴더(thesis.v2)도 있어 확장자가 아니라 디스크를 본다. 볼 수 없으면 확장자로 가린다 */
+async function isDroppedFolder(path: string): Promise<boolean> {
+  try {
+    const { stat } = await import('@tauri-apps/plugin-fs')
+    return (await stat(path)).isDirectory
+  } catch {
+    return !/\.[a-z0-9]{2,5}$/iu.test(path)
+  }
+}
+
 export function VaultPicker({ onOpened, theme, version }: VaultPickerProps) {
   useLocale()
   const [recent, setRecent] = useState<readonly string[]>([])
@@ -144,8 +154,8 @@ export function VaultPicker({ onOpened, theme, version }: VaultPickerProps) {
         const stop = await getCurrentWebview().onDragDropEvent((event) => {
           if (event.payload.type !== 'drop') return
           const first = event.payload.paths[0]
-          if (first === undefined || /\.[a-z0-9]{2,5}$/iu.test(first)) return
-          void openRoot(first, true)
+          if (first === undefined) return
+          void isDroppedFolder(first).then((folder) => { if (folder) void openRoot(first, true) })
         })
         if (alive) dispose = stop
         else stop()

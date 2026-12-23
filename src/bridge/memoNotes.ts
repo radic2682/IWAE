@@ -192,11 +192,16 @@ export async function writeMemoNote(vault: VaultHandle, path: string, note: Memo
   rememberMemoNotesFolder(path.replaceAll('\\', '/').split('/')[0] ?? '')
 }
 
+/** 대소문자만 바꾸는가: Windows·macOS 는 대소문자를 가리지 않아 「이미 있는 것」이 자기 자신이다 */
+function caseOnlyChange(from: string, to: string): boolean {
+  return /^(?:win|mac)/iu.test(navigator.platform) && from !== to && from.toLowerCase() === to.toLowerCase()
+}
+
 /** 이름 바꾸기와 다른 폴더로 옮기기(파일 하나) */
 export async function renameMemoNote(vault: VaultHandle, from: string, to: string): Promise<void> {
   const { exists, rename } = await import('@tauri-apps/plugin-fs')
   const target = await absolute(vault, to)
-  if (await exists(target)) throw new Error(t('같은 이름의 노트가 이미 있습니다.'))
+  if (!caseOnlyChange(from, to) && await exists(target)) throw new Error(t('같은 이름의 노트가 이미 있습니다.'))
   const source = await absolute(vault, from)
   await rename(source, target)
   carryObservedFile(source, target)
@@ -237,7 +242,7 @@ export async function createMemoNoteFolder(vault: VaultHandle, path: string): Pr
 export async function renameMemoNoteFolder(vault: VaultHandle, from: string, to: string, notePaths: readonly string[] = []): Promise<void> {
   const { exists, rename } = await import('@tauri-apps/plugin-fs')
   const target = await absolute(vault, to)
-  if (await exists(target)) throw new Error(t('같은 이름의 폴더가 이미 있습니다.'))
+  if (!caseOnlyChange(from, to) && await exists(target)) throw new Error(t('같은 이름의 폴더가 이미 있습니다.'))
   await rename(await absolute(vault, from), target)
   const fromPrefix = from.replaceAll('\\', '/').replace(/\/+$/u, '')
   const toPrefix = to.replaceAll('\\', '/').replace(/\/+$/u, '')

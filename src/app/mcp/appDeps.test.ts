@@ -169,6 +169,20 @@ describe('buildMcpAppDeps', () => {
     expect(await app.goto({ docId: 'd1', page: 1, flash: false })).toEqual({ flashed: false })
   })
 
+  it('되살리기는 요청 때 목록에 있던(방금 뺀) 책갈피도 다시 단다', () => {
+    const { base } = input()
+    const removed = { id: 'd1:2', docId: 'd1', page: 2, title: '뺀 것', createdAt: 'x' }
+    const addPin = vi.fn(() => removed.id)
+    buildMcpAppDeps({ ...base, bookmarks: { ...base.bookmarks, list: [removed], addPin } }).restoreBookmarks([removed])
+    expect(addPin).toHaveBeenCalledWith('d1', 2, 0, '뺀 것')
+  })
+
+  it('goto 는 Markdown 문서도 연다', async () => {
+    const { base, calls } = input({ markdownDocById: (id) => (id === 'm1' ? { docId: 'm1', title: '글', pages: 0 } : undefined) })
+    expect(await buildMcpAppDeps(base).goto({ docId: 'm1', page: 1, flash: true })).toEqual({ flashed: false })
+    expect(calls).toContain('openAny')
+  })
+
   it('번역은 실행 방식과 준비 여부를 알리고, 닫기는 없는 탭을 거절한다', async () => {
     const { base } = input()
     const app = buildMcpAppDeps(base)

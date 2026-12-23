@@ -50,6 +50,7 @@ pub async fn pdf_open(
     password: Option<String>,
 ) -> Result<PdfDocMeta, String> {
     crate::fs_scope::ensure_allowed(&app, &path)?;
+    crate::open_files::scope_log::touch(&app, &path);
     let pdf = state.inner().clone();
 
     tauri::async_runtime::spawn_blocking(move || pdf.open_with_password_blocking(PathBuf::from(path), doc_id, password.filter(|p| !p.is_empty())))

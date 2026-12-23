@@ -65,4 +65,8 @@ export const MARKDOWN_EDIT: Readonly<Record<string, string>> = {
   '글자 수와 단어 수': 'Character and word count',
   '글자 수(공백 빼고) · 단어 수': 'Characters (without spaces) · words',
   '{chars}자 · {words}단어': '{chars} chars · {words} words',
+  '저장하지 않은 쪽 편집을 버릴까요?': 'Discard unsaved page edits?',
+  '바꾼 순서, 돌린 쪽, 넣고 뺀 쪽이 사라집니다.': 'Reordered, rotated, added, and removed pages will be lost.',
+  '버리기': 'Discard',
+  '인쇄하지 못했습니다: {error}': 'Could not print: {error}',
 }

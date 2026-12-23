@@ -41,6 +41,9 @@ import { pageTextIndex, pdfOutline } from '../../bridge/pdf'
 import { announceAction } from '../actionFeedback'
 import { isRedaction } from '../../core/pdfOverlays'
 import { redactedMarkdownHtml } from './markdownRedact'
+import { markdownSessionText } from './markdownEdit/editSessions'
+import { usePointSignalReceiver } from '../workspace/workspaceContext'
+import { errorText } from '../../core/errorText'
 import { CrossRefPreview } from './CrossRefPreview'
 import type { PdfBookmark } from '../../core/pdfBookmarks'
 import type { PdfPinPatch } from './usePdfBookmarks'
@@ -78,6 +81,8 @@ interface SplitState {
 
 /** 칸은 많아야 넷 */
 const MAX_SPLIT_CELLS = 4
+
+const reportPrintFailure = (cause: unknown) => announceAction(t('인쇄하지 못했습니다: {error}', { error: errorText(cause) }))
 
 function singleSplit(page: number, zoom: ZoomState = { fit: 'width', actual: 100 }): SplitState {
   return {
@@ -377,7 +382,10 @@ export function DocumentView(props: DocumentViewProps) {
     armSearchJump()
     setPdfQueries((current) => ({ ...current, [id]: query }))
   }
-  const [markdownQuery, setMarkdownQuery] = useState('')
+  // 검색어는 Markdown 문서마다 둔다(PDF 와 같다)
+  const [markdownQueries, setMarkdownQueries] = useState<Readonly<Record<string, string>>>({})
+  const markdownQuery = markdownQueries[tab.id] ?? ''
+  const setMarkdownQuery = useCallback((query: string) => setMarkdownQueries((current) => ({ ...current, [tab.id]: query })), [tab.id])
   const [toolMode, setToolModeState] = useState<PdfToolMode>('text')
   // 표시를 숨긴 채 그리는 도구를 켜면 그린 것이 보이지 않는다: 표시를 도로 보이고 알린다
   const viewPrefsRef = useRef({ prefs: props.pdfViewPrefs, onChange: props.onPdfViewPrefsChange })
@@ -414,6 +422,23 @@ export function DocumentView(props: DocumentViewProps) {
     setViewModes((current) => (current[tab.id] === undefined ? { ...current, [tab.id]: 'wysiwyg' } : current))
     setFreshPath(tab.id)
   }, [editAllowed, markdownEditable, tab.id])
+  // 이 문서의 어느 자리로 가라는 부탁(출처·링크·메모)은 읽기 화면이 받는다: 고치는 중이면 읽기로 바꾼다.
+  // 쓰던 글은 편집 세션이 쥐고 저장하므로 사라지지 않는다
+  const showReadView = () => setViewModes((current) => ({ ...current, [tab.id]: 'read' }))
+  const jumpWaiting = tab.kind === 'markdown' && props.markdownJumpRequest?.path === tab.id
+  useEffect(() => {
+    if (jumpWaiting && viewMode !== 'read') showReadView()
+    // showReadView 는 tab.id 만 읽는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpWaiting, props.markdownJumpRequest, viewMode, tab.id])
+  usePointSignalReceiver((signal) => {
+    if (viewMode === 'read' || signal.target.kind !== 'memo') return false
+    const memoId = signal.target.memoId
+    if (!props.persistentHighlights?.some((item) => item.id === memoId && item.anchor.docId === tab.id)) return false
+    // 읽기 화면이 뜨면 남아 있는 신호를 받아 그 자리로 간다
+    showReadView()
+    return true
+  }, tab.id)
   // Ctrl+E: 읽기 ↔ 마지막으로 쓴 고치는 방식(마지막으로 만진 문서 칸에서). 허락 안 된 파일은 「편집 허용」을 누른 것과 같다
   useViewToggleKey(props.shortcutTarget && props.paneActive !== false && markdownEditable, () => setViewMode(editAllowed ? toggledMarkdownMode(viewMode, getAppPrefs().markdownEditMode) : 'wysiwyg'))
   // PDF 도구 창의 「가리기 도구 켜기」: 이 문서 칸을 편집 모드로
@@ -588,16 +613,25 @@ export function DocumentView(props: DocumentViewProps) {
   const canPrint = (tab.kind === 'pdf' && meta !== null) || tab.kind === 'markdown'
   /** Markdown 은 보이는 본문을 그대로 인쇄한다. 가리기 상자가 덮은 글은 검게 바꿔 찍는다 */
   const printMarkdownTab = () => {
-    const article = rootRef.current?.querySelector<HTMLElement>('.markdown-pane')
     const overlays = props.overlays ?? []
-    // 편집 화면은 글 자리가 달라 가리기 상자를 맞출 수 없다
-    if (viewMode !== 'read' && overlays.some(isRedaction)) {
-      announceAction(t('가리기 상자가 있는 문서는 「읽기」에서 인쇄하세요'))
+    if (viewMode !== 'read') {
+      // 편집 화면은 글 자리가 달라 가리기 상자를 맞출 수 없다
+      if (overlays.some(isRedaction)) {
+        announceAction(t('가리기 상자가 있는 문서는 「읽기」에서 인쇄하세요'))
+        return
+      }
+      // 편집기의 모양이 아니라 지금 글(저장 전 포함)을 읽기 화면처럼 그려 찍는다
+      const text = (props.vaultRoot === undefined ? null : markdownSessionText(props.vaultRoot, tab.id)) ?? props.markdownSource
+      if (text === undefined) return
+      void Promise.all([import('./markdownPrintHtml'), import('./pdfPrint')])
+        .then(async ([render, m]) => m.printMarkdown(props.fullTitle, await render.markdownPrintHtml(text, tab.id, props.vaultRoot)))
+        .catch(reportPrintFailure)
       return
     }
+    const article = rootRef.current?.querySelector<HTMLElement>('.markdown-pane')
     if (article == null) return
     const html = redactedMarkdownHtml(article, overlays, markdownZoom)
-    void import('./pdfPrint').then((m) => m.printMarkdown(props.fullTitle, html))
+    void import('./pdfPrint').then((m) => m.printMarkdown(props.fullTitle, html)).catch(reportPrintFailure)
   }
   const openPrintNow = () => (tab.kind === 'markdown' ? printMarkdownTab() : setPrintOpen(true))
   // 단축키도 늘 지금의 문서·가리기 상자로 찍는다(처음 열었을 때의 것을 붙들지 않는다)
@@ -688,8 +722,19 @@ export function DocumentView(props: DocumentViewProps) {
   const [markdownHits, setMarkdownHits] = useState<readonly MarkdownSearchHit[]>([])
   const [markdownHitIndex, setMarkdownHitIndex] = useState(-1)
   const [markdownSearchJump, setMarkdownSearchJump] = useState<{ index: number; nonce: number } | null>(null)
-  const onMarkdownSearchHits = useCallback((hits: readonly MarkdownSearchHit[], startIndex: number) => {
+  // 다른 문서로 바뀌면 앞 문서의 「이 자리로」는 버린다
+  const [markdownSearchTab, setMarkdownSearchTab] = useState(tab.id)
+  if (markdownSearchTab !== tab.id) {
+    setMarkdownSearchTab(tab.id)
+    setMarkdownSearchJump(null)
+  }
+  /** queryChanged: 검색어를 바꿔서 온 결과만 그 자리로 간다(문서를 바꾸거나 형광펜만 바뀌면 보던 자리를 둔다) */
+  const onMarkdownSearchHits = useCallback((hits: readonly MarkdownSearchHit[], startIndex: number, queryChanged: boolean) => {
     setMarkdownHits(hits)
+    if (!queryChanged) {
+      setMarkdownHitIndex((current) => (current >= 0 && current < hits.length ? current : startIndex))
+      return
+    }
     setMarkdownHitIndex(startIndex)
     if (startIndex >= 0) setMarkdownSearchJump({ index: startIndex, nonce: Date.now() })
   }, [])
@@ -715,6 +760,8 @@ export function DocumentView(props: DocumentViewProps) {
     if (tab.kind === 'markdown') {
       if (op === 'in') setMarkdownZoom(stepZoom(markdownZoom, 1))
       else if (op === 'out') setMarkdownZoom(stepZoom(markdownZoom, -1))
+      // 편집 화면에는 폭 맞춤이 없다: 아래 막대의 맞춤 단추처럼 100%
+      else if (viewMode !== 'read') setMarkdownZoom(100)
       else setMarkdownFit(true)
     } else if (tab.kind === 'pdf') {
       if (op === 'in') setZoom((value) => stepZoom(value, 1))
@@ -805,7 +852,7 @@ export function DocumentView(props: DocumentViewProps) {
           onClose={() => setPrintOpen(false)}
           onPrint={(pages, options) => {
             setPrintOpen(false)
-            void import('./pdfPrint').then((m) => m.printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(props.vaultRoot === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root: props.vaultRoot! }, src) }) })).catch(() => undefined)
+            void import('./pdfPrint').then((m) => m.printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(props.vaultRoot === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root: props.vaultRoot! }, src) }) })).catch(reportPrintFailure)
           }}
         />
         </Suspense>

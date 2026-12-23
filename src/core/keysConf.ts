@@ -11,6 +11,8 @@
  * `unbind-key <키>` 는 그 키를 푼다. 줄 안의 오류는 그 줄만 건너뛰고 알려 준다. DOM 을 모르는 순수 함수만 둔다.
  */
 
+import { t } from '../i18n'
+
 export interface KeysConf {
   /** 접두키 다음 키 열쇠 → 명령줄(빈 글자는 푼 키). prefixKeys.ts 의 prefixBindingFor 가 읽는다 */
   readonly bindings: Readonly<Record<string, string>>
@@ -98,20 +100,21 @@ export function parseKeysConf(text: string): KeysConf {
       const [keyName] = rest
       const line = wordList.slice(2)
       const token = keyName === undefined ? null : keyTokenOf(keyName)
-      if (token === null || line.length === 0) { errors.push(`${where}: bind-key <키> <명령>`); return }
+      if (token === null || line.length === 0) { errors.push(t('{line}번 줄: bind-key <키> <명령>', { line: where })); return }
       bindings[token] = bindingLine(line)
     } else if (command === 'unbind-key' || command === 'unbind') {
       const token = rest[0] === undefined ? null : keyTokenOf(rest[0])
-      if (token === null) { errors.push(`${where}: unbind-key <키>`); return }
+      if (token === null) { errors.push(t('{line}번 줄: unbind-key <키>', { line: where })); return }
       bindings[token] = ''
     } else if (command === 'set' || command === 'set-option' || command === 'set-window-option') {
       const flagless = rest.filter((word) => !word.startsWith('-'))
-      if (flagless[0] !== 'prefix') { errors.push(`${where}: set prefix는 C-b, C-Space, C-a만 쓸 수 있습니다`); return }
+      const rule = t('{line}번 줄: set은 set prefix C-b, C-Space, C-<글자>만 쓸 수 있습니다', { line: where })
+      if (flagless[0] !== 'prefix') { errors.push(rule); return }
       const combo = flagless[1] === undefined ? null : prefixComboOf(flagless[1])
-      if (combo === null) { errors.push(`${where}: set prefix C-b|C-Space|C-a`); return }
+      if (combo === null) { errors.push(rule); return }
       prefix = combo
     } else {
-      errors.push(`${where}: 모르는 설정 ${command}`)
+      errors.push(t('{line}번 줄: 모르는 설정 {command}', { line: where, command }))
     }
   })
   return { bindings, prefix, errors }

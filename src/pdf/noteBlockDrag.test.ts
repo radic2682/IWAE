@@ -225,3 +225,15 @@ describe('startBlockDragSession', () => {
     session.dispose()
   })
 })
+
+describe('transferBlocks — 고칠 수 없는 노트', () => {
+  it('잠긴 노트에는 옮기기도 링크도 하지 않는다', async () => {
+    const { api, notes } = fakeApi({ S: note(memo('a', 'h1')), T: note() })
+    const locked = { ...api, noteLock: (path: string) => (path === 'T' ? 'newer' as const : null) }
+    for (const link of [false, true]) {
+      expect(await transferBlocks({ api: locked, sourcePath: 'S', target: target('T'), keys: ['a'], beforeId: null, link, snapSection: false })).toEqual([])
+    }
+    expect(api.updateNoteAt).not.toHaveBeenCalled()
+    expect(notes.get('S')!.blocks).toHaveLength(1)
+  })
+})

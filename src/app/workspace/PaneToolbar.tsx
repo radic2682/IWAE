@@ -22,6 +22,7 @@ import { t } from '../../i18n'
 import { PaneIdContext } from './workspaceContext'
 import { readPaneToolbarMemory, writePaneToolbarMemory } from './paneToolbarMemory'
 import { modalDialogOpen } from '../../ui/modalOpen'
+import { letterKeyOf } from '../../core/letterKey'
 import '../../ui/markdown-edit.css'
 import { MarkdownModeSwitch } from './MarkdownModeSwitch'
 import type { MarkdownViewMode } from '../../core/markdownEditMode'
@@ -99,7 +100,9 @@ export function useOverlayToolShortcuts(enabled: boolean, onModeChange: (mode: R
       if (modalDialogOpen()) return
       const target = event.target
       if (target instanceof HTMLElement && (target.isContentEditable || /^(input|textarea|select)$/iu.test(target.tagName))) return
-      const info = OVERLAY_TOOLS.find((item) => item.shortcut.toLowerCase() === event.key.toLowerCase())
+      // 한글 입력기가 켜져 있으면 key 가 한글이라 물리 키에서 읽는다
+      const letter = letterKeyOf(event)
+      const info = OVERLAY_TOOLS.find((item) => item.shortcut.toLowerCase() === letter)
       if (info === undefined) return
       event.preventDefault()
       if (isDrawTool(info.id)) setLastDrawTool(info.id)

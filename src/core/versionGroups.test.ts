@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addVersion, createGroup, defaultVersion, dissolveGroup, forgetDocs, groupOfDoc, guessVersionLabel, hiddenVersionDocIds, nextVersionNumberLabel,
+  addVersion, createGroup, presentVersionGroups, defaultVersion, dissolveGroup, forgetDocs, groupOfDoc, guessVersionLabel, hiddenVersionDocIds, nextVersionNumberLabel,
   parseVersionGroups, removeVersion, renameVersion, setDefaultVersion, compareVersionLabels, groupTitleFromDocTitle, matchVersionPage, versionlessName, findVersionSibling, createSingleGroup, remapFolderVersions,
 } from './versionGroups'
 
@@ -189,5 +189,17 @@ describe('폴더 판', () => {
     expect(group.versions.map((version) => version.docId)).toEqual(['folder:Archive/Docs/v1', 'folder:Archive/Docs/v2'])
     expect(group.anchorDocId).toBe('folder:Archive/Docs/v1')
     expect(remapFolderVersions(moved, 'Other', 'X')).toBe(moved)
+  })
+})
+
+describe('대표 자리 문서가 목록에 없는 묶음', () => {
+  const made = createGroup({}, { docId: 'a', title: 'T', label: 'v1' }, { docId: 'b', label: 'v2' })!
+
+  it('남은 첫 판이 줄이 되고, 저장된 묶음은 그대로다', () => {
+    const shown = presentVersionGroups(made.groups, new Set(['b']))[made.group.id]!
+    expect(shown).toMatchObject({ anchorDocId: 'b', defaultDocId: 'b' })
+    expect(hiddenVersionDocIds(made.groups, new Set(['b'])).has('b')).toBe(false)
+    expect(made.groups[made.group.id]!.anchorDocId).toBe('a')
+    expect(presentVersionGroups(made.groups, new Set(['a', 'b']))[made.group.id]).toBe(made.groups[made.group.id])
   })
 })

@@ -27,6 +27,24 @@ describe('useAppShortcuts', () => {
     expect(saveEvent.defaultPrevented).toBe(true)
   })
 
+  it('모달이 떠 있으면 뒤의 탭·되돌리기를 건드리지 않고, 팔레트는 여닫는다', () => {
+    const closeTab = vi.fn()
+    const undo = vi.fn()
+    const commandPalette = vi.fn()
+    const view = render(<><Harness actions={{ closeTab, undo, commandPalette }} /><div role="dialog" aria-modal="true" /></>)
+    const close = new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, bubbles: true, cancelable: true })
+    document.dispatchEvent(close)
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true })
+    expect(closeTab).not.toHaveBeenCalled()
+    expect(undo).not.toHaveBeenCalled()
+    expect(close.defaultPrevented).toBe(true)
+    expect(commandPalette).toHaveBeenCalledTimes(1)
+    view.rerender(<Harness actions={{ closeTab, undo, commandPalette }} />)
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
   it('입력 필드에서는 저장 외 편집 단축키를 가로채지 않는다', () => {
     const save = vi.fn()
     const undo = vi.fn()

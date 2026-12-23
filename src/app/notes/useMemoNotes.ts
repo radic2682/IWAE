@@ -56,6 +56,12 @@ function conflictError(): string {
   return t('이 노트는 다른 프로그램이 바꾼 내용과 충돌해 저장하지 않았습니다. 어느 쪽을 남길지 먼저 정하세요.')
 }
 
+function lockMessage(lock: 'newer' | 'unrecognized'): string {
+  return lock === 'newer'
+    ? t('이 노트는 더 새로운 버전의 IWAE가 만든 것이라 저장하지 않았습니다. 파일은 그대로 두었습니다.')
+    : t('이 노트 파일은 읽을 수 없는 모양이라 저장하지 않았습니다. 파일은 그대로 두었습니다.')
+}
+
 function openKey(root: string): string {
   return `iwae:open-memo-note:v1:${root}`
 }
@@ -392,10 +398,12 @@ export function useMemoNotes(
     }
   }, [holdForSettle, vault])
 
+  const lockOf = useCallback((path: string) => (vault === null ? null : memoNoteLock(vault, path)), [vault])
+
   const persist = useCallback((path: string, note: MemoNote) => {
     if (vault === null) return
     // 충돌을 정하기 전에는 파일에 쓰지 않는다(메모리의 내 변경은 그대로 둔다)
-    if (heldRef.current.has(path)) return
+    if (heldRef.current.has(path) || lockOf(path) !== null) return
     const timers = timersRef.current
     const previous = timers.get(path)
     if (previous !== undefined) clearTimeout(previous)
@@ -408,11 +416,14 @@ export function useMemoNotes(
   persistRef.current = persist
 
   const writeNote = useCallback((path: string, note: MemoNote) => {
+    if (lockOf(path) !== null) return
     applyNotes((current) => new Map(current).set(path, note))
     persist(path, note)
   }, [persist])
   // 노트 블록을 바꾸면 전·후를 되돌리기에 남긴다(지운 노트·옮긴 노트는 남기지 않는다)
   const putNote = useCallback((path: string, note: MemoNote) => {
+    // 고칠 수 없는 노트는 메모리에서도 바꾸지 않는다(저장할 수 없는 변경이 남으면 Vault 를 닫지 못한다)
+    if (lockOf(path) !== null) return
     const before = notesRef.current.get(path)
     if (before !== undefined && before !== note) {
       const apply = (from: MemoNote, to: MemoNote) => { const at = currentPathOf(path); const current = notesRef.current.get(at); if (current !== undefined) writeNote(at, applySnapshotChange(from, to, current)) }
@@ -507,7 +518,8 @@ export function useMemoNotes(
   // 저장하지 못한 내 변경은 「(충돌 사본)」 노트로 남긴다
   useEffect(() => registerSaveFlusher('memo-notes', async () => {
     for (const path of new Set([...timersRef.current.keys(), ...failedRef.current])) {
-      try { await flushPending([path]) } catch (cause) { if (!heldRef.current.has(path)) throw cause }
+      // 고치던 사이에 고칠 수 없게 된 노트는 닫기를 막지 않는다(파일은 그대로 둔다)
+      try { await flushPending([path]) } catch (cause) { if (!heldRef.current.has(path) && lockOf(path) === null) throw cause }
     }
     for (const [path, state] of heldRef.current) {
       if (state.copied) continue
@@ -681,7 +693,7 @@ export function useMemoNotes(
    */
   const updateNoteAt = useCallback((path: string, change: (note: MemoNote) => MemoNote) => {
     const current = notesRef.current.get(path)
-    if (current === undefined) return
+    if (current === undefined || lockOf(path) !== null) return
     const next = change(current)
     if (next !== current) {
       putNote(path, next)
@@ -728,6 +740,8 @@ export function useMemoNotes(
     const path = [...notesRef.current.keys()].find((key) => memoNoteTitleOf(key).toLowerCase() === wanted) ?? memoNotePath(title)
     const current = notesRef.current.get(path) ?? EMPTY_MEMO_NOTE
     const next = insertBlock(current, memoBlock(highlightId), current.blocks.length)
+    const lock = lockOf(path)
+    if (lock !== null) { onErrorRef.current(lockMessage(lock)); return }
     // notesRef 는 putNote 가 바로 고친다(먼저 고치면 되돌리기의 「전」이 사라진다)
     if (next !== current) putNote(path, next)
   }, [putNote])
@@ -749,6 +763,8 @@ export function useMemoNotes(
     const path = found?.path ?? memoNotePath(title)
     const current = found?.note ?? EMPTY_MEMO_NOTE
     const next = change(current)
+    const lock = lockOf(path)
+    if (lock !== null && next !== current) throw new Error(lockMessage(lock))
     if (next !== current || found === null) putNote(path, next)
     return path
   }, [findNoteTitled, putNote])

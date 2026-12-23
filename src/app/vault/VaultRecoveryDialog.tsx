@@ -3,14 +3,15 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowCounterClockwise, WarningCircle } from '@phosphor-icons/react'
 import {
   listConflictsReport,
-  listHistory,
   listTrashReport,
+  listVaultHistory,
   resolveConflict,
   restoreHistory,
   restoreTrash,
   type ConflictRecord,
-  type HistorySnapshot,
+  type HistoryOwner,
   type TrashEntry,
+  type VaultHistoryItem,
 } from '../../bridge/vaultRecovery'
 import {
   recoverStorageTransaction,
@@ -19,25 +20,22 @@ import {
   type RecoveryRecord,
 } from '../../bridge/storage'
 import { readVaultIndex, type VaultHandle } from '../../bridge/vault'
-import type { VaultIndexEntry } from '../../core/vaultIndex'
+import { flushCanvasSaves } from '../notes/useCanvasAutosave'
 import { errorText } from '../../core/errorText'
 import { TrashEmptyControl } from './VaultDataTools'
 
 interface VaultRecoveryDialogProps {
   readonly vault: VaultHandle
+  /** 휴지통에서 되돌린 뒤: 왼쪽 목록을 다시 읽는다 */
+  readonly onRestored?: () => Promise<void>
 }
 
-interface HistoryItem {
-  readonly entry: VaultIndexEntry
-  readonly snapshot: HistorySnapshot
-  readonly targetPath: string
-}
-
-export function VaultRecoveryDialog({ vault }: VaultRecoveryDialogProps) {
+export function VaultRecoveryDialog({ vault, onRestored }: VaultRecoveryDialogProps) {
   const [conflicts, setConflicts] = useState<readonly ConflictRecord[]>([])
   const [trash, setTrash] = useState<readonly TrashEntry[]>([])
   const [journals, setJournals] = useState<readonly RecoveryRecord[]>([])
-  const [history, setHistory] = useState<readonly HistoryItem[]>([])
+  const [history, setHistory] = useState<readonly VaultHistoryItem[]>([])
+  const [trashedNotes, setTrashedNotes] = useState(0)
   const [error, setError] = useState<string | null>(null)
   /** 읽지 못해 건너뛴 기록이 있다는 안내 */
   const [notes, setNotes] = useState<readonly string[]>([])
@@ -46,18 +44,7 @@ export function VaultRecoveryDialog({ vault }: VaultRecoveryDialogProps) {
   const refresh = useCallback(async () => {
     setError(null)
     const { join } = await import('@tauri-apps/api/path')
-    const loadHistory = async (): Promise<{ items: HistoryItem[]; skipped: number }> => {
-      const index = await readVaultIndex(vault)
-      let skipped = 0
-      const groups = await Promise.all(index.entries.map(async (entry) => {
-        const snapshots = await listHistory(vault, entry.id).catch(() => { skipped += 1; return [] as HistorySnapshot[] })
-        const targetPath = entry.storage === 'vault'
-          ? await join(vault.root, ...entry.path.replaceAll('\\', '/').split('/').filter(Boolean))
-          : entry.path
-        return { entry, snapshots, targetPath }
-      }))
-      return { items: groups.flatMap((group) => group.snapshots.map((snapshot) => ({ entry: group.entry, snapshot, targetPath: group.targetPath }))), skipped }
-    }
+    const loadHistory = async () => listVaultHistory(vault, (await readVaultIndex(vault)).entries)
     const [nextConflicts, nextTrash, nextJournals, nextHistory] = await Promise.allSettled([
       listConflictsReport(vault),
       listTrashReport(vault),
@@ -111,6 +98,7 @@ export function VaultRecoveryDialog({ vault }: VaultRecoveryDialogProps) {
   const restore = async (id: string) => {
     try {
       await restoreTrash(vault, id)
+      await onRestored?.()
       await refresh()
     } catch (err) {
       setError(errorText(err))
@@ -126,12 +114,15 @@ export function VaultRecoveryDialog({ vault }: VaultRecoveryDialogProps) {
     }
   }
 
-  const restoreSnapshot = async (item: HistoryItem) => {
+  const restoreSnapshot = async (item: VaultHistoryItem, owner: HistoryOwner) => {
     try {
+      // 열려 있는 문서의 저장하지 않은 고침을 먼저 내린다. 저장하지 못하면(충돌 등) 복원하지 않는다
+      await flushCanvasSaves()
       await restoreHistory(vault, {
-        fileId: item.entry.id,
+        folder: item.snapshot.fileId,
+        fileId: owner.fileId,
         snapshotId: item.snapshot.id,
-        targetPath: item.targetPath,
+        targetPath: owner.targetPath,
       })
       await refresh()
     } catch (err) {
@@ -165,16 +156,21 @@ export function VaultRecoveryDialog({ vault }: VaultRecoveryDialogProps) {
       <div className="vault-recovery-group">
         <h3>{t('버전 기록')} <span>{history.length}</span></h3>
         {history.map((item) => (
-          <article key={`${item.entry.id}:${item.snapshot.id}`} className="vault-history-item">
+          <article key={`${item.snapshot.fileId}:${item.snapshot.id}`} className="vault-history-item">
             <div>
-              <strong>{item.entry.displayName}</strong>
+              <strong title={item.owners.map((owner) => owner.entry.path).join('\n')}>{item.owners.map((owner) => owner.entry.displayName).join(', ')}</strong>
               <time dateTime={new Date(item.snapshot.createdAt).toISOString()}>
                 {new Date(item.snapshot.createdAt).toLocaleString(dateLocale())}
               </time>
               {item.snapshot.size !== null && <span>{item.snapshot.size} B</span>}
             </div>
             {item.snapshot.preview !== null && <pre>{item.snapshot.preview}</pre>}
-            <button type="button" aria-label={t('{name} 버전 복원', { name: item.entry.displayName })} onClick={() => void restoreSnapshot(item)}>{t('복원')}</button>
+            {item.owners.length > 1 && <p>{t('어느 문서의 기록인지 확실하지 않습니다. 내용을 확인한 뒤 고르세요.')}</p>}
+            {item.owners.map((owner) => (
+              <button key={owner.entry.id} type="button" aria-label={t('{name} 버전 복원', { name: owner.entry.displayName })} onClick={() => void restoreSnapshot(item, owner)}>
+                {item.owners.length > 1 ? t('{name}에 복원', { name: owner.entry.path }) : t('복원')}
+              </button>
+            ))}
           </article>
         ))}
         {history.length === 0 && <p>{t('복원 가능한 이전 버전이 없습니다.')}</p>}
@@ -194,11 +190,12 @@ export function VaultRecoveryDialog({ vault }: VaultRecoveryDialogProps) {
         {conflicts.length === 0 && <p>{t('해결할 충돌이 없습니다.')}</p>}
       </div>
       <div className="vault-recovery-group">
-        <h3 className="vault-trash-heading">{t('휴지통')} <span>{trash.length}</span><TrashEmptyControl count={trash.length} onEmptied={() => void refresh()} /></h3>
+        <h3 className="vault-trash-heading">{t('휴지통')} <span>{trash.length + trashedNotes}</span><TrashEmptyControl count={trash.length} onEmptied={() => void refresh()} onNotes={setTrashedNotes} /></h3>
         {trash.map((entry) => (
           <article key={entry.id}><strong>{entry.kind === 'folder' ? t('{path}/ (폴더, 문서 {count}개)', { path: entry.originalPath, count: entry.indexEntries?.length ?? 0 }) : entry.originalPath}</strong><button type="button" aria-label={t('{name} 복원', { name: entry.originalPath })} onClick={() => void restore(entry.id)}>{t('복원')}</button></article>
         ))}
-        {trash.length === 0 && <p>{t('휴지통이 비어 있습니다.')}</p>}
+        {trashedNotes > 0 && <p>{t('휴지통에 노트 {count}개가 있습니다. Vault의 .iwae/trash/notes 폴더에 있습니다.', { count: trashedNotes })}</p>}
+        {trash.length === 0 && trashedNotes === 0 && <p>{t('휴지통이 비어 있습니다.')}</p>}
       </div>
     </section>
   )

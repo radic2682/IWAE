@@ -1,6 +1,11 @@
 /** 문제 보고 · 번역 시작 안내 */
 export const SUPPORT: Readonly<Record<string, string>> = {
   '문제 보고…': 'Report a problem…',
+  '{line}번 줄: bind-key <키> <명령>': 'Line {line}: bind-key <key> <command>',
+  '{line}번 줄: unbind-key <키>': 'Line {line}: unbind-key <key>',
+  '{line}번 줄: set은 set prefix C-b, C-Space, C-<글자>만 쓸 수 있습니다': 'Line {line}: only set prefix C-b, C-Space or C-<letter> is supported',
+  '{line}번 줄: 모르는 설정 {command}': 'Line {line}: unknown setting {command}',
+  '주소가 올바르지 않습니다. 저장된 주소를 계속 씁니다.': "That address isn't valid. The saved address stays in use.",
   '문제 보고': 'Report a problem',
   '자동으로 보내지 않습니다. 아래 내용을 확인한 뒤 직접 제출하세요.': 'Nothing is sent automatically. Review the content below and submit it yourself.',
   '무슨 문제인가요?': 'What went wrong?',
@@ -55,5 +60,6 @@ export const SUPPORT: Readonly<Record<string, string>> = {
   '캡처를 클립보드에 복사했습니다. 이슈 본문에 Ctrl+V로 붙여 넣으세요.': 'Copied the picture to the clipboard. Paste it into the issue body with Ctrl+V.',
   '클립보드에 복사하지 못했습니다.': "Couldn't copy to the clipboard.",
   'PNG 파일로 저장했습니다.': 'Saved as a PNG file.',
+  '지금 연 Vault에서는 keys.conf에 정한 {key}를 접두키로 씁니다. 여기서 고른 키는 다른 Vault에서 쓰입니다.': 'This Vault uses {key} from its keys.conf as the prefix key. The key you pick here applies to other Vaults.',
   '기록이 길어 본문을 클립보드에 복사했습니다. 이슈에 먼저 붙여 넣고, 캡처는 「클립보드에 복사」를 다시 눌러 붙이세요.': 'The log is long, so the text was copied to the clipboard. Paste it into the issue first, then press “Copy to clipboard” again for the picture and paste that.',
 }

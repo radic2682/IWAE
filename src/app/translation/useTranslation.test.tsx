@@ -361,12 +361,14 @@ describe('useTranslation', () => {
       firstRequest = result.current.translate('first')
     })
     await waitFor(() => expect(result.current.isTranslating).toBe(true))
-    await expect(result.current.translate('second')).rejects.toThrow('이미 진행 중')
+    // 뒤 요청은 줄을 서서 앞 요청이 끝난 뒤에 보낸다
+    let secondRequest!: Promise<unknown>
+    act(() => { secondRequest = result.current.translate('failure').catch((cause: unknown) => cause) })
+    expect(translate).toHaveBeenCalledTimes(1)
 
     await act(async () => first.resolve(translation('첫 결과')))
     await expect(firstRequest).resolves.toMatchObject({ translatedText: '첫 결과' })
-
-    await expect(result.current.translate('failure')).rejects.toThrow('temporary failure')
+    await expect(secondRequest).resolves.toMatchObject({ message: 'temporary failure' })
     await waitFor(() => expect(result.current.error).toBe('temporary failure'))
     await expect(result.current.translate('retry')).resolves.toMatchObject({ translatedText: '재시도 성공' })
   })

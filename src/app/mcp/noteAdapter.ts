@@ -91,6 +91,9 @@ export function noteAdapter(store: NoteStoreDeps | undefined): NoteAdapter {
     trackUndoWork(Promise.resolve(need().edit(current.title, (note) => applySnapshotChange(from, to, note), false)))
   }
 
+  /** 이 요청에서 만든 노트의 내용. 다시 하기는 노트 만들기가 비동기라 뒤따르는 고침을 못 얹으므로 마지막 내용을 통째로 쓴다 */
+  const madeHere = new Map<string, { note: MemoNote }>()
+
   const create: NoteAdapter['create'] = async ({ title, docId, folder, unique }) => {
     const wanted = cleanTitle(title)
     if (wanted === '') throw new Error('title(노트 제목)이 필요합니다.')
@@ -106,14 +109,15 @@ export function noteAdapter(store: NoteStoreDeps | undefined): NoteAdapter {
     }
     if (path === null) throw new Error('노트를 만들지 못했습니다(Vault를 확인하세요).')
     const made = byPath(path) ?? { path, title: memoNoteTitleOf(path), note: docId === undefined ? EMPTY_MEMO_NOTE : { ...EMPTY_MEMO_NOTE, docId } }
-    const snapshot = made.note
+    const snapshot = { note: made.note }
+    madeHere.set(path, snapshot)
     recordUndo({
       key: `notefile:${path}`,
       undo: () => { trackUndoWork(deps.trash(path!)) },
       redo: () => {
         trackUndoWork((async () => {
           const again = await (deps.createIn?.(memoParentOf(path!), memoNoteTitleOf(path!), docId) ?? Promise.resolve(null))
-          if (again !== null) await deps.edit(memoNoteTitleOf(again), () => snapshot, false)
+          if (again !== null) await deps.edit(memoNoteTitleOf(again), () => snapshot.note, false)
         })())
       },
     })
@@ -156,6 +160,8 @@ export function noteAdapter(store: NoteStoreDeps | undefined): NoteAdapter {
       guardConflict(path, found.title)
       const after = byPath(path)
       if (after === null) throw changedOnDiskError(found.title)
+      const mine = madeHere.get(path)
+      if (mine !== undefined) mine.note = after.note
       if (after.note !== before) {
         recordUndo({
           key: `note:${path}`,

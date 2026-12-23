@@ -7,6 +7,7 @@ const writeMemoNote = vi.fn(async (_vault: unknown, path: string, note: unknown)
 const writeMark = vi.fn(async () => undefined)
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({
     entries: [...files.keys()].map((path) => ({ path, title: path.split('/').at(-1)!.replace('.iwnote', '') })),
     folders: [],

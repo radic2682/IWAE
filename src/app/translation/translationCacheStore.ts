@@ -38,7 +38,9 @@ function scheduleSave() {
   window.clearTimeout(saveTimer)
   const vault = vaultHandle
   if (vault === null) return
-  saveTimer = window.setTimeout(() => { void writeTranslationCache(vault, entries).catch(() => { /* 다음에 다시 쓴다 */ }) }, 600)
+  // Vault 와 목록을 함께 잡는다: 그 사이 Vault 를 바꾸면 entries 는 다른 Vault 의 것이 된다
+  const snapshot = entries
+  saveTimer = window.setTimeout(() => { void writeTranslationCache(vault, snapshot).catch(() => { /* 다음에 다시 쓴다 */ }) }, 600)
 }
 
 /** 캐시에 있는 번역(지금 언어·번역기 기준). 없으면 undefined */
@@ -59,10 +61,14 @@ export async function translateWithCacheUsing(fn: TranslateFn | null, text: stri
     if (hit !== undefined) return hit
   }
   if (fn === null) return null
+  const vault = vaultHandle
+  const askedProvider = provider
+  const askedTarget = targetOverride ?? target
   const result = await fn(text, targetOverride, sourceOverride)
   if (result === null) return null
-  if (enabled && provider !== '') {
-    entries = upsertTranslation(entries, { source: text, translated: result.text, target: targetOverride ?? target, provider, at: new Date().toISOString(), ...meta })
+  // 기다리는 동안 Vault 를 바꿨으면 새 Vault 의 기록에 남기지 않는다
+  if (enabled && askedProvider !== '' && vault === vaultHandle) {
+    entries = upsertTranslation(entries, { source: text, translated: result.text, target: askedTarget, provider: askedProvider, at: new Date().toISOString(), ...meta })
     scheduleSave()
     emit()
   }
@@ -76,6 +82,7 @@ export function setTranslationCacheEnabled(next: boolean) {
 }
 
 export function clearTranslationCache() {
+  window.clearTimeout(saveTimer)
   entries = []
   const vault = vaultHandle
   if (vault !== null) void writeTranslationCache(vault, []).catch(() => undefined)

@@ -144,3 +144,44 @@ describe('useUpdater 주기 확인', () => {
     expect(client.check).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('useUpdater: 확인과 내려받기·설치', () => {
+  const hook = (client: UpdaterClient, flushBeforeInstall: () => Promise<void | boolean> = async () => undefined, storage = memoryUpdatePreferencesStorage()) =>
+    renderHook(() => useUpdater({ client, storage, autoStart: false, flushBeforeInstall }))
+
+  it('받는 중이거나 받아 둔 뒤의 「지금 확인」은 패키지를 바꾸지 않는다', async () => {
+    let finish = () => undefined as void
+    const update = availableUpdate({ download: vi.fn(() => new Promise<void>((resolve) => { finish = () => resolve() })) })
+    const client: UpdaterClient = { check: vi.fn(async () => update) }
+    const { result } = hook(client)
+    await act(() => result.current.checkNow())
+    let downloading!: Promise<void>
+    act(() => { downloading = result.current.download() })
+    await act(() => result.current.checkNow())
+    expect(result.current.status).toBe('downloading')
+    await act(async () => { finish(); await downloading })
+    await act(() => result.current.checkNow())
+    expect(result.current.status).toBe('ready')
+    expect(client.check).toHaveBeenCalledTimes(1)
+  })
+
+  it('숨긴 버전도 직접 확인하면 알린다', async () => {
+    const storage = memoryUpdatePreferencesStorage()
+    const { result } = hook({ check: vi.fn(async () => availableUpdate()) }, undefined, storage)
+    await act(() => result.current.checkNow())
+    act(() => result.current.suppressCurrentVersion())
+    await act(() => result.current.checkNow())
+    expect(result.current.status).toBe('available')
+    expect(result.current.preferences.suppressedVersion).toBe('0.1.3')
+  })
+
+  it('설치 전 정리가 false 면 설치하지 않고 준비됨으로 돌아간다', async () => {
+    const update = availableUpdate()
+    const { result } = hook({ check: vi.fn(async () => update) }, async () => false)
+    await act(() => result.current.checkNow())
+    await act(() => result.current.download())
+    await act(() => result.current.install())
+    expect(result.current.status).toBe('ready')
+    expect(update.installAndRelaunch).not.toHaveBeenCalled()
+  })
+})

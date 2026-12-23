@@ -5,6 +5,7 @@ import type { PdfHighlightColor, PersistentPdfHighlight } from './persistentHigh
 import { HIGHLIGHT_NOTE_LIMIT } from './persistentHighlight'
 import { useHighlightColors } from '../app/documents/highlightColorStyle'
 import { highlightColorLabel } from '../core/highlightColors'
+import { registerEditorFlusher } from '../app/editorFlush'
 import '../ui/highlight-popover.css'
 
 const WIDTH = 300
@@ -43,8 +44,17 @@ export function HighlightPopover({ highlight, point, onUpdate, onDelete, onClose
     onUpdate(highlight.id, { note: value })
   }
 
-  useEffect(() => () => {
-    if (timerRef.current !== null) clearTimeout(timerRef.current)
+  // 창 닫기 · Vault 바꾸기 전과 포커스를 잃지 않고 사라지는 길(화면 전환 등)에도 쓴 글을 저장한다
+  const noteRef = useRef(note)
+  noteRef.current = note
+  const flushRef = useRef(() => {})
+  flushRef.current = () => flush(noteRef.current)
+  useEffect(() => {
+    const unregister = registerEditorFlusher(() => flushRef.current())
+    return () => {
+      unregister()
+      flushRef.current()
+    }
   }, [])
 
   const left = Math.max(EDGE, Math.min(point.x, window.innerWidth - WIDTH - EDGE))

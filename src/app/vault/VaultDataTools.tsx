@@ -9,6 +9,7 @@ import {
   formatBytes,
   listenBackupProgress,
   revealInFolder,
+  skippedNames,
   trashEmpty,
   trashStats,
   type BackupEstimate,
@@ -178,6 +179,7 @@ export function VaultBackupSettings({ vault, onOpenVault }: VaultBackupSettingsP
           <div>
             <strong>{t('백업을 만들었습니다')}</strong>
             <span title={result.path}>{folderName(result.path)} · {formatBytes(result.archiveBytes)} · {t('파일 {count}개', { count: result.files.toLocaleString() })} · {seconds(result.millis)}</span>
+            {result.skipped !== undefined && result.skipped.length > 0 ? <span title={result.skipped.join('\n')}>{t('파일 {count}개는 읽지 못해 백업에서 빠졌습니다: {names}', { count: result.skipped.length, names: skippedNames(result.skipped) })}</span> : null}
           </div>
           <button type="button" onClick={() => reveal(result.path)}><FolderOpen size={15} aria-hidden="true" /> {t('폴더에서 보기')}</button>
         </div>
@@ -189,6 +191,7 @@ export function VaultBackupSettings({ vault, onOpenVault }: VaultBackupSettingsP
           <div>
             <strong>{t('복원했습니다')}</strong>
             <span title={restored.path}>{restored.path} · {t('파일 {count}개', { count: restored.files.toLocaleString() })} · {formatBytes(restored.bytes)}</span>
+            {restored.skipped !== undefined && restored.skipped.length > 0 ? <span title={restored.skipped.join('\n')}>{t('파일 {count}개는 풀지 않았습니다: {names}', { count: restored.skipped.length, names: skippedNames(restored.skipped) })}</span> : null}
           </div>
           <button type="button" onClick={() => reveal(restored.path)}><FolderOpen size={15} aria-hidden="true" /> {t('폴더에서 보기')}</button>
           {onOpenVault !== undefined ? (
@@ -207,10 +210,12 @@ interface TrashEmptyControlProps {
   /** 휴지통 목록 항목 수(바뀌면 크기를 다시 잰다) */
   readonly count: number
   readonly onEmptied: () => void
+  /** 휴지통의 노트 수를 목록 쪽에 알린다 */
+  readonly onNotes?: (count: number) => void
 }
 
 /** 설정 › 데이터 및 복구 › 휴지통 머리의 [휴지통 비우기]. 앱 안 확인 창을 거쳐 영구 삭제한다. */
-export function TrashEmptyControl({ count, onEmptied }: TrashEmptyControlProps) {
+export function TrashEmptyControl({ count, onEmptied, onNotes }: TrashEmptyControlProps) {
   const [stats, setStats] = useState<TrashStats | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -244,7 +249,10 @@ export function TrashEmptyControl({ count, onEmptied }: TrashEmptyControlProps) 
   }
 
   const items = Math.max(count, stats?.entries ?? 0)
-  const isEmpty = stats !== null && stats.files === 0 && items === 0
+  const notes = stats?.notes ?? 0
+  useEffect(() => { onNotes?.(notes) }, [notes, onNotes])
+  const isEmpty = stats !== null && stats.files === 0 && items === 0 && notes === 0
+  const fileSize = stats !== null ? <> ({pick({ ko: <>파일 {stats.files.toLocaleString()}개</>, en: <>{stats.files.toLocaleString()} {stats.files === 1 ? 'file' : 'files'}</> })}, <strong>{formatBytes(stats.bytes)}</strong>)</> : null
   return (
     <>
       <span className="trash-empty-size">{stats !== null && stats.bytes > 0 ? formatBytes(stats.bytes) : ''}</span>
@@ -268,8 +276,8 @@ export function TrashEmptyControl({ count, onEmptied }: TrashEmptyControlProps) 
           onConfirm={() => void empty()}
         >
           <p>{pick({
-            ko: <>항목 <strong>{items.toLocaleString()}개</strong>{stats !== null ? <> (파일 {stats.files.toLocaleString()}개, <strong>{formatBytes(stats.bytes)}</strong>)</> : null}를 영구히 지웁니다.</>,
-            en: <>Permanently delete <strong>{items.toLocaleString()} {items === 1 ? 'item' : 'items'}</strong>{stats !== null ? <> ({stats.files.toLocaleString()} {stats.files === 1 ? 'file' : 'files'}, <strong>{formatBytes(stats.bytes)}</strong>)</> : null}.</>,
+            ko: <>항목 <strong>{items.toLocaleString()}개</strong>{notes > 0 ? <>와 노트 <strong>{notes.toLocaleString()}개</strong></> : null}{fileSize}를 영구히 지웁니다.</>,
+            en: <>Permanently delete <strong>{items.toLocaleString()} {items === 1 ? 'item' : 'items'}</strong>{notes > 0 ? <> and <strong>{notes.toLocaleString()} {notes === 1 ? 'note' : 'notes'}</strong></> : null}{fileSize}.</>,
           })}</p>
           <p>{t('지운 뒤에는 복원할 수 없습니다.')}</p>
         </ConfirmDialog>

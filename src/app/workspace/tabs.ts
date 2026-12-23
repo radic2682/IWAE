@@ -182,9 +182,9 @@ export function mapPanes(panes: PanesState, map: (state: TabsState, pane: PaneId
   return Object.fromEntries(Object.entries(panes).map(([pane, state]) => [pane, map(state, pane)]))
 }
 
-/** 칸 번호(0 부터)를 사람에게 보일 이름으로: 「1번」 */
+/** 칸 번호(0 부터)를 사람에게 보일 이름으로: 「0번」. 칸 머리·`q` 번호와 같은 수다 */
 export function paneLabel(index: number): string {
-  return t('{n}번', { n: index + 1 })
+  return t('{n}번', { n: index })
 }
 
 /** 칸 차례(order)에서 pane 의 다음 칸(끝이면 처음). 칸이 하나뿐이면 자기 자신 */

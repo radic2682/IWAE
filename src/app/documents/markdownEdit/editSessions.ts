@@ -56,6 +56,12 @@ export function createMarkdownSession(vaultRoot: string, path: string, disk: Mar
   return entry
 }
 
+/** 이 파일을 지금 고치는 칸의 글(아직 저장 전인 것까지). 고치는 세션이 없으면 null */
+export function markdownSessionText(vaultRoot: string, path: string): string | null {
+  const entry = [...live].reverse().find((item) => item.vaultRoot === vaultRoot && item.path === path)
+  return entry === undefined ? null : entry.session.text()
+}
+
 /** 맡아 둔 세션을 이어받는다. 없으면 null */
 export function claimMarkdownSession(vaultRoot: string, path: string): MarkdownSessionEntry | null {
   const entry = [...parked].reverse().find((item) => item.vaultRoot === vaultRoot && item.path === path)

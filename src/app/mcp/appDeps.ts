@@ -249,8 +249,11 @@ export function buildMcpAppDeps(input: McpAppInput): McpAppDeps {
       return { paneCount: after.length, activePane: after.indexOf(active) }
     },
     goto: async ({ docId, page, quote, flash, pane }) => {
-      const doc = input.shownLibrary.find((item) => item.docId === docId)
-      if (doc === undefined) throw new Error(`doc_id not found: ${docId}`)
+      if (input.shownLibrary.every((item) => item.docId !== docId)) {
+        // Markdown·글 문서는 쪽이 하나라 열기만 한다
+        await openDocument(docId, pane === undefined ? {} : { pane })
+        return { flashed: false }
+      }
       if (pane !== undefined && pane !== 'active') await openDocument(docId, { pane, page })
       else input.jump(docId, page)
       if (!flash || quote === undefined || quote.trim() === '') return { flashed: false }
@@ -306,7 +309,7 @@ export function buildMcpAppDeps(input: McpAppInput): McpAppDeps {
     removeBookmark: (id) => input.bookmarks.remove(id),
     restoreBookmarks: (list) => {
       for (const bookmark of list) {
-        if (input.bookmarks.list.some((item) => item.id === bookmark.id)) continue
+        // 목록(input.bookmarks.list)은 요청 때의 사본이라 방금 뺀 것도 남아 있다. addPin 은 지금 목록을 보고 같은 자리면 더하지 않는다
         const id = input.bookmarks.addPin(bookmark.docId, bookmark.page, bookmark.y ?? 0, bookmark.title)
         if (bookmark.emoji !== undefined) input.bookmarks.updatePin(id, { emoji: bookmark.emoji })
       }

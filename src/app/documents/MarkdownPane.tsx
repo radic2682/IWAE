@@ -7,6 +7,7 @@ import { getHighlightColors } from './highlightColorStyle'
 import { t, useLocale } from '../../i18n'
 import { shortcutText } from '../../core/shortcutRegistry'
 import { startInternalDrag } from '../../core/internalDrag'
+import { CANVAS_ENABLED } from '../../core/features'
 import {
   useCallback,
   useEffect,
@@ -30,7 +31,7 @@ import { addMemoRef, insertBlock, memoBlock, memoNoteTitleOf, type MemoNote, typ
 import type { MemoContent } from '../../pdf/MemoEditor'
 import { flushPaneLinks, registerPaneLinks, type LinkItem, type PaneLinkSnapshot } from '../workspace/workspaceLinks'
 import { sourceTargetItems } from '../workspace/sourceLinkItems'
-import { getAttachRequest, setAttachRequest, useMemoHoverReporter, usePaneChannel, usePointSignalReceiver, usePublishRoutedMemoDraft, useRevealMemo, useWorkspaceLink, announceNoOpenNote } from '../workspace/workspaceContext'
+import { getAttachRequest, setAttachRequest, useMemoHoverReporter, usePaneChannel, usePointSignalReceiver, usePublishRoutedMemoDraft, useRevealMemo, useWorkspaceLink, announceNoOpenNote, noteVisibleFor } from '../workspace/workspaceContext'
 import { createFlowHighlight } from '../../core/flowHighlight'
 import { updatePersistentPdfHighlight, REGION_SNAPSHOT_LIMIT } from '../../pdf/persistentHighlight'
 import type { PersistentPdfHighlight, PersistentPdfHighlightPatch } from '../../pdf/persistentHighlight'
@@ -132,7 +133,7 @@ interface MarkdownPaneProps {
   /** 깨끗이 보기: 내가 단 표시(형광펜·메모 칠·박스 메모·쓴 글·책갈피)를 감춘다 */
   readonly clean?: boolean
   /** 본문에 칠한 검색 자리들(왼쪽 바 검색 목록). 처음 자리는 지금 보는 곳부터 */
-  readonly onSearchHits?: (hits: readonly MarkdownSearchHit[], startIndex: number) => void
+  readonly onSearchHits?: (hits: readonly MarkdownSearchHit[], startIndex: number, queryChanged: boolean) => void
   /** 이 검색 자리(0 부터)로 가라 */
   readonly searchJump?: { readonly index: number; readonly nonce: number } | null
   /** 화면 나누기에서 주 칸인가(검색 목록·읽던 자리는 주 칸만). 기본은 주 칸 */
@@ -548,15 +549,17 @@ export function MarkdownPane({
     [activeHighlights, html],
   )
   // 검색어를 칠 때마다 본문 전체를 다시 파싱하지 않게 150ms 쉬었다가 반영한다(비우면 바로, 처음 값도 바로)
-  const [shownQuery, setShownQuery] = useState(searchQuery)
+  // 문서가 바뀌면 그 문서의 검색어를 바로 쓴다(앞 문서의 검색어로 칠하지 않게)
+  const [shown, setShown] = useState({ path, query: searchQuery })
+  const shownQuery = shown.path === path ? shown.query : searchQuery
   useEffect(() => {
     if (searchQuery.trim() === '') {
-      setShownQuery(searchQuery)
+      setShown({ path, query: searchQuery })
       return undefined
     }
-    const timer = window.setTimeout(() => setShownQuery(searchQuery), 150)
+    const timer = window.setTimeout(() => setShown({ path, query: searchQuery }), 150)
     return () => window.clearTimeout(timer)
-  }, [searchQuery])
+  }, [path, searchQuery])
   const search = useMemo(
     () => highlightMarkdownSearch(highlightedHtml, shownQuery),
     [highlightedHtml, shownQuery],
@@ -760,6 +763,22 @@ export function MarkdownPane({
     const name = workspace.memoNoteTitleOf?.(notePath) ?? memoNoteTitleOf(notePath)
     announceAction(shortcut === undefined ? t('캡처를 「{note}」 노트에 넣었습니다', { note: name }) : t('캡처를 「{note}」 노트에 넣었습니다. {keys} 키로 노트를 엽니다', { note: name, keys: shortcut }))
   }
+  /** 이미 있는 메모를 노트에서 보인다. 어느 노트에도 없으면 같은 색 창의 노트(없으면 옆에 열어) 끝에 넣는다 */
+  const showInNote = (highlightId: string) => {
+    if (noteApi === null) return
+    if (noteApi.notesOf(highlightId).length > 0) {
+      revealMemo(highlightId)
+      return
+    }
+    const add = (notePath: string) => {
+      noteApi.updateNoteAt(notePath, (note) => insertBlock(note, memoBlock(highlightId), note.blocks.length))
+      notifyMemoArrival(workspace, paneId, notePath, 'memo', null)
+      revealMemo(highlightId)
+    }
+    const routed = workspace.memoNoteTargetFor(paneId)
+    if (routed !== null) add(routed)
+    else void workspace.openNoteBeside(paneId).then((notePath) => { if (notePath !== null) add(notePath) })
+  }
   const cancelRoutedDraft = () => {
     setDraftMemo(null)
     setDraftNotePath(null)
@@ -917,7 +936,22 @@ export function MarkdownPane({
         const offsets = rangeOffsets(root, selection.getRangeAt(0))
         if (offsets !== null) {
           const charRange: [number, number] = [offsets.startOffset, offsets.endOffset]
-          routeDraft(createFlowHighlight(path, { rects: rectsOf(charRange), charRange, quote: offsets.quote }, defaultHighlightColorId(getHighlightColors())))
+          // 이미 메모를 단 글과 겹치면 새로 칠하지 않는다(PDF 와 같다): 그 메모를 노트에서 보인다
+          const existing = boxHighlights.find((item) => item.anchor.docId === path && item.kind !== 'region'
+            && item.anchor.charRange[0] < charRange[1] && charRange[0] < item.anchor.charRange[1])
+          if (existing === undefined) {
+            routeDraft(createFlowHighlight(path, { rects: rectsOf(charRange), charRange, quote: offsets.quote }, defaultHighlightColorId(getHighlightColors())))
+          } else if (!noteVisibleFor(workspace, paneId, paneChannel, existing.id)) {
+            // 고르기만 해서는 노트를 열지 않는다(고른 글은 그대로 둔다)
+            announceNoOpenNote(path)
+          } else {
+            setDraftMemo(null)
+            selection.removeAllRanges()
+            setAction(null)
+            setTranslationState({ status: 'idle' })
+            showInNote(existing.id)
+            return
+          }
         }
       }
     }
@@ -963,7 +997,7 @@ export function MarkdownPane({
     })
     setTranslationState({ status: 'idle' })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routeDraft 는 렌더마다 새로 만들어지지만 workspace·paneId 만 읽는다
-  }, [boxHighlights, eraseHighlights, highlightColor, interactionMode, noteApi, onBoxHighlightCreated, onPersistentHighlightCreated, paneId, path, rectsOf, sourceFileId, sourceHash, title, workspace])
+  }, [boxHighlights, eraseHighlights, highlightColor, interactionMode, noteApi, onBoxHighlightCreated, onPersistentHighlightCreated, paneChannel, paneId, path, rectsOf, revealMemo, sourceFileId, sourceHash, title, workspace])
 
   const finishLasso = useCallback((clientX: number, clientY: number) => {
     const root = articleRef.current
@@ -1148,9 +1182,13 @@ export function MarkdownPane({
   }, [jumpRequest, onJumpHandled, path])
 
   // ---------- 검색(왼쪽 바 목록): 칠한 자리를 모아 알리고, 고른 자리로 간다 ----------
+  const searchedRef = useRef({ path, query: shownQuery })
   useLayoutEffect(() => {
     const article = articleRef.current
+    const before = searchedRef.current
+    searchedRef.current = { path, query: shownQuery }
     if (article === null || onSearchHits === undefined || !primary) return
+    const queryChanged = before.path === path && before.query !== shownQuery
     const marks = [...article.querySelectorAll<HTMLElement>('mark.markdown-search-hit')]
     const hits = marks.map((mark, index) => {
       const block = mark.closest('p, li, td, th, h1, h2, h3, h4, h5, h6, pre, blockquote') ?? mark.parentElement
@@ -1168,7 +1206,7 @@ export function MarkdownPane({
     // 지금 보는 자리부터: 화면 위쪽 이후의 첫 자리, 없으면 처음(끝까지 가면 앞으로)
     const top = article.getBoundingClientRect().top
     const startIndex = marks.findIndex((mark) => mark.getBoundingClientRect().top >= top)
-    onSearchHits(hits, hits.length === 0 ? -1 : startIndex < 0 ? 0 : startIndex)
+    onSearchHits(hits, hits.length === 0 ? -1 : startIndex < 0 ? 0 : startIndex, queryChanged)
     // 그린 HTML 이 바뀔 때만
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.html])
@@ -1229,27 +1267,30 @@ export function MarkdownPane({
   const restoredRef = useRef<string | null>(null)
   useLayoutEffect(() => {
     const article = articleRef.current
-    if (article === null || restoredRef.current === path || !primary) return
+    if (article === null || restoredRef.current === path) return
     restoredRef.current = path
+    // 같은 칸을 다시 쓰므로 앞 문서의 굴림이 남는다: 먼저 맨 위로
+    article.scrollTop = 0
+    if (!primary) return
     try {
       const saved = (JSON.parse(window.localStorage.getItem(positionKey) ?? '{}') as Record<string, number>)[path]
       if (typeof saved === 'number' && saved > 0) article.scrollTop = saved * Math.max(article.scrollHeight - article.clientHeight, 0)
     } catch { /* 처음부터 */ }
   }, [path, search.html])
-  const savePositionRef = useRef<number | null>(null)
+  const savePositionRef = useRef<{ readonly path: string; readonly timer: number } | null>(null)
   const savePosition = () => {
-    if (!primary) return
-    if (savePositionRef.current !== null) window.clearTimeout(savePositionRef.current)
-    savePositionRef.current = window.setTimeout(() => {
-      const article = articleRef.current
-      if (article === null) return
-      const ratio = article.scrollTop / Math.max(article.scrollHeight - article.clientHeight, 1)
+    const article = articleRef.current
+    if (!primary || article === null) return
+    // 비율은 굴린 그때 잰다(기다리는 사이 이 칸이 다른 문서를 그릴 수 있다). 다른 문서의 기다리는 저장은 거두지 않는다
+    const ratio = article.scrollTop / Math.max(article.scrollHeight - article.clientHeight, 1)
+    if (savePositionRef.current?.path === path) window.clearTimeout(savePositionRef.current.timer)
+    savePositionRef.current = { path, timer: window.setTimeout(() => {
       try {
         const all = JSON.parse(window.localStorage.getItem(positionKey) ?? '{}') as Record<string, number>
         all[path] = Math.round(ratio * 10000) / 10000
         window.localStorage.setItem(positionKey, JSON.stringify(all))
       } catch { /* 이번 실행에만 */ }
-    }, 400)
+    }, 400) }
   }
   // 스크롤바 끌기·누르기(PDF 와 같은 막대)
   const scrollbarRef = useRef<HTMLDivElement | null>(null)
@@ -1495,6 +1536,8 @@ export function MarkdownPane({
         onOverlayRemove={onOverlayRemove}
         onModeChange={(mode) => onInteractionModeChange?.(mode)}
         draftMemo={draftMemo}
+        paintMarks={activeHighlights}
+        onPaintRemoved={onPersistentHighlightRemoved}
       />
       {scrollBox.width > scrollBox.clientW + 1 ? (
         // 종이가 창보다 넓을 때만: 세로 막대와 같은 모양의 가로 막대(끌면 옆으로 굴러간다)
@@ -1745,7 +1788,8 @@ export function MarkdownPane({
                 {t('문서 검색')}
               </button>
             )}
-            <button
+            {/* 받는 곳이 캔버스뿐이라 캔버스를 끄면 단추도 뺀다 */}
+            {!CANVAS_ENABLED ? null : <button
               type="button"
               className="selection-action"
               aria-label={t('선택 내용을 노트로 끌기')}
@@ -1759,7 +1803,7 @@ export function MarkdownPane({
               }}
             >
               {t('노트로 끌기')}
-            </button>
+            </button>}
             {onTranslateSelection === undefined ? null : (
               <button
                 type="button"

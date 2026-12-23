@@ -5,9 +5,10 @@ import { documentFormatOf, isFlowDocumentPath, isOpenableDocumentPath, isPdfPath
 import { isFlowVaultEntry } from '../core/vaultIndex'
 import { clearUndo, redo as redoChange, undo as undoChange } from './undoStack'
 import type { PaletteCommand } from './CommandPalette'
-import { PREFIX_KEY_ID, comboText, effectiveKeys, getShortcutDef, getShortcutOverrides, shortcutText, withBinding } from '../core/shortcutRegistry'
+import { PREFIX_KEY_ID, comboText, effectiveKeys, getShortcutDef, setVaultPrefixKey, shortcutText } from '../core/shortcutRegistry'
 import { parseKeysConf } from '../core/keysConf'
 import { APP_COMMAND_EVENT } from '../ui/documentContextMenu'
+import { modalDialogOpen } from '../ui/modalOpen'
 import { CANVAS_ENABLED, SPLIT_PANES_ENABLED } from '../core/features'
 import { onOpenFiles, openDefaultAppsSettings, takeOpenFiles } from '../bridge/openFiles'
 import { type DropZone, type TreeDropPlace } from './dropZone'
@@ -139,7 +140,7 @@ import { isPaneDragPress, startPaneDrag } from './workspace/paneDrag'
 import { MAX_PANES, leaves, swapLeaves, unzoomedPaneSize, type LayoutNode, type Size, type SplitDir, type SplitRefusal } from '../core/layoutTree'
 import { channelOf, cyclePaneChannel, type Channel, type PaneChannel, type PaneChannels } from './workspace/workspaceChannels'
 import { setAppPref, useAppPrefs } from './appPrefs'
-import { PaneIdContext, WorkspaceContext, type WorkspaceLink } from './workspace/workspaceContext'
+import { PaneIdContext, WorkspaceContext, getAttachRequest, setAttachRequest, type WorkspaceLink } from './workspace/workspaceContext'
 import { emitPointSignal, subscribePointSignal, type DeliveredSignal, type PointTarget } from './workspace/workspaceSignal'
 import { activeKindOf, isNoteSurface, memoNoteTargetFor, memoNoteTargetPaneFor,needForMemo, needForPlace, resolvePointSignal, visibleNotePathsIn } from './workspace/workspaceRouting'
 import { TopBar, type SidebarMode } from './TopBar'
@@ -205,6 +206,8 @@ import { ExternalLinkConfirm } from './ExternalLinkConfirm'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GithubChangesDialog, GithubImportDialog, GithubVersionsDialog } from './sidebar/GithubDialogs'
 import { githubCheckout, githubClone, githubFetch, githubList, githubPull, githubRefs, type GithubSource } from '../bridge/github'
+import { convertedPdfNames } from '../core/documentDrop'
+import { findTextRange } from '../core/canvasOps'
 import { isPowerPointPath, officeToPdf } from '../bridge/office'
 import { isMacPlatform } from '../core/platform'
 import { BibliographyDialog } from './sidebar/BibliographyDialog'
@@ -662,6 +665,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   /** 끌어 온 PowerPoint: PDF 로 바꿔 넣을지 묻는 중 */
   const [pendingSlides, setPendingSlides] = useState<{ paths: readonly string[]; folderPath: string; place?: TreeDropPlace } | null>(null)
   const [convertingSlides, setConvertingSlides] = useState(false)
+  /** 바꾸는 중인 PDF(임시 자리) → 원래 PowerPoint 파일. 「가져온 원본」에 곧 지워질 임시 파일이 아니라 원래 파일을 적는다 */
+  const convertedFromRef = useRef(new Map<string, string>())
   const convertSlides = async (request: { paths: readonly string[]; folderPath: string; place?: TreeDropPlace }) => {
     if (vault === null) {
       announceAction(t('먼저 Vault를 여세요'))
@@ -672,24 +677,28 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const { remove } = await import('@tauri-apps/plugin-fs')
     const converted: string[] = []
     const failures: string[] = []
-    for (const path of request.paths) {
-      const name = (path.split(/[\\/]/u).at(-1) ?? 'slides').replace(/\.pptx?$/iu, '.pdf')
+    for (const { path, name } of convertedPdfNames(request.paths)) {
       // Vault 안 임시 자리에서 만든 뒤 고른 폴더로 복사하고 지운다(앱은 Vault 밖에 쓰지 못한다)
       const target = await join(vault.root, '.iwae', 'cache', 'converted', name)
       announceAction(t('PDF로 바꾸는 중: {name}', { name }))
       try {
         await officeToPdf(path, target)
         converted.push(target)
+        convertedFromRef.current.set(target, path)
       } catch (cause) {
         failures.push(`${name}: ${errorText(cause)}`)
       }
     }
-    if (converted.length > 0) await importPdfsAt(converted, request.folderPath, request.place)
-    for (const target of converted) await remove(target).catch(() => undefined)
+    // 넣지 못한 것은 importPdfsAt 이 까닭을 알린다. 여기서는 실제로 들어간 수만 센다
+    const imported = converted.length > 0 ? await importPdfsAt(converted, request.folderPath, request.place) ?? [] : []
+    for (const target of converted) {
+      convertedFromRef.current.delete(target)
+      await remove(target).catch(() => undefined)
+    }
     setConvertingSlides(false)
     setPendingSlides(null)
     if (failures.length > 0) announceAction(failures.join(' · '))
-    else if (converted.length > 0) announceAction(t('PowerPoint {count}개를 PDF로 바꿔 넣었습니다', { count: converted.length }))
+    else if (imported.length > 0) announceAction(t('PowerPoint {count}개를 PDF로 바꿔 넣었습니다', { count: imported.length }))
   }
   /** 칸 위에 놓은 PDF 를 그 칸에 여는 일(focusPane 아래에서 채운다) */
   const openDroppedPdfsRef = useRef<(paths: readonly string[], pane: string | null) => void>(() => undefined)
@@ -879,6 +888,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const markdown = shownLibrary.some((item) => item.docId === doc.docId) ? null : markdownNodeById(doc.docId)
     return markdown !== null ? openMarkdown(markdown, openTab) : openDocument(doc, openTab)
   }
+  /** 여는 쪽이 null 을 돌려줬을 때 정말 실패인가: Vault 의 PDF 만 그렇다(Markdown 은 PDF 화면이 없으면 성공해도 null) */
+  const versionPdfFailed = (docId: string) => vault !== null && shownLibrary.some((item) => item.docId === docId)
   /** 탭 하나를 같은 자리에서 다른 판으로 바꾼다(묶음의 기본 판은 건드리지 않는다) */
   const switchTabVersion = async (tabId: string, docId: string) => {
     const doc = shownLibrary.find((item) => item.docId === docId) ?? markdownDocById(docId)
@@ -889,6 +900,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const oldDocId = oldTab === undefined ? null : tabDocId(oldTab)
     const fromPage = pane !== undefined && docControllersRef.current[pane]?.docId === oldDocId ? getDocView(pane)?.page ?? null : null
     const meta = await openAnyDocument(doc, false)
+    // 열지 못했으면(파일이 없음 · 암호 취소) 보던 탭을 그대로 둔다. 까닭은 여는 쪽이 알린다
+    if (meta === null && versionPdfFailed(docId)) return
     // 새 판에서 같은 절(목차 제목)로, 없으면 같은 쪽으로
     if (fromPage !== null && oldDocId !== null && meta !== null && meta !== undefined) {
       const [fromOutline, toOutline] = await Promise.all([
@@ -909,6 +922,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const oldDocId = oldTab === undefined ? null : tabDocId(oldTab)
     const fromPage = docControllersRef.current[pane]?.docId === oldDocId ? getDocView(pane)?.page ?? null : null
     const meta = await openAnyDocument(doc, false)
+    if (meta === null && versionPdfFailed(docId)) return
     if (fromPage !== null && oldDocId !== null && meta !== null && meta !== undefined) {
       const [fromOutline, toOutline] = await Promise.all([pdfOutline(oldDocId).catch(() => []), pdfOutline(docId).catch(() => [])])
       pendingDocPageRef.current = { docId, page: matchVersionPage(fromOutline, fromPage - 1, toOutline, meta.pageCount) + 1 }
@@ -943,7 +957,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   }
   const docSourcesRef = useRef(docSources)
   docSourcesRef.current = docSources
-  recordImportedSourceRef.current = (docId, path) => { docSources.add(docId, { label: t('가져온 원본'), target: path }) }
+  recordImportedSourceRef.current = (docId, path) => { docSources.add(docId, { label: t('가져온 원본'), target: convertedFromRef.current.get(path) ?? path }) }
   const [sourcesDocId, setSourcesDocId] = useState<string | null>(null)
   const openDocSource = (source: DocSource) => {
     if (sourceTargetKind(source.target) === 'url') {
@@ -1079,10 +1093,12 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   // 창을 닫을 때 쓰던 번역 모델을 내린다(닫기 갈고리는 한 번만 걸려 최신 함수를 ref 로 부른다)
   const releaseTranslationModelRef = useRef(translation.releaseLocalModel)
   releaseTranslationModelRef.current = translation.releaseLocalModel
+  // 업데이트 설치는 앱을 바로 끝낸다. 창을 닫을 때와 같은 저장을 먼저 끝내게 한다(아래에서 채운다)
+  const flushBeforeInstallRef = useRef<() => Promise<void>>(flushCanvasSaves)
   const updater = useUpdater({
     // 업데이트 확인·내려받기는 메인 창만 한다(창마다 하면 알림과 내려받기가 겹친다)
     autoStart: isMainWindow && !initializing && (injected || vault !== null),
-    flushBeforeInstall: flushCanvasSaves,
+    flushBeforeInstall: () => flushBeforeInstallRef.current(),
   })
   const closeNoteTabSafely = useCallback((id: string) => {
     void runAfterCanvasFlush(id, flushCanvasSaves, () => {
@@ -1169,6 +1185,21 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     // 번역용 로컬 모델(Ollama)도 메모리에서 내린다
     await releaseTranslationModelRef.current()
     return undefined
+  }
+  // 설치 전 저장: 이 창의 노트·세션을 쓰고, 메인 창이면 다른 창도 저장하며 닫게 한 뒤 돌려받은 탭까지 세션에 쓴다. 저장하지 못하면 설치하지 않는다(오류가 업데이트 칸에 보인다)
+  flushBeforeInstallRef.current = async () => {
+    await flushCanvasSaves()
+    if (isDetachedWindow) await sendTabsBackRef.current()
+    else await flushSessionRef.current()
+    if (!isMainWindow) {
+      // 다른 창에서 눌렀으면 창들을 닫지 않는다(이 창까지 닫혀 설치가 멈춘다). 메인 창이 미뤄 둔 저장을 끝낼 틈만 준다
+      await new Promise((resolve) => window.setTimeout(resolve, 1500))
+      return
+    }
+    if (await closeSecondaryWindows() > 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, 400))
+      await flushSessionRef.current()
+    }
   }
   useEffect(() => {
     let unlisten: (() => void) | undefined
@@ -1266,7 +1297,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     goTo: () => window.dispatchEvent(new CustomEvent('iwae:goto')),
     print: () => window.dispatchEvent(new CustomEvent('iwae:print')),
     openSettings: () => { setSettingsSection(undefined); setSettingsOpen(true) },
-    toggleSinglePane: () => { if (SPLIT_PANES_ENABLED) toggleSinglePaneRef.current() },
+    toggleSinglePane: () => { if (SPLIT_PANES_ENABLED && !isDetachedWindow) toggleSinglePaneRef.current() },
     toggleNoteBeside: () => { if (vault !== null) toggleNoteBeside() },
     // 형광펜·메모·박스 메모·그림·노트 블록 되돌리기. 글 칸 안에서는 브라우저의 글자 되돌리기가 먼저다.
     // 예전 캔버스 노트가 열려 있으면 그쪽 기록을 쓴다(NoteCanvas)
@@ -1278,8 +1309,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       if (hasShortcutCanvas()) return
       if (!redoChange()) announceAction(t('다시 할 것이 없습니다'))
     },
-    commandPalette: () => { setPaletteInitial(''); setPaletteOpen((open) => !open) },
-    showShortcuts: () => setShortcutsOpen((open) => !open),
+    // 다른 모달 위에는 열지 않는다(열려 있던 자기 자신을 닫는 것은 된다)
+    commandPalette: () => { if (!paletteOpen && modalDialogOpen()) return; setPaletteInitial(''); setPaletteOpen(!paletteOpen) },
+    showShortcuts: () => { if (!shortcutsOpen && modalDialogOpen()) return; setShortcutsOpen(!shortcutsOpen) },
     // 마지막으로 만진 문서 칸(PDF·Markdown)의 확대. 옛 캔버스 노트는 NoteCanvas 가 따로 받는다
     zoomIn: () => { if (!hasShortcutCanvas()) window.dispatchEvent(new CustomEvent('iwae:zoom', { detail: 'in' })) },
     zoomOut: () => { if (!hasShortcutCanvas()) window.dispatchEvent(new CustomEvent('iwae:zoom', { detail: 'out' })) },
@@ -1380,7 +1412,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       { id: 'print', kind: 'action', label: t('인쇄'), shortcut: shortcutText('print'), keywords: 'print', run: act('print') },
       { id: 'shortcuts', kind: 'action', label: t('단축키 보기'), shortcut: shortcutText('showShortcuts'), keywords: 'keyboard shortcuts help', run: act('showShortcuts') },
       { id: 'theme', kind: 'action', label: theme.resolvedTheme === 'dark' ? t('밝은 화면으로') : t('어두운 화면으로'), keywords: 'theme dark light', run: () => theme.setPreference(theme.resolvedTheme === 'dark' ? 'light' : 'dark') },
-      ...(SPLIT_PANES_ENABLED ? [{ id: 'split', kind: 'action' as const, label: t('화면 나누기 바꾸기'), shortcut: shortcutText('toggleSinglePane'), keywords: 'split pane', run: act('toggleSinglePane') }] : []),
+      ...(SPLIT_PANES_ENABLED && !isDetachedWindow ? [{ id: 'split', kind: 'action' as const, label: t('화면 나누기 바꾸기'), shortcut: shortcutText('toggleSinglePane'), keywords: 'split pane', run: act('toggleSinglePane') }] : []),
       ...(activePdfDoc === null ? [] : [{ id: 'margin-writing', kind: 'action' as const, label: pdfViewPrefs.marginWriting === true ? t('여백 필기 끄기') : t('여백 필기 켜기'), keywords: 'margin writing notes sides 여백 필기 메모 좌우', run: () => updatePdfViewPrefs({ ...pdfViewPrefs, marginWriting: pdfViewPrefs.marginWriting !== true }) }]),
       ...(activeMarkdownPath === null ? [] : [{ id: 'margin-writing-md', kind: 'action' as const, label: pdfViewPrefs.markdownMarginWriting === true ? t('여백 필기 끄기') : t('여백 필기 켜기'), keywords: 'margin writing notes sides 여백 필기 메모 좌우', run: () => updatePdfViewPrefs({ ...pdfViewPrefs, markdownMarginWriting: pdfViewPrefs.markdownMarginWriting !== true }) }]),
       ...(activePdfDoc === null ? [] : pdfToolPaletteCommands(activePdfDoc.docId)),
@@ -1442,8 +1474,6 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     [vault],
   )
   const pdfHighlights = usePdfHighlights(pdfHighlightStorage)
-  // 설정 창의 「형광펜 색」이 색을 지울 때 몇 개가 영향받는지 알려 주려고 색별 개수를 넘긴다
-  useEffect(() => { setHighlightColorUsage(countByHighlightColor(pdfHighlights.highlights)) }, [pdfHighlights.highlights])
   // MCP memo_* 도구(Claude 가 PDF 에 형광펜 메모를 만들고 고친다)
   const markdownHighlightStorage = useMemo(
     () => vault === null
@@ -1452,6 +1482,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     [vault],
   )
   const markdownHighlights = useMarkdownHighlights(markdownHighlightStorage)
+  // 설정 창의 「형광펜 색」이 색을 지울 때 몇 개가 영향받는지 알려 주려고 색별 개수를 넘긴다(PDF·Markdown 함께)
+  useEffect(() => { setHighlightColorUsage(countByHighlightColor([...pdfHighlights.highlights, ...markdownHighlights.highlights])) }, [pdfHighlights.highlights, markdownHighlights.highlights])
   // 캔버스 블록이 어느 메모에 이어졌는지 알아내는 데 쓰는 형광펜(메모)들. Markdown 메모도 같은 저장소에 있다(anchor.docId 가 파일 경로)
   const canvasHighlights: readonly PointableHighlight[] = pdfHighlights.highlights
   const pdfBookmarkStorage = useMemo(
@@ -2052,22 +2084,26 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const prefixApiRef = useRef<{ readonly startConfirm: () => void }>({ startConfirm: () => undefined })
   /** 접두키 칩의 y/n 이 무엇을 묻는가: 화면 닫기(&) · 앱 닫기(마지막 앱 창의 detach) */
   const confirmKindRef = useRef<'kill-window' | 'quit'>('kill-window')
+  /** 물었을 때의 화면. 답하기 전에 다른 화면으로 옮겼으면 닫지 않는다 */
+  const confirmScreenRef = useRef<string | null>(null)
   // .iwae/keys.conf: bind-key · unbind-key · set prefix. Vault 를 열 때와 source-file 때 읽는다(파일 감시는 하지 않는다)
   const [keyBindings, setKeyBindings] = useState<Readonly<Record<string, string>>>({})
   /** keys.conf 를 읽어 본 Vault(null = Vault 없음)와 거기서 접두키를 정했는가. 첫 실행 「접두키 고르기」 창이 이것을 기다린다 */
   const [keysConfPrefix, setKeysConfPrefix] = useState<{ readonly root: string | null; readonly sets: boolean } | null>(null)
   const loadKeysConf = useCallback(async (): Promise<CommandResult & { readonly found: boolean }> => {
-    if (vault === null) { setKeyBindings({}); setKeysConfPrefix({ root: null, sets: false }); return { ok: false, found: false, message: t('Vault를 연 뒤에 쓸 수 있습니다') } }
+    if (vault === null) { setKeyBindings({}); setVaultPrefixKey(null); setKeysConfPrefix({ root: null, sets: false }); return { ok: false, found: false, message: t('Vault를 연 뒤에 쓸 수 있습니다') } }
     try {
       const { readKeysConf } = await import('../bridge/vault')
       const text = await readKeysConf(vault)
       const conf = parseKeysConf(text ?? '')
       setKeyBindings(conf.bindings)
+      setVaultPrefixKey(conf.prefix)
       setKeysConfPrefix({ root: vault.root, sets: conf.prefix !== null })
-      if (conf.prefix !== null) setAppPref('shortcuts', withBinding(getShortcutOverrides(), PREFIX_KEY_ID, conf.prefix))
       if (conf.errors.length > 0) return { ok: false, found: true, message: t('keys.conf를 일부 건너뛰었습니다: {line}', { line: conf.errors[0]! }) }
       return { ok: true, found: text !== null, message: text === null ? t('keys.conf가 없습니다') : t('keys.conf를 읽었습니다') }
     } catch {
+      setKeyBindings({})
+      setVaultPrefixKey(null)
       setKeysConfPrefix({ root: vault.root, sets: false })
       return { ok: false, found: false, message: t('keys.conf를 읽지 못했습니다') }
     }
@@ -2143,7 +2179,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     // `:` 명령줄은 명령 팔레트가 `:` 와 미리 채울 글로 열린 것이다(아래 상태 줄은 없앴다)
     promptCommand: (prefill) => { setPaletteInitial(`:${prefill}`); setPaletteOpen(true) },
     openTranslator: () => openTranslator(),
-    confirmKillWindow: () => { confirmKindRef.current = 'kill-window'; prefixApiRef.current.startConfirm() },
+    confirmKillWindow: () => { confirmKindRef.current = 'kill-window'; confirmScreenRef.current = commandModelRef.current.screens.activeScreen; prefixApiRef.current.startConfirm() },
     newClient: (wanted) => openNewClient(wanted),
     detach: () => detachThisClient(),
     showSessionMenu: () => window.dispatchEvent(new CustomEvent('iwae:open-session-menu')),
@@ -2213,7 +2249,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const prefix = usePrefixMode({
     run: (line) => { void runWorkspaceLine(line) },
     announce: announceAction,
-    onConfirm: () => { if (confirmKindRef.current === 'quit') quitApp(); else void runWorkspaceLine('kill-window') },
+    onConfirm: () => { if (confirmKindRef.current === 'quit') quitApp(); else if (confirmScreenRef.current === commandModelRef.current.screens.activeScreen) void runWorkspaceLine('kill-window') },
     numbersOpen: paneNumbersOpen,
     onNumber: (index) => { setPaneNumbersOpen(false); void runWorkspaceLine(`select-pane -t ${index}`) },
     onCloseNumbers: () => setPaneNumbersOpen(false),
@@ -2681,17 +2717,18 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     if (senderChannel !== null) emitPointSignal({ from: activePaneId, channel: senderChannel, target: { kind: 'place', docId: location.docId, page: location.page }, reason: 'ai' })
     navigation.jump({ docId: location.docId, page: location.page })
     const pageIndex = location.page - 1
-    void pageTextIndex(location.docId, pageIndex).then((index) => {
+    // 아직 열지 않은 문서는 쪽 글을 읽을 수 없다: 먼저 읽어 둔다
+    void loadPdfById(location.docId).catch(() => undefined).then(() => pageTextIndex(location.docId, pageIndex)).then((index) => {
       let range: [number, number] | null = null
       if (typeof location.charStart === 'number' && typeof location.charEnd === 'number' && location.charEnd > location.charStart) {
         range = [location.charStart, location.charEnd]
       } else if (location.quote) {
-        const at = index.text.indexOf(location.quote)
-        if (at >= 0) range = [at, at + location.quote.length]
+        // 줄바꿈·공백이 달라도 찾는다(없으면 던진다: 표시 없이 쪽만 보인다)
+        range = findTextRange(index, location.quote)
       }
       if (range !== null) pointAt(buildAnchor(location.docId, pageIndex, index, range[0], range[1]), location.message ?? location.quote)
     }).catch(() => undefined)
-  }, [activePaneId, pointAt, docTitles, navigation, openMarkdown, searchRecords])
+  }, [activePaneId, pointAt, docTitles, loadPdfById, navigation, openMarkdown, searchRecords])
   /** PDF 도구 화면(대상 문서·펼친 도구). 있으면 그 문서를 보이던 PDF 창 자리를 도구 화면이 대신한다. 쪽 편집도 도구 하나다 */
   const [pdfToolsTarget, setPdfToolsTarget] = useState<{ docId: string; tool?: PdfToolViewId } | null>(null)
   /** 왼쪽 바 「PDF 도구」 탭을 열고 그 도구를 펼친다(명령 팔레트·탭 메뉴·문서 우클릭 메뉴가 부른다). 쪽 편집만 PDF 창 자리를 쓴다 */
@@ -2727,15 +2764,21 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     setPdfToolJob({ docId, label: 'OCR 준비 중', done: 0, total: meta.pageCount })
     try {
       const pages: SearchablePdfPage[] = []
+      let failed = 0
+      let failure: unknown = null
+      let unread = 0
       for (let page = 0; page < meta.pageCount; page += 1) {
         const native = await pageTextIndex(docId, page).catch(() => null)
         setPdfToolJob({ docId, label: 'OCR 중', done: page + 1, total: meta.pageCount })
         if (native !== null && native.chars.some((char) => char.c.trim() !== '' && char.w > 0)) continue
-        const lines = await recognizePdfPageLines(docId, page, meta.pageSizes[page]?.[0] ?? 612).catch(() => [])
-        if (lines.length > 0) pages.push({ page, lines: lines.map((line) => ({ ...line })) })
+        const lines = await recognizePdfPageLines(docId, page, meta.pageSizes[page]?.[0] ?? 612).catch((cause: unknown) => { failed += 1; failure = cause; return [] })
+        if (lines.length === 0) unread += 1
+        else pages.push({ page, lines: lines.map((line) => ({ ...line })) })
       }
+      // 하나도 읽지 못했으면 「이미 글자가 있다」가 아니라 실패로 알린다(부른 쪽이 까닭을 보인다)
+      if (pages.length === 0 && failed > 0) throw failure instanceof Error ? failure : new Error(errorText(failure))
       if (pages.length === 0) {
-        const message = t('이 PDF는 이미 모든 쪽에 글자가 있습니다')
+        const message = unread > 0 ? t('OCR로 읽은 글자가 없습니다') : t('이 PDF는 이미 모든 쪽에 글자가 있습니다')
         announceAction(message)
         return message
       }
@@ -2749,8 +2792,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         : (inVault
           ? t('OCR 글자 {count}줄을 넣었습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다', { count: result.report.written })
           : t('OCR 글자 {count}줄을 넣었습니다. 원본은 앱 기록 폴더에 남아 있습니다', { count: result.report.written }))
-      announceAction(message)
-      return message
+      const full = failed > 0 ? `${message}. ${t('{count}쪽은 읽지 못했습니다', { count: failed })}` : message
+      announceAction(full)
+      return full
     } finally {
       setPdfToolJob({ docId, clear: true })
     }
@@ -2984,6 +3028,16 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   useEffect(() => {
     closedTabsRef.current = trackClosedTabs(closedTabsRef.current, `${vault?.root ?? ''}|${sessionEpoch}`, screensState.screens.flatMap((screen) => allPaneTabs(screen.panes)))
   })
+  // 「원문 추가」 를 누른 노트의 탭이 어느 화면에도 없거나 Vault 가 바뀌면 요청을 거둔다. 다음에 고른 글이 닫힌 노트로 들어가지 않게
+  const attachRootRef = useRef(vault?.root ?? null)
+  useEffect(() => {
+    const root = vault?.root ?? null
+    const moved = attachRootRef.current !== root
+    attachRootRef.current = root
+    const request = getAttachRequest()
+    if (request === null) return
+    if (moved || !screensState.screens.some((screen) => allPaneTabs(screen.panes).some((tab) => tab.id === request.path))) setAttachRequest(null)
+  }, [screensState, vault])
   const reopenClosedTab = () => {
     const { tab, rest } = takeClosedTab(closedTabsRef.current)
     closedTabsRef.current = rest
@@ -3933,8 +3987,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   /** 이 패널의 탭을 옮길 곳: 다른 칸들 + (칸이 상한 전까지) 이 칸 오른쪽에 새로 여는 칸 */
   const paneMoveTargets = (pane: PaneId) => {
     const targets = paneOrder.filter((target) => target !== pane)
-      .map((target) => ({ pane: target, label: t('{index}번 칸으로 이동', { index: paneOrder.indexOf(target) + 1 }) }))
-    if (paneCount < MAX_PANES) targets.push({ pane: NEW_PANE_TARGET, label: t('새 오른쪽 칸으로 이동') })
+      .map((target) => ({ pane: target, label: t('{index}번 칸으로 이동', { index: paneOrder.indexOf(target) }) }))
+    // 떠 있는 칸은 나누기 트리 밖이라 오른쪽에 새 칸을 만들 수 없다
+    if (paneCount < MAX_PANES && paneOrder.includes(pane)) targets.push({ pane: NEW_PANE_TARGET, label: t('새 오른쪽 칸으로 이동') })
     return targets
   }
   /** 판 묶음의 문서는 탭 이름을 「묶음 이름 판 이름」으로(같은 문서의 두 판이 열려도 구별된다) */
@@ -4303,10 +4358,10 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   // PDF 도구 화면이 대신할 창: 그 문서를 보이는 창(없으면 지금 문서 창)
   const pdfToolsPane: PaneId | null = pdfToolsTarget === null ? null
     : paneOrder.find((pane) => { const tab = activeTab(tabsOf(panes, pane)); return tab?.kind === 'pdf' && tabDocId(tab) === pdfToolsTarget.docId }) ?? docPaneId
-  // 다른 PDF 로 옮겨 가면 펼쳐 둔 도구는 접는다(쪽 편집 화면은 그 문서 것이라 둔다)
+  // 다른 PDF 로 옮겨 가면 펼쳐 둔 도구는 접는다(쪽 편집 화면은 그 문서 것이라 두고, 비교는 결과를 눌러 다른 버전으로 옮겨 다니므로 둔다)
   const activePdfDocId = activePdfDoc?.docId
   useEffect(() => {
-    setPdfToolsTarget((current) => (current === null || current.tool === 'pageEdit' || activePdfDocId === undefined || current.docId === activePdfDocId ? current : null))
+    setPdfToolsTarget((current) => (current === null || current.tool === 'pageEdit' || current.tool === 'compare' || activePdfDocId === undefined || current.docId === activePdfDocId ? current : null))
   }, [activePdfDocId])
   // 「PDF 도구」 탭이 다루는 문서: 도구를 연 문서(문서 우클릭 메뉴 등), 없으면 지금 보는 PDF
   const pdfToolsDoc = (pdfToolsTarget === null ? null : openedDocs.find((doc) => doc.docId === pdfToolsTarget.docId)) ?? activePdfDoc
@@ -4665,12 +4720,13 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
           onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
           sidebarMode={sidebarMode}
           onSidebarModeChange={(mode) => { setLibraryExpanded(false); setSidebarMode(mode) }}
+          searchShortcut={shortcutText('search')}
           appMenu={[
             activeDocumentTab?.kind === 'pdf' || activeDocumentTab?.kind === 'markdown'
-              ? [{ id: 'print', label: t('인쇄'), hint: 'Ctrl+P', onSelect: () => window.dispatchEvent(new CustomEvent('iwae:print')) }]
+              ? [{ id: 'print', label: t('인쇄'), hint: shortcutText('print'), onSelect: () => window.dispatchEvent(new CustomEvent('iwae:print')) }]
               : [],
             [
-              { id: 'new-window', label: t('새 창'), hint: 'Ctrl+Shift+N', onSelect: () => windowActionsRef.current.newWindow() },
+              { id: 'new-window', label: t('새 창'), hint: shortcutText('newWindow'), onSelect: () => windowActionsRef.current.newWindow() },
               ...(isDetachedWindow
                 ? [{ id: 'reattach', label: t('다시 붙이기'), onSelect: () => windowActionsRef.current.reattach() }]
                 : activeDocumentTab?.kind === 'pdf'
@@ -4695,7 +4751,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
             }],
             [
               { id: 'updates', label: t('업데이트 확인'), onSelect: () => { setSettingsSection('updates'); setSettingsOpen(true) } },
-              { id: 'settings', label: t('설정'), hint: 'Ctrl+,', onSelect: () => { setSettingsSection(undefined); setSettingsOpen(true) } },
+              { id: 'settings', label: t('설정'), hint: shortcutText('openSettings'), onSelect: () => { setSettingsSection(undefined); setSettingsOpen(true) } },
               { id: 'report', label: t('문제 보고…'), onSelect: () => setReportOpen(true) },
               { id: 'about', label: t('정보 보기'), onSelect: () => setAboutOpen(true) },
             ],
@@ -4747,7 +4803,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       {error !== null && <ErrorNotice message={error} onDismiss={dismissError} />}
       <AiLocationInbox
         items={aiLocations}
-        docTitles={docTitles}
+        // docTitles 는 PDF 만 안다: 글 문서는 목록의 이름으로
+        docTitles={{ ...Object.fromEntries(aiLocations.flatMap((item) => { const record = searchRecordById.get(item.docId); return record === undefined ? [] : [[item.docId, record.displayName || record.filename]] })), ...docTitles }}
         onOpen={openAiLocation}
         onDismiss={(id) => setAiLocations((current) => current.filter((item) => item.id !== id))}
       />
@@ -4807,7 +4864,9 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       }
       const toDoc = (docId: string): StackDoc => ({ docId, title: docId.startsWith('folder:') ? docId.slice('folder:'.length) : docTitles[docId] ?? searchRecordById.get(docId)?.displayName ?? docId, fileName: fileNameOf(docId) })
       const existing = groupOfDoc(versionGroups.groups, stackRequest.baseDocId)
-      const baseDocId = existing?.anchorDocId ?? stackRequest.baseDocId
+      // 대표 자리 문서가 휴지통 등으로 없으면 남아 있는 첫 버전을 기준으로 삼는다
+      const present = (id: string) => (id.startsWith('folder:') ? vaultFolderPaths.includes(id.slice('folder:'.length)) : searchRecordById.has(id) || shownLibrary.some((doc) => doc.docId === id))
+      const baseDocId = existing === null ? stackRequest.baseDocId : [existing.anchorDocId, ...existing.versions.map((version) => version.docId)].find(present) ?? existing.anchorDocId
       const inGroup = new Set(Object.values(versionGroups.groups).flatMap((group) => group.versions.map((version) => version.docId)))
       // 폴더는 폴더끼리, Markdown 은 Markdown 끼리, PDF 는 PDF 끼리 겹친다
       const baseFolder = baseDocId.startsWith('folder:') ? baseDocId.slice('folder:'.length) : null
@@ -5096,7 +5155,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
                     openRecentVaultSafely(root)
                   }}
                 />
-                <VaultRecoveryDialog vault={vault} />
+                <VaultRecoveryDialog vault={vault} onRestored={refreshVault} />
               </>
             ),
         },

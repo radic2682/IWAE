@@ -54,3 +54,50 @@ describe('PdfBottomBar', () => {
     expect(surface.scrollLeft).toBe(90)
   })
 })
+
+describe('PdfBottomBar: 쪽·배율 칸 입력', () => {
+  const setup = (onGoto = vi.fn().mockResolvedValue(true)) => {
+    const onPageChange = vi.fn()
+    const onZoomChange = vi.fn()
+    render(<PdfBottomBar zoomPercent={100} page={3} pageCount={60} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomChange={onZoomChange} onPageChange={onPageChange} onFitWidth={vi.fn()} onFitPage={vi.fn()} onGoto={onGoto} />)
+    const field = screen.getByRole('textbox', { name: '쪽' }) as HTMLInputElement
+    const type = (value: string) => { field.focus(); fireEvent.change(field, { target: { value } }) }
+    return { onGoto, onPageChange, onZoomChange, field, type }
+  }
+
+  it('점 번호(13.7)는 쪽이 아니라 절 찾기로 가고, 정수는 쪽으로 간다', () => {
+    const { onGoto, onPageChange, field, type } = setup()
+    type('13.7')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onGoto).toHaveBeenCalledWith('13.7')
+    expect(onPageChange).not.toHaveBeenCalled()
+    type('14')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onPageChange).toHaveBeenCalledWith(14)
+  })
+
+  it('Enter 는 한 번만 확정한다', () => {
+    const { onPageChange, field, type } = setup()
+    type('50')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onPageChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('Esc 는 되돌리고 그 자리에 있는다', () => {
+    const { onPageChange, field, type } = setup()
+    type('50')
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(onPageChange).not.toHaveBeenCalled()
+    expect(field.value).toBe('3')
+  })
+
+  it('배율 칸을 그대로 두거나 비우고 나가면 아무것도 바꾸지 않는다', () => {
+    const { onZoomChange } = setup()
+    const zoom = screen.getByRole('spinbutton', { name: '배율 직접 입력' }) as HTMLInputElement
+    fireEvent.blur(zoom)
+    fireEvent.change(zoom, { target: { value: '' } })
+    fireEvent.blur(zoom)
+    expect(onZoomChange).not.toHaveBeenCalled()
+    expect(zoom.value).toBe('100')
+  })
+})

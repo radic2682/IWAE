@@ -70,7 +70,14 @@ pub fn detached_label(doc_id: &str) -> String {
     format!("detached-{}", label_part(doc_id))
 }
 
-fn focus(window: &tauri::WebviewWindow) {
+/// 메인 창을 다시 보이고 앞으로 가져온다(숨겼거나 최소화했어도)
+pub fn show_main<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        focus(&window);
+    }
+}
+
+fn focus<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();

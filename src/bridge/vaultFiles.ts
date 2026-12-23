@@ -12,6 +12,7 @@ import {
   type VaultHandle,
   type VaultLibraryEntry,
 } from './vault'
+import { relocateMarkdownImages } from './markdownImages'
 import { errorText } from '../core/errorText'
 import { t } from '../i18n'
 
@@ -215,6 +216,10 @@ export async function moveVaultEntry(
       if (updatedLibrary !== null) await writeLibrary(vault, updatedLibrary)
     }
     await writeVaultIndex(vault, updatedIndex)
+    // 옮기기가 끝난 뒤의 일이라 실패해도 되돌리지 않는다(그림은 옛 자리에 남는다)
+    if (entry.kind === 'markdown') {
+      await relocateMarkdownImages(sourcePath.slice(0, Math.max(sourcePath.lastIndexOf('/'), sourcePath.lastIndexOf('\\'))), targetPath).catch(() => undefined)
+    }
     return requireEntry(updatedIndex, id)
   } catch (error) {
     return rollbackFailure(error, [

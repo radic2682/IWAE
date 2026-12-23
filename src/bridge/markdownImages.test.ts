@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import { saveMarkdownImage, type ImageFileIo } from './markdownImages'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { relocateMarkdownImages, saveMarkdownImage, type ImageFileIo } from './markdownImages'
+
+const disk = vi.hoisted(() => new Map<string, Uint8Array>())
+vi.mock('@tauri-apps/api/path', () => ({ join: async (...parts: string[]) => parts.join('/') }))
+vi.mock('@tauri-apps/plugin-fs', () => ({
+  exists: async (path: string) => disk.has(path),
+  mkdir: async () => undefined,
+  readFile: async (path: string) => disk.get(path)!,
+  writeFile: async (path: string, bytes: Uint8Array) => { disk.set(path, bytes) },
+  writeTextFile: async (path: string, text: string) => { disk.set(path, new TextEncoder().encode(text)) },
+}))
 
 function memoryIo(initial: Record<string, Uint8Array> = {}) {
   const files = new Map(Object.entries(initial))
@@ -46,5 +56,43 @@ describe('Markdown 그림 저장', () => {
     const second = await saveMarkdownImage('C:/V/a.md', new Uint8Array([2]), 'png', date, io)
     expect(first.link).toBe('images/a-20261207-090503.png')
     expect(second.link).toBe('images/a-20261207-090503-2.png')
+  })
+})
+
+describe('문서를 옮긴 뒤 그림 옮기기', () => {
+  const text = (path: string) => new TextDecoder().decode(disk.get(path)!)
+  const put = (path: string, value: string) => disk.set(path, new TextEncoder().encode(value))
+  beforeEach(() => disk.clear())
+
+  it('가리키는 그림을 새 폴더에도 두고 옛 그림은 지우지 않는다', async () => {
+    put('V/b/a.md', '![](images/only.png) <img src="images/shared.png"> ![](images/없음.png) ![](https://x.test/images/web.png)')
+    put('V/n/other.md', '![](images/shared.png)')
+    put('V/n/images/only.png', '1')
+    put('V/n/images/shared.png', '2')
+    await relocateMarkdownImages('V/n', 'V/b/a.md')
+    expect(text('V/b/images/only.png')).toBe('1')
+    expect(text('V/b/images/shared.png')).toBe('2')
+    expect(disk.has('V/n/images/only.png')).toBe(true)
+    expect(disk.has('V/n/images/shared.png')).toBe(true)
+    expect(disk.has('V/b/images/web.png')).toBe(false)
+  })
+
+  it('같은 이름의 다른 그림이 있으면 번호를 붙이고 링크를 고친다', async () => {
+    put('V/b/a.md', '﻿![x](images/p.png)\r\n')
+    put('V/b/images/p.png', 'theirs')
+    put('V/n/images/p.png', 'mine')
+    await relocateMarkdownImages('V/n', 'V/b/a.md')
+    expect(text('V/b/images/p.png')).toBe('theirs')
+    expect(text('V/b/images/p-2.png')).toBe('mine')
+    expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(disk.get('V/b/a.md')!)).toBe('﻿![x](images/p-2.png)\r\n')
+  })
+
+  it('같은 파일이 이미 있으면 그대로 쓴다', async () => {
+    put('V/b/a.md', '![](images/p.png)')
+    put('V/b/images/p.png', 'same')
+    put('V/n/images/p.png', 'same')
+    await relocateMarkdownImages('V/n', 'V/b/a.md')
+    expect(disk.has('V/b/images/p-2.png')).toBe(false)
+    expect(text('V/b/a.md')).toBe('![](images/p.png)')
   })
 })

@@ -402,6 +402,19 @@ describe('명령 실행: 화면', () => {
     expect(leaves(h.model().screens.screens[0]!.layout)).toHaveLength(1)
   })
 
+  it('join-pane 으로 가져온 탭이 이 화면에 이미 있으면 가져온 칸 것만 남긴다', async () => {
+    const same = { tabs: [{ id: 'a', title: 'a', kind: 'pdf' as const }], activeId: 'a' }
+    const first = blankScreen('하나')
+    const second = blankScreen('둘', leaves(first.layout))
+    const [here, there] = [leaves(first.layout)[0]!, leaves(second.layout)[0]!]
+    const h = harness({
+      screens: { screens: [{ ...first, panes: { [here]: same } }, { ...second, panes: { [there]: same } }], activeScreen: first.id, lastScreen: null },
+      activePane: here,
+    })
+    await h.run('join-pane -s 1')
+    expect(Object.values(h.screen().panes).filter((state) => state?.tabs.some((tab) => tab.id === 'a'))).toHaveLength(1)
+  })
+
   it('join-pane -s N 은 그 화면의 첫 칸을 지금 칸 옆으로 가져온다(하나뿐인 화면은 닫힌다)', async () => {
     const h = harness()
     await h.run('new-window -n 둘')

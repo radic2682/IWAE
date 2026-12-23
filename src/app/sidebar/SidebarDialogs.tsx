@@ -224,12 +224,14 @@ export interface DeleteEntryDialogProps {
   readonly kind?: 'document' | 'note'
   readonly name: string
   readonly path: string
+  /** 참조 문서: 목록에서만 빠지고 원본 파일은 그대로다 */
+  readonly reference?: boolean
   readonly onConfirm: () => Promise<void>
   readonly onClose: () => void
 }
 
 /** 문서 하나를 휴지통으로 옮기기 전 확인. 이름을 대고, 지워지는 것이 아니라 옮겨진다고 말한다 */
-export function DeleteEntryDialog({ kind = 'document', name, path, onConfirm, onClose }: DeleteEntryDialogProps) {
+export function DeleteEntryDialog({ kind = 'document', name, path, reference = false, onConfirm, onClose }: DeleteEntryDialogProps) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -250,14 +252,16 @@ export function DeleteEntryDialog({ kind = 'document', name, path, onConfirm, on
       label={kind === 'note' ? t('노트 삭제') : t('문서 삭제')}
       icon={<Trash size={16} weight="duotone" />}
       tone="danger"
-      title={kind === 'note' ? t('「{name}」 노트를 휴지통으로 옮길까요?', { name }) : t('「{name}」 문서를 휴지통으로 옮길까요?', { name })}
+      title={reference ? t('「{name}」 문서를 목록에서 뺄까요?', { name }) : kind === 'note' ? t('「{name}」 노트를 휴지통으로 옮길까요?', { name }) : t('「{name}」 문서를 휴지통으로 옮길까요?', { name })}
       subtitle={t('위치: {location}', { location: locationLabel(path) })}
       busy={busy}
       onClose={onClose}
     >
       <div className="side-dialog-body">
         <p className="side-dialog-message">
-          {kind === 'note'
+          {reference
+            ? t('목록에서만 빼며 원본 파일은 그대로 둡니다.')
+            : kind === 'note'
             ? t('노트 파일은 지워지지 않고 Vault의 .iwae/trash/notes 폴더로 옮겨집니다.')
             : t('파일은 지워지지 않고 Vault 휴지통으로 옮겨집니다. 설정 › 데이터 및 복구에서 되돌릴 수 있습니다.')}
         </p>
@@ -265,7 +269,7 @@ export function DeleteEntryDialog({ kind = 'document', name, path, onConfirm, on
         <footer className="side-dialog-foot">
           <button ref={cancelRef} type="button" className="side-dialog-secondary" onClick={onClose} disabled={busy}>{t('취소')}</button>
           <button type="button" className="side-dialog-primary side-dialog-danger" onClick={confirm} disabled={busy}>
-            {busy ? t('옮기는 중…') : t('휴지통으로 이동')}
+            {reference ? t('목록에서 빼기') : busy ? t('옮기는 중…') : t('휴지통으로 이동')}
           </button>
         </footer>
       </div>

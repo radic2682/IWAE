@@ -32,21 +32,26 @@ pub fn on_opened_paths<R: Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
     if files.is_empty() {
         return;
     }
-    let taken = app
-        .try_state::<OpenFilesTaken>()
-        .is_some_and(|state| state.0.load(std::sync::atomic::Ordering::SeqCst));
-    if !taken {
-        if let Some(pending) = app.try_state::<PendingOpenFiles>() {
-            pending.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(files);
-            return;
-        }
-    }
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    let Some(files) = hold_until_taken(app, files) else { return };
+    crate::windows::show_main(app);
     allow_in_scope(app, &files);
     let _ = app.emit_to(crate::windows::MAIN_LABEL, EVENT, files);
+}
+
+/// 화면이 처음 경로를 아직 안 가져갔으면(켜지는 중) 거기에 함께 쌓고 None. 이벤트는 듣는 쪽이 없으면 사라진다.
+/// 이미 가져갔으면 그대로 돌려준다. `take_open_files` 가 잠근 채 깃발을 세우므로 여기서도 잠근 뒤에 깃발을 본다
+fn hold_until_taken<R: Runtime>(app: &AppHandle<R>, files: Vec<String>) -> Option<Vec<String>> {
+    let (Some(taken), Some(pending)) = (app.try_state::<OpenFilesTaken>(), app.try_state::<PendingOpenFiles>()) else { return Some(files) };
+    hold(&pending.0, &taken.0, files)
+}
+
+fn hold(pending: &Mutex<Vec<String>>, taken: &std::sync::atomic::AtomicBool, files: Vec<String>) -> Option<Vec<String>> {
+    let mut pending = pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if taken.load(std::sync::atomic::Ordering::SeqCst) {
+        return Some(files);
+    }
+    pending.extend(files);
+    None
 }
 
 /// 탐색기에서 열 수 있는 파일: PDF, 테마 파일(.iwtheme). 화면이 종류별로 갈라 처리한다.
@@ -256,6 +261,23 @@ pub mod scope_log {
         write_log(&path, &log);
     }
 
+    /// 이미 기록에 있는 파일을 다시 열었다: 때만 새로 적는다(「최근 연 PDF」에서만 여는 파일이 30일 뒤 안 열리게 되지 않도록).
+    /// 기록에 없는 파일(Vault 문서 등)은 건드리지 않는다. 하루에 한 번만 쓴다
+    pub fn touch<R: Runtime>(app: &AppHandle<R>, file: &str) {
+        let Some(dir) = app_dir(app) else { return };
+        touch_log(&dir.join(LOG_FILE), file, now_secs());
+    }
+
+    fn touch_log(path: &Path, file: &str, now: u64) {
+        let mut log = read_log(path);
+        let Some(entry) = log.iter_mut().find(|entry| normalize(&entry.path) == normalize(file)) else { return };
+        if now.saturating_sub(entry.at) < 24 * 60 * 60 {
+            return;
+        }
+        entry.at = now;
+        write_log(path, &log);
+    }
+
     /// 저장 파일을 정리한다(시작할 때 한 번). 정리한 항목 수를 돌려준다
     pub fn prune_files(dir: &Path, now: u64, gone: &dyn Fn(&str) -> bool) -> usize {
         let log_path = dir.join(LOG_FILE);
@@ -377,6 +399,19 @@ pub mod scope_log {
         }
 
         #[test]
+        fn reopening_a_logged_file_renews_its_date_and_leaves_others_alone() {
+            let dir = std::env::temp_dir().join(format!("iwae-scope-touch-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(LOG_FILE);
+            write_log(&path, &[Opened { path: r"C:\a\Old.pdf".into(), at: 10 }]);
+            let now = 29 * 24 * 60 * 60;
+            touch_log(&path, r"c:/a/old.pdf", now);
+            touch_log(&path, r"C:\vault\inside.pdf", now);
+            assert_eq!(read_log(&path), vec![Opened { path: r"C:\a\Old.pdf".into(), at: now }]);
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
         fn prune_files_rewrites_the_persisted_scope_file() {
             let dir = std::env::temp_dir().join(format!("iwae-scope-prune-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
@@ -400,14 +435,13 @@ pub mod scope_log {
 
 /// 이미 켜진 IWAE 에 두 번째 실행이 넘긴 인자
 pub fn on_second_instance<R: Runtime>(app: &AppHandle<R>, argv: Vec<String>, cwd: String) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    // 메인 창은 다른 창이 남아 있을 때 닫으면 숨는다. 숨은 채로 파일을 열면 아무 일도 없는 것처럼 보이므로 다시 보인다
+    crate::windows::show_main(app);
     let files = pdf_args(argv, Some(Path::new(&cwd)));
     if files.is_empty() {
         return;
     }
+    let Some(files) = hold_until_taken(app, files) else { return };
     allow_in_scope(app, &files);
     let _ = app.emit_to(crate::windows::MAIN_LABEL, EVENT, files);
 }
@@ -446,6 +480,17 @@ mod tests {
         }
         assert!(pdf_args(vec!["iwae.exe".to_string(), "../../../../nope.pdf".to_string()], Some(&sub)).is_empty());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn files_opened_while_starting_wait_for_the_first_take() {
+        let pending = Mutex::new(vec!["first.pdf".to_string()]);
+        let taken = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(hold(&pending, &taken, vec!["second.pdf".into()]), None);
+        assert_eq!(*pending.lock().unwrap(), vec!["first.pdf".to_string(), "second.pdf".to_string()]);
+        taken.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(hold(&pending, &taken, vec!["third.pdf".into()]), Some(vec!["third.pdf".to_string()]));
+        assert_eq!(pending.lock().unwrap().len(), 2);
     }
 
     #[test]

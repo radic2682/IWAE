@@ -28,4 +28,7 @@
 
 !macro NSIS_HOOK_POSTUNINSTALL
   Delete "$INSTDIR\installer-language"
+  ; 조용한 제거(uninstall.exe /S)는 설치 창의 제거 화면을 거치지 않는다. 설치 창이 둔 파일도 여기서 지우고 빈 폴더면 없앤다
+  Delete "$INSTDIR\uninstall-ui.exe"
+  RMDir "$INSTDIR"
 !macroend

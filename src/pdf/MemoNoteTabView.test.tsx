@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoNoteContext, type MemoNoteApi } from './memoNoteContext'
+import { getAttachRequest, setAttachRequest } from '../app/workspace/workspaceContext'
 import { MemoNoteTabView, MEMO_NOTE_WIDE_MIN } from './MemoNoteTabView'
 import type { MemoNote } from '../core/memoNote'
 import type { PersistentPdfHighlight, PersistentPdfHighlightPatch } from './persistentHighlight'
@@ -272,5 +273,38 @@ describe('MemoNoteTabView locked note', () => {
     const { container } = render(<Locked lock={null} />)
     expect(screen.queryByRole('note')).toBeNull()
     expect(container.querySelector('.memo-note-flow-wrap')?.hasAttribute('inert')).toBe(false)
+  })
+})
+
+describe('MemoNoteTabView — 원문 추가 요청 거두기', () => {
+  afterEach(() => setAttachRequest(null))
+
+  it('같은 칸에서 다른 탭을 보러 가도(화면에서 사라져도) 요청은 남는다', () => {
+    const view = render(<Harness spies={makeSpies()} />)
+    act(() => setAttachRequest({ path: PATH, key: 'm1' }))
+    expect(getAttachRequest()).not.toBeNull()
+    view.unmount()
+    expect(getAttachRequest()).toEqual({ path: PATH, key: 'm1' })
+  })
+
+  it('요청한 카드가 노트에 없으면 거둔다', () => {
+    render(<Harness spies={makeSpies()} />)
+    act(() => setAttachRequest({ path: PATH, key: 'gone' }))
+    expect(getAttachRequest()).toBeNull()
+  })
+})
+
+describe('MemoNoteTabView — 검색 결과', () => {
+  it('Markdown 원문의 결과에는 쪽 번호를 붙이지 않는다', () => {
+    const markdown = { ...highlight('m', '인용', '마크다운 메모'), anchor: { ...highlight('m', '인용', '').anchor, docId: '글/a.md', page: 0 } } as PersistentPdfHighlight
+    const api = { entries: [], openPath: null, openTitle: null, openNote: null, open: vi.fn(), create: vi.fn(), updateOpen: vi.fn(), noteAt: () => ({ version: 1, blocks: [] }) as MemoNote, updateNoteAt: vi.fn(), notesOf: () => [] } satisfies MemoNoteApi
+    const { container } = render(
+      <MemoNoteContext.Provider value={api}>
+        <MemoNoteTabView path={PATH} highlights={[markdown]} docTitles={{ '글/a.md': 'a' }} onJump={vi.fn()} />
+      </MemoNoteContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '노트 검색' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: '노트 검색' }), { target: { value: '마크다운' } })
+    expect(container.querySelector('.pdf-memo-results-meta')!.textContent).toBe('a')
   })
 })

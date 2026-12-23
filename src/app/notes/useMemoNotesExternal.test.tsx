@@ -16,6 +16,7 @@ const blockIds = (value: MemoNote | null): string[] => (value?.blocks ?? []).map
 const bridge = vi.hoisted(() => ({ writes: [] as string[] }))
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({
     entries: [...disk.keys()].map((path) => ({ path, title: path.split('/').at(-1)!.replace('.iwnote', '') })),
     folders: [],

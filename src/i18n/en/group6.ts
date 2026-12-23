@@ -65,7 +65,6 @@ export const GROUP_6: Readonly<Record<string, string>> = {
   '번역 모델을 확인하는 중입니다. 잠시 후 다시 시도하세요.': 'Checking translation models. Try again in a moment.',
   '번역에 사용할 모델이 선택되지 않았습니다. 설정에서 모델을 설치하거나 선택하세요.': 'No translation model selected. Install or select one in Settings.',
   'Ollama에 연결할 수 없습니다. 설정에서 연결 상태를 확인하세요.': 'Cannot connect to Ollama. Check the connection in Settings.',
-  '번역 요청이 이미 진행 중입니다.': 'A translation is already in progress.',
   '{model} 모델을 받는 중입니다.': 'Model {model} is downloading.',
   '이 환경에서는 Ollama 자동 설치를 지원하지 않습니다.': 'Automatic Ollama installation is not supported here.',
   '외부 API 번역을 지원하지 않는 환경입니다.': 'External API translation is not supported here.',

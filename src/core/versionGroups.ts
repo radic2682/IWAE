@@ -42,10 +42,25 @@ export function groupOfDoc(groups: Groups, docId: string): VersionGroup | null {
   return Object.values(groups).find((group) => group.versions.some((version) => version.docId === docId)) ?? null
 }
 
-/** 왼쪽 바 목록에서 숨길 문서들: 묶음의 대표 자리를 뺀 모든 판 */
-export function hiddenVersionDocIds(groups: Groups): Set<string> {
+/**
+ * 화면에 보일 묶음(저장하지 않는다). 대표 자리 문서가 목록에 없으면(휴지통 · 바깥에서 지움) 남아 있는 판들만으로, 첫 판이 대표 자리를 맡는다.
+ * 문서를 되살리면 저장된 묶음이 그대로라 예전 모습이 된다.
+ */
+export function presentVersionGroups(groups: Groups, existing: ReadonlySet<string>): Groups {
+  return Object.fromEntries(Object.entries(groups).map(([id, group]) => {
+    if (existing.has(group.anchorDocId)) return [id, group]
+    const versions = group.versions.filter((version) => existing.has(version.docId))
+    if (versions.length === 0) return [id, group]
+    const anchorDocId = versions[0]!.docId
+    const defaultDocId = versions.some((version) => version.docId === group.defaultDocId) ? group.defaultDocId : anchorDocId
+    return [id, { ...group, versions, anchorDocId, defaultDocId }]
+  }))
+}
+
+/** 왼쪽 바 목록에서 숨길 문서들: 묶음의 대표 자리를 뺀 모든 판. existing(목록에 있는 문서)을 주면 대표 자리가 없는 묶음은 남은 판이 맡는다 */
+export function hiddenVersionDocIds(groups: Groups, existing?: ReadonlySet<string>): Set<string> {
   const hidden = new Set<string>()
-  for (const group of Object.values(groups)) {
+  for (const group of Object.values(existing === undefined ? groups : presentVersionGroups(groups, existing))) {
     for (const version of group.versions) if (version.docId !== group.anchorDocId) hidden.add(version.docId)
   }
   return hidden

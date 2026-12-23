@@ -1,4 +1,5 @@
 import { atomicWriteText } from './storage'
+import { historyFileId } from './vaultHistoryId'
 import { MAX_DOCUMENT_BYTES } from '../core/textDecode'
 import { t } from '../i18n'
 
@@ -64,7 +65,7 @@ export async function writeMarkdownDisk(vaultRoot: string, absolutePath: string,
       expectedHash: force ? null : expectedHash,
       journalRoot: await join(vaultRoot, '.iwae', 'journal'),
       historyRoot: await join(vaultRoot, '.iwae', 'history'),
-      fileId: `markdown-edit:${absolutePath}`,
+      fileId: historyFileId('markdown-edit', absolutePath),
       preserveConflict: false,
     })
     return receipt.contentHash

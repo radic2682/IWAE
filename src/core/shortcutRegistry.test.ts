@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { resolveAppShortcut } from './keyboardShortcuts'
 import {
   SHORTCUT_DEFS, comboCaps, comboText, effectiveKeys, eventToCombo, findConflict, isSafeBinding, normalizeCombo, resolveShortcut,
-  sanitizeOverrides, setShortcutOverrides, shortcutText, withBinding, withSwap, withoutBinding,
+  sanitizeOverrides, setShortcutOverrides, setVaultPrefixKey, shortcutText, withBinding, withSwap, withoutBinding,
 } from './shortcutRegistry'
 
 function press(key: string, options: Partial<KeyboardEvent> = {}): KeyboardEvent {
   return new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options })
 }
 
-afterEach(() => setShortcutOverrides({}))
+afterEach(() => { setShortcutOverrides({}); setVaultPrefixKey(null) })
 
 describe('등록부', () => {
   it('id 는 겹치지 않고, 기본 키도 두 명령이 나눠 쓰지 않는다(접두키 Ctrl+B 는 굵게와 같은 키지만 접두키를 두 번 눌러 보내는 것이라 뺀다)', () => {
@@ -158,5 +158,19 @@ describe('충돌과 바꾸기', () => {
     expect(sanitizeOverrides({ closeTab: 'ctrl+j', nope: 'Mod+J', print: 'K', goTo: 5, search: '' }, false)).toEqual({ closeTab: 'Mod+J', search: '' })
     expect(sanitizeOverrides(null)).toEqual({})
     expect(sanitizeOverrides(['a'])).toEqual({})
+  })
+})
+
+describe('Vault 의 접두키(keys.conf)', () => {
+  it('그 Vault 를 연 동안만 설정보다 앞서고, 닫으면 사용자의 키로 돌아온다', () => {
+    setShortcutOverrides({ prefixKey: 'Mod+Space', goTo: 'Mod+J' })
+    setVaultPrefixKey('Ctrl+A')
+    expect(shortcutText('prefixKey', undefined, false)).toBe('Ctrl+A')
+    expect(shortcutText('goTo', undefined, false)).toBe('Ctrl+J')
+    // 설정을 고쳐도 이 Vault 의 접두키는 그대로다
+    setShortcutOverrides({ prefixKey: 'Mod+Space' })
+    expect(shortcutText('prefixKey', undefined, false)).toBe('Ctrl+A')
+    setVaultPrefixKey(null)
+    expect(shortcutText('prefixKey', undefined, false)).toBe('Ctrl+Space')
   })
 })

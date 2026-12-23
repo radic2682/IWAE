@@ -235,6 +235,8 @@ export const GROUP_4: Readonly<Record<string, string>> = {
   'AI가 보낸 문서를 이 Vault에서 찾을 수 없습니다': 'The document sent by the AI is not in this vault',
   'PDF를 열 수 없습니다': 'Cannot open the PDF',
   '이 PDF는 이미 모든 쪽에 글자가 있습니다': 'Every page of this PDF already has text',
+  'OCR로 읽은 글자가 없습니다': 'OCR found no text',
+  '{count}쪽은 읽지 못했습니다': '{count} pages could not be read',
   '출처와 함께 복사했습니다': 'Copied with source',
   '다시 열 탭이 없습니다': 'No tab to reopen',
   '쪽 편집을 저장했습니다. 원본은 .iwae/history/pdf-edits에 남아 있습니다': 'Page edits saved. The original is kept in .iwae/history/pdf-edits',

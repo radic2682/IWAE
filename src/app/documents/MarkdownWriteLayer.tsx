@@ -1,6 +1,7 @@
 import { defaultHighlightColorId } from '../../core/highlightColors'
 import { getHighlightColors } from './highlightColorStyle'
 import { t } from '../../i18n'
+import { announceAction } from '../actionFeedback'
 import { coalesceHighlightRects } from '../../core/anchor'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { patchToolStyle, setFormatSampling, useFormatSampling, useOverlayTool, useToolStyle } from '../../pdf/overlayToolStore'
@@ -70,6 +71,9 @@ interface MarkdownWriteLayerProps {
   readonly onModeChange?: (mode: 'text') => void
   /** 노트 탭에서 쓰는 중인 새 메모(형광펜만 칠한다) */
   readonly draftMemo?: PersistentPdfHighlight | null
+  /** 형광펜 도구로 칠한 자리(글 위에 그려져 있다). 지우개가 지운다 */
+  readonly paintMarks?: readonly { readonly id: string; readonly selection: { readonly startOffset: number; readonly endOffset: number } }[]
+  readonly onPaintRemoved?: (id: string) => void
 }
 
 /** 종이 자리: 글 영역 폭 안에서 가운데, 배율에 따라 커진다(창이 좁으면 창에 맞춘다) */
@@ -167,6 +171,14 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
   // 고른 글로 새 박스(여백 자동)
   useEffect(() => {
     if (boxRequest === null) return
+    // 이미 메모를 단 글에는 새 박스를 만들지 않는다(PDF 와 같다)
+    const overlapping = highlights.find((item) => item.anchor.docId === path && item.kind !== 'region'
+      && item.anchor.charRange[0] < boxRequest.charRange[1] && boxRequest.charRange[0] < item.anchor.charRange[1])
+    if (overlapping !== undefined) {
+      if (overlapping.box !== undefined) setEditingBoxId(overlapping.id)
+      else announceAction(t('이미 메모를 단 글입니다. 박스 메모는 칠하지 않은 글에 만듭니다'))
+      return
+    }
     const rects = rectsOf(boxRequest.charRange)
     if (rects.length === 0) return
     const box: MemoBox = placeBoxMemo([MARKDOWN_PAPER_WIDTH, pageHeight], rects, [], BOX_DEFAULT_WIDTH)
@@ -302,7 +314,7 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
               onUpdate={props.onOverlayUpdate}
               onRemove={props.onOverlayRemove}
               // 지우개는 형광펜(메모)·영역·박스 메모도 지운다(종이 좌표로 맞춰 본다)
-              onErasePoint={props.onHighlightRemoved === undefined ? undefined : (_page, point) => {
+              onErasePoint={props.onHighlightRemoved === undefined && props.onPaintRemoved === undefined ? undefined : (_page, point) => {
                 const near = (rect: { x: number; y: number; w: number; h: number }) => point.x >= rect.x - 2 && point.x <= rect.x + rect.w + 2 && point.y >= rect.y - 2 && point.y <= rect.y + rect.h + 2
                 const hits = new Set<string>()
                 for (const mark of memoMarks) if (mark.rects.some(near)) hits.add(mark.id)
@@ -312,6 +324,9 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
                   if (memo.anchor.rects.some(near) || (box !== undefined && near({ x: box.x, y: box.y, w: box.w, h: box.h ?? 48 }))) hits.add(memo.id)
                 }
                 for (const id of hits) props.onHighlightRemoved?.(id)
+                for (const paint of props.paintMarks ?? []) {
+                  if (rectsOf([paint.selection.startOffset, paint.selection.endOffset]).some(near)) props.onPaintRemoved?.(paint.id)
+                }
               }}
               selectedId={selectedOverlay}
               onSelect={setSelectedOverlay}

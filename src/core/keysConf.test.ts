@@ -45,7 +45,7 @@ describe('keys.conf', () => {
     const conf = parseKeysConf('bind-key\nbind-key F5 next-window\nset prefix M-x\nset status off\nfoo bar\nbind-key n next-window\nunbind-key')
     expect(conf.bindings).toEqual({ n: 'next-window' })
     expect(conf.prefix).toBeNull()
-    expect(conf.errors.map((error) => error.split(':')[0])).toEqual(['1', '2', '3', '4', '5', '7'])
+    expect(conf.errors.map((error) => error.split('번')[0])).toEqual(['1', '2', '3', '4', '5', '7'])
   })
 
   it('빈 글과 주석만이면 아무것도 바꾸지 않는다. CRLF 도 읽는다', () => {
@@ -58,5 +58,11 @@ describe('keys.conf', () => {
     expect(conf.bindings.s).toBe('select-window -t "읽기 2"')
     expect(conf.bindings.o).toBe('open "a;b"')
     expect(conf.bindings.m).toBe('split-window -h ; select-pane -L')
+  })
+})
+
+describe('keys.conf 오류 글', () => {
+  it('set prefix 안내는 받는 꼴(C-<글자>)을 그대로 말한다', () => {
+    expect(parseKeysConf('set prefix X').errors[0]).toContain('C-<글자>')
   })
 })

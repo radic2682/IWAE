@@ -8,6 +8,9 @@ import { createPersistentMarkdownHighlight } from '../../core/markdownHighlight'
 import { markdownSourceHash } from '../../core/markdownCapture'
 import { imageExtensionOf, MarkdownPane } from './MarkdownPane'
 
+// 「노트로 끌기」는 캔버스가 켜졌을 때만 있다: 그 길의 시험은 켠 채로 본다
+vi.mock('../../core/features', async (original) => ({ ...await original<typeof import('../../core/features')>(), CANVAS_ENABLED: true }))
+
 describe('MarkdownPane: 텍스트·HTML·XML', () => {
   it('텍스트는 글자 그대로 그리고 # 줄도 제목이 되지 않는다', () => {
     const { container } = render(<MarkdownPane title="log" format="text" path="run.log" source={'# 주석 <b>x</b>\n\n  들여쓴 줄'} />)

@@ -422,7 +422,11 @@ impl PdfThread {
                                 let lookup = |other: &str| passwords.get(&path_key(Path::new(other))).cloned();
                                 let bytes = match cache.get(&doc_id) {
                                     // PDFium 은 암호를 다시 쓰지 못한다. 암호가 걸린 문서도 편집하면 암호·권한 제한이 빠진 채 저장된다(편집 전 파일은 백업한다).
-                                    Some(document) => engine.rebuild_pages(document.document(), &plan, &lookup)?,
+                                    Some(document) => {
+                                        let source = document.to_bytes().map_err(|err| err.to_string())?;
+                                        // 원본 바이트는 암호가 걸린 채로 나온다 — 열었던 암호로 다시 연다
+                                        engine.edit_pages(document.document(), source, passwords.get(&doc_id).map(String::as_str), &plan, &lookup)?
+                                    }
                                     None => return Err(PdfRenderError::UnknownDocument.to_string()),
                                 };
                                 replace_in_place(engine, &mut cache, &passwords, &doc_id, path, &backup, &bytes)

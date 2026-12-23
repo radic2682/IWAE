@@ -7,6 +7,7 @@ const files = new Map<string, unknown>()
 const written: Array<{ path: string; note: MemoNote }> = []
 
 vi.mock('../../bridge/memoNotes', () => ({
+  memoNoteLock: () => null,
   listMemoNoteTree: vi.fn(async () => ({ entries: [...files.keys()].map((path) => ({ path, title: path })), folders: [] })),
   readMemoNote: vi.fn(async (_vault: unknown, path: string) => files.get(path)),
   writeMemoNote: vi.fn(async (_vault: unknown, path: string, note: MemoNote) => { written.push({ path, note }) }),

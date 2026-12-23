@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { HighlighterStrip } from '../../pdf/HighlighterTool'
-import { PaneToolbar, type ReaderPaneToolMode } from './PaneToolbar'
+import { PaneToolbar, useOverlayToolShortcuts, type ReaderPaneToolMode } from './PaneToolbar'
+import { getOverlayTool, setOverlayTool } from '../../pdf/overlayToolStore'
 import { freshPaneToolbarMemory, paneToolbarMemoryKeys, prunePaneToolbarMemory, readPaneToolbarMemory, resetPaneToolbarMemory, writePaneToolbarMemory } from './paneToolbarMemory'
 import { PaneIdContext } from './workspaceContext'
 import { TopBarToolbarContext } from '../topBarToolbar'
@@ -514,5 +515,18 @@ describe('PaneToolbar — 여백 필기', () => {
   it('처리기를 주지 않으면(아직 지원하지 않는 문서) 단추가 없다', () => {
     render(<PaneToolbar kind="markdown" mode="text" onModeChange={vi.fn()} />)
     expect(screen.queryByRole('button', { name: '여백 필기' })).toBeNull()
+  })
+})
+
+describe('useOverlayToolShortcuts — 한글 입력기', () => {
+  it('한글 모드라 key 가 한글이어도 물리 키로 도구를 고른다', () => {
+    const onMode = vi.fn()
+    const Keys = () => { useOverlayToolShortcuts(true, onMode); return null }
+    setOverlayTool('text')
+    render(<Keys />)
+    fireEvent.keyDown(window, { key: 'ㄷ', code: 'KeyE' })
+    expect(getOverlayTool()).toBe('eraser')
+    expect(onMode).toHaveBeenCalledWith('edit')
+    setOverlayTool('text')
   })
 })

@@ -35,6 +35,15 @@ export function useMcpMemoBridge(deps: McpDeps): void {
   const depsRef = useRef(deps)
   depsRef.current = deps
 
+  // Vault 를 바꾸면 되돌리기 기록도 비워지므로 AI 변경 목록을 함께 비운다
+  const vaultRoot = deps.app?.vaultRoot ?? null
+  const lastRootRef = useRef(vaultRoot)
+  useEffect(() => {
+    if (vaultRoot === null || vaultRoot === lastRootRef.current) return
+    if (lastRootRef.current !== null) resetAiChangeLog()
+    lastRootRef.current = vaultRoot
+  }, [vaultRoot])
+
   useEffect(() => {
     if (!isDesktop() || currentWindowLabel() !== 'main') return
     let alive = true

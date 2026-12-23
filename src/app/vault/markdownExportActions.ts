@@ -82,7 +82,12 @@ export async function exportNotesAsMarkdown(
   const exportedAt = `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}-${String(stamp.getDate()).padStart(2, '0')}`
 
   for (const { title, note } of notes) {
-    const stem = uniqueFileStem(markdownFileStem(title), taken)
+    // 이미 있는 파일 · 그림 폴더는 덮어쓰지 않는다
+    let stem = uniqueFileStem(markdownFileStem(title), taken)
+    while (await exists(await join(folder, `${stem}.md`)) || await exists(await join(folder, `${stem}.assets`))) {
+      taken.add(stem.toLowerCase())
+      stem = uniqueFileStem(markdownFileStem(title), taken)
+    }
     taken.add(stem.toLowerCase())
     const assetsName = `${stem}.assets`
     // 영역 그림: 영역 메모마다 PNG 하나

@@ -416,3 +416,17 @@ describe('cleanEntryName', () => {
     expect(() => cleanEntryName(' . ')).toThrow(/입력/u)
   })
 })
+
+describe('Markdown 옮기기의 그림', () => {
+  it('옮긴 뒤 옆 images/ 그림을 새 폴더에 둔다', async () => {
+    const note = { ...stored, id: 'md-1', kind: 'markdown' as const, path: 'Notes/a.md' }
+    vi.mocked(readVaultIndex).mockResolvedValue({ version: 1, entries: [note] })
+    fsMocks.exists.mockReset().mockImplementation(async (path: string) => path === 'C:/Vault/Notes/images/p.png')
+    Object.assign(fsMocks, { readFile: vi.fn(async (path: string) => new TextEncoder().encode(path.endsWith('.md') ? '![](images/p.png)' : 'png')), writeFile: vi.fn() })
+
+    await moveVaultEntry(vault, 'md-1', 'Archive')
+
+    expect((fsMocks as unknown as { writeFile: ReturnType<typeof vi.fn> }).writeFile).toHaveBeenCalledWith('C:/Vault/Archive/images/p.png', expect.anything())
+    expect(fsMocks.remove).not.toHaveBeenCalledWith('C:/Vault/Notes/images/p.png')
+  })
+})

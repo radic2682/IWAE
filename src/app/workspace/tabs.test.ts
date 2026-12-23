@@ -207,9 +207,9 @@ describe('칸 id 로 다루는 칸들', () => {
     expect(otherPane(['p1'], 'p1')).toBe('p1')
   })
 
-  it('paneLabel 은 칸 번호를 1 부터 보인다', () => {
-    expect(paneLabel(0)).toBe('1번')
-    expect(paneLabel(3)).toBe('4번')
+  it('paneLabel 은 칸 머리와 같은 번호(0 부터)를 보인다', () => {
+    expect(paneLabel(0)).toBe('0번')
+    expect(paneLabel(3)).toBe('3번')
   })
 })
 

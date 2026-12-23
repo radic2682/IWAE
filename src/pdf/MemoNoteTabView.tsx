@@ -140,6 +140,10 @@ export function MemoNoteTabView({ path, highlights, docTitles, onHighlightUpdate
     window.addEventListener('keydown', cancel)
     return () => window.removeEventListener('keydown', cancel)
   }, [attachingKey])
+  // 그 카드가 없어지면 요청을 거둔다(다음에 고른 글을 가로채지 않게). 노트 탭을 닫거나 Vault 를 바꾼 것은 App 이 거둔다:
+  // 칸이 하나면 원문을 고르러 PDF 탭으로 옮길 때 이 화면이 사라지므로, 사라지는 것만으로 거두면 안 된다
+  const attachGone = attachingKey !== null && !flow.blocks.some((block) => block.id === attachingKey)
+  useEffect(() => { if (attachGone) setAttachRequest(null) }, [attachGone])
   const addRef = useEvent((key: string | null) => {
     setAttachRequest(key === null ? null : { path, key })
     if (key !== null) announceAction(t('문서에서 추가할 원문을 고르세요'))
@@ -391,7 +395,7 @@ export function MemoNoteTabView({ path, highlights, docTitles, onHighlightUpdate
                         onClick={() => pickResult(highlight)}
                       >
                         <span className="pdf-memo-results-meta">
-                          {(docTitles?.[highlight.anchor.docId] ?? t('다른 문서')) + ' · p.' + (highlight.anchor.page + 1)}{owner === undefined ? null : ' · ' + memoNoteTitleOf(owner)}{highlight.topic === undefined ? null : <> · <CategoryTag name={highlight.topic} /></>}
+                          {(docTitles?.[highlight.anchor.docId] ?? t('다른 문서')) + (isFlowDocumentPath(highlight.anchor.docId) ? '' : ' · p.' + (highlight.anchor.page + 1))}{owner === undefined ? null : ' · ' + memoNoteTitleOf(owner)}{highlight.topic === undefined ? null : <> · <CategoryTag name={highlight.topic} /></>}
                         </span>
                         <span className="pdf-memo-results-note">{highlight.note}</span>
                       </button>

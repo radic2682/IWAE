@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowCounterClockwise, Lock, MagnifyingGlass } from '@phosphor-icons/react'
 import { t } from '../../i18n'
 import {
-  GROUP_LABEL, GROUP_ORDER, PREFIX_KEY_ID, SHORTCUT_DEFS, comboText, normalizeCombo, effectiveKeys, eventToCombo, findConflict, isCustomized, isRebindable, isSafeBinding,
+  GROUP_LABEL, GROUP_ORDER, PREFIX_KEY_ID, SHORTCUT_DEFS, comboText, normalizeCombo, effectiveKeys, eventToCombo, findConflict, getVaultPrefixKey, isCustomized, isRebindable, isSafeBinding,
   withBinding, withSwap, withoutBinding, type ShortcutDef, type ShortcutOverrides,
 } from '../../core/shortcutRegistry'
 import { KeyCaps } from '../KeyCaps'
@@ -37,6 +37,7 @@ export function matchesShortcutQuery(def: ShortcutDef, query: string, overrides:
 /** 설정 「단축키·마우스」의 단축키 목록: 검색, 눌러서 바꾸기(Esc 취소·Backspace 지움), 충돌 안내와 서로 바꾸기, 기본값으로 */
 export function ShortcutSettings() {
   const { shortcuts } = useAppPrefs()
+  const vaultPrefix = getVaultPrefixKey()
   const [query, setQuery] = useState('')
   const [recording, setRecording] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -192,6 +193,7 @@ export function ShortcutSettings() {
                               )
                             })}
                             <span className="sk-preset-note">{t('Ctrl+B를 고르면 글 쓰는 곳에서는 Ctrl+B를 두 번 눌러야 굵게가 됩니다. 입력기가 Ctrl+Space를 쓰면 다른 키를 고르세요.')}</span>
+                            {vaultPrefix === null ? null : <span className="sk-preset-note">{t('지금 연 Vault에서는 keys.conf에 정한 {key}를 접두키로 씁니다. 여기서 고른 키는 다른 Vault에서 쓰입니다.', { key: comboText(vaultPrefix) })}</span>}
                           </div>
                         )}
                       </>

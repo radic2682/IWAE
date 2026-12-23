@@ -398,12 +398,22 @@
 .side-context-menu > .side-context-danger { color: var(--danger); }
 .side-action-error { margin: 6px 9px; color: var(--danger); font-size: 11px; }
 
+/* 윗줄: 이름·시각·크기와 복원 단추. 아랫줄: 미리보기 */
+.vault-recovery-group .vault-history-item { flex-wrap: wrap; justify-content: flex-start; gap: 4px 12px; }
 .vault-history-item > div {
   min-width: 0;
+  flex: 1 1 0;
   display: flex;
   align-items: baseline;
-  gap: 7px;
 }
+.vault-recovery-group .vault-history-item > div { gap: 8px; }
+.vault-history-item > div > :is(time, span) { flex: none; white-space: nowrap; }
+.vault-history-item > button { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-history-item > :is(pre, p) { order: 1; flex: 1 0 100%; }
+.vault-history-item > p { color: var(--text); font-size: 12px; }
+/* 어느 문서의 기록인지 모를 때: 단추가 여럿이라 설명 아래에 둔다 */
+.vault-history-item:has(> p) > div { flex-basis: 100%; }
+.vault-history-item:has(> p) > button { order: 2; }
 
 .vault-history-item time,
 .vault-history-item span {
@@ -412,12 +422,16 @@
 }
 
 .vault-history-item pre {
-  max-height: 56px;
-  margin: 6px 0;
+  min-width: 0;
+  max-height: 3em;
+  margin: 0 0 4px;
   overflow: hidden;
   color: var(--text-dim);
-  font: 10.5px/1.45 'Cascadia Mono', 'Consolas', monospace;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .side-inline-rename-row {

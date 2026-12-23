@@ -124,6 +124,11 @@ async function runAiChangeNow<T>(tool: string, run: (note: ChangeNote) => Promis
   return result as T
 }
 
+/** AI 가 뒤에 더 고친 것은 「사람이 고침」으로 세지 않는다 */
+function ownGroupIds(): ReadonlySet<number> {
+  return new Set(log.map((change) => change.groupId))
+}
+
 function viewOf(change: AiChange): AiChangeView {
   return {
     seq: change.seq,
@@ -132,7 +137,7 @@ function viewOf(change: AiChange): AiChangeView {
     target: change.target,
     at: change.at,
     undone: undoGroupState(change.groupId) !== 'past',
-    edited_since: touchedAfter(change.groupId, new Set()),
+    edited_since: touchedAfter(change.groupId, ownGroupIds()),
   }
 }
 
@@ -169,7 +174,7 @@ export async function aiUndo(options: { steps?: number; seq?: number } = {}): Pr
       skipped.push({ seq: change.seq, reason: state === 'future' ? 'already undone' : 'no longer undoable' })
       continue
     }
-    if (touchedAfter(change.groupId, new Set())) {
+    if (touchedAfter(change.groupId, ownGroupIds())) {
       skipped.push({ seq: change.seq, reason: 'edited since' })
       continue
     }

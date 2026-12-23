@@ -142,10 +142,15 @@ export function useNoteFlowController(input: NoteFlowControllerInput) {
   const onDeleteBlocks = useEvent((keys: readonly string[]) => {
     const wanted = new Set(keys)
     setEditingKey(null)
-    // 메모는 형광펜과 함께, 글·소제목은 블록만
-    for (const block of blocks) {
-      if (wanted.has(block.id)) for (const id of memoHighlightIds(block)) onHighlightRemoved?.(id)
+    // 메모는 형광펜과 함께, 글·소제목은 블록만. 다른 메모 블록(어느 노트든)이 본 메모로 쓰는 형광펜은 남긴다
+    const kept = new Set<string>()
+    for (const notePath of new Set([...(path === null ? [] : [path]), ...(api?.entries.map((entry) => entry.path) ?? [])])) {
+      for (const block of notePath === path ? blocks : api?.noteAt(notePath)?.blocks ?? []) {
+        if (block.kind === 'memo' && !(notePath === path && wanted.has(block.id))) kept.add(block.highlightId)
+      }
     }
+    const carried = new Set(blocks.filter((block) => wanted.has(block.id)).flatMap(memoHighlightIds))
+    for (const id of carried) if (!kept.has(id)) onHighlightRemoved?.(id)
     updateNote((current) => ({ ...current, blocks: current.blocks.filter((block) => !wanted.has(block.id)) }))
   })
   const onToggleCollapse = useEvent((id: string, collapsed: boolean) => setOpenQuotes((current) => {

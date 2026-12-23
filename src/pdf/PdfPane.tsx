@@ -49,7 +49,7 @@ import { getAttachRequest, setAttachRequest, useMemoHoverReporter, usePaneChanne
 import { addMemoRef, insertBlock, memoBlock, memoHighlightIds, memoNoteTitleOf, type MemoNote, type MemoTicket } from '../core/memoNote'
 import { createTextExcerptSelection } from '../core/pdfExcerpt'
 import { createPersistentPdfHighlightAmong, highlightSpotId, withUniqueHighlightId, updatePersistentPdfHighlight, type PersistentPdfHighlight, type PersistentPdfHighlightPatch } from './persistentHighlight'
-import { markFreshHighlight } from './freshHighlight'
+import { markFreshHighlight, isFreshHighlight } from './freshHighlight'
 import { filterToOpenNotes } from './openNoteFilter'
 import type { PdfSelectionTranslation } from './SelectionActions'
 import { createFrameScheduler } from '../core/frameScheduler'
@@ -922,10 +922,12 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
       if (scroller === null) return null
       const source = linkSourceRef.current
       const body = scroller.getBoundingClientRect()
+      // 쪽 편집 화면이 이 칸을 덮고 있으면 이을 형광펜이 보이지 않는다(노트와 이어진 사이인 것은 그대로다)
+      const covered = scroller.closest('.pane-focus-scope')?.querySelector(':scope > .page-edit-backdrop') != null
       const frame = (scroller.closest<HTMLElement>('.pane-grid-body, .pane') ?? scroller).getBoundingClientRect()
       const items: LinkItem[] = []
       // 화면에 보이는 쪽(앞뒤 여유 포함)의 형광펜만 훑는다 — 메모가 1,000 개여도 쪽 몇 장 분량
-      for (let page = source.start; page <= source.end; page += 1) {
+      for (let page = source.start; page <= source.end && !covered; page += 1) {
         const marks = source.byPage.get(page)
         const box = source.boxes[page]
         const pageSize = source.pageSizes[page]
@@ -1696,13 +1698,16 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
               onUpdate={onOverlayUpdate}
               onRemove={onOverlayRemove}
               // 지우개는 형광펜(메모)과 박스 메모도 지운다: 지나간 자리가 그 네모 안이면
-              onErasePoint={onPersistentHighlightRemoved === undefined ? undefined : (page, point) => {
+              onErasePoint={onPersistentHighlightRemoved === undefined ? undefined : (page, point, erased) => {
                 const near = (rect: { x: number; y: number; w: number; h: number }) => point.x >= rect.x - 2 && point.x <= rect.x + rect.w + 2 && point.y >= rect.y - 2 && point.y <= rect.y + rect.h + 2
                 for (const highlight of shownHighlights) {
-                  if (highlight.anchor.page !== page) continue
+                  if (highlight.anchor.page !== page || erased.has(highlight.id)) continue
+                  // 「다른 노트의 형광펜: 숨기기」로 감춘 것은 지우지 못한다(SelectionLayer 와 같은 조건)
+                  if (otherNote?.mode === 'hide' && otherNote.labels.has(highlight.id) && !isFreshHighlight(highlight.id) && highlight.id !== flashHighlightId) continue
                   const box = highlight.box
                   const hit = highlight.anchor.rects.some(near) || (box !== undefined && near({ x: box.x, y: box.y, w: box.w, h: box.h ?? 48 }))
                   if (hit) {
+                    erased.add(highlight.id)
                     onPersistentHighlightRemoved(highlight.id)
                   }
                 }

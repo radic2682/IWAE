@@ -10,6 +10,11 @@ function requireSources(ctx: OpContext): Sources {
   return ctx.deps.docSources
 }
 
+/** 알약·변경 목록에 보일 대상 이름(문서 id 대신 제목) */
+export function docTitleOf(ctx: OpContext, docId: string): string {
+  return ctx.deps.app?.docs.find((doc) => doc.docId === docId)?.title ?? ''
+}
+
 const sourceList = (args: Record<string, unknown>, ctx: OpContext) => {
   const store = requireSources(ctx)
   const docId = typeof args.doc_id === 'string' ? args.doc_id : undefined
@@ -30,27 +35,21 @@ const sourceAdd = (args: Record<string, unknown>, ctx: OpContext) => {
   for (const input of args.sources as Record<string, unknown>[]) {
     const target = typeof input.target === 'string' ? normalizeSourceTarget(input.target) : ''
     if (!isValidSourceTarget(target)) { skipped.push({ target, reason: '주소(https://…)나 경로가 올바르지 않습니다.' }); continue }
-    const before = (store.all()[docId] ?? []).map((item) => item.id)
     const ok = store.add(docId, { target, label: typeof input.label === 'string' ? input.label : '', note: typeof input.note === 'string' ? input.note : '' })
     if (!ok) { skipped.push({ target, reason: '이미 있습니다.' }); continue }
     added.push(target)
-    const made = (store.all()[docId] ?? []).find((item) => !before.includes(item.id))
-    if (made !== undefined) {
-      const snapshot = made
-      let currentId = made.id
-      recordUndo({
-        key: `source:${docId}:${snapshot.id}`,
-        undo: () => store.remove(docId, currentId),
-        redo: () => {
-          const again = store.all()[docId]?.length ?? 0
-          store.add(docId, { target: snapshot.target, label: snapshot.label, note: snapshot.note })
-          const list = store.all()[docId] ?? []
-          if (list.length > again) currentId = list[list.length - 1]!.id
-        },
-      })
-    }
+    // all() 은 다시 그리기 전까지 옛 목록일 수 있다. 새 id 는 되돌릴 때 주소로 찾는다
+    const snapshot = { target, label: typeof input.label === 'string' ? input.label : '', note: typeof input.note === 'string' ? input.note : '' }
+    recordUndo({
+      key: `source:${docId}:${target}`,
+      undo: () => {
+        const made = (store.all()[docId] ?? []).find((item) => item.target === target)
+        if (made !== undefined) store.remove(docId, made.id)
+      },
+      redo: () => { store.add(docId, snapshot) },
+    })
   }
-  ctx.change.target = docId
+  ctx.change.target = docTitleOf(ctx, docId)
   ctx.change.count += added.length
   ctx.change.summary = t('출처 {count}개 추가', { count: added.length })
   return { added, ...(skipped.length > 0 ? { skipped } : {}) }
@@ -76,7 +75,7 @@ const sourceUpdate = (args: Record<string, unknown>, ctx: OpContext) => {
     undo: () => store.update(docId, id, { target: previous.target, label: previous.label, note: previous.note }),
     redo: () => store.update(docId, id, patch),
   })
-  ctx.change.target = docId
+  ctx.change.target = docTitleOf(ctx, docId)
   ctx.change.count += 1
   ctx.change.summary = t('출처 고침')
   return { updated: id }
@@ -101,7 +100,7 @@ const sourceRemove = (args: Record<string, unknown>, ctx: OpContext) => {
       },
     })
   }
-  ctx.change.target = docId
+  ctx.change.target = docTitleOf(ctx, docId)
   ctx.change.count += removed.length
   ctx.change.summary = t('출처 {count}개 뺌', { count: removed.length })
   return { removed, note: 'Soft delete: ai_undo restores them.' }

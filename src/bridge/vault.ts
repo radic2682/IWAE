@@ -47,6 +47,7 @@ import {
 } from '../core/markdownHighlight'
 import { openPdf } from './pdf'
 import { atomicWriteText } from './storage'
+import { historyFileId } from './vaultHistoryId'
 import { currentWindowLabel, isDesktop } from './window'
 import { t } from '../i18n'
 
@@ -77,6 +78,8 @@ export interface PdfAttachmentPayload {
   title: string
   pages: number
   policy: PdfAttachmentPolicy
+  /** 대상 폴더에 같은 이름의 다른 파일이 있으면 번호를 붙여 복사한다 */
+  numberOnCollision?: boolean
 }
 
 export interface VaultHandle {
@@ -375,7 +378,7 @@ export function writeVaultRelativeText(
     const target = await join(vault.root, ...parts)
     // 다른 프로그램(AI 에이전트·동기화 도구·git)이 파일을 먼저 고쳤으면 쓰지 않는다: 호출한 쪽이 되읽기·충돌 선택으로 이어 간다
     if (options.guardExternalChange === true && isDesktop()) await fileSync.guardWrite(target)
-    await fileSync.writeNow(target, contents, `vault:${parts.join('/')}`, { mergeable, root: vault.root, ...(ticket === undefined ? {} : { ticket }) })
+    await fileSync.writeNow(target, contents, historyFileId('vault', parts.join('/')), { mergeable, root: vault.root, ...(ticket === undefined ? {} : { ticket }) })
   })
 }
 
@@ -777,7 +780,13 @@ export async function attachPdfToLibrary(
       ? vault.root
       : await join(vault.root, ...targetFolderPath.split('/'))
     folderPath = targetFolderPath
-    path = await join(directory, sourceFilename(payload.sourcePath))
+    const filename = sourceFilename(payload.sourcePath)
+    path = await join(directory, filename)
+    if (payload.numberOnCollision === true) {
+      const dot = filename.lastIndexOf('.')
+      const [stem, extension] = dot <= 0 ? [filename, ''] : [filename.slice(0, dot), filename.slice(dot)]
+      for (let copy = 2; await exists(path); copy += 1) path = await join(directory, `${stem} (${copy})${extension}`)
+    }
     if (await exists(path)) throw new Error(t('대상 폴더에 같은 이름의 PDF가 이미 있습니다.'))
     await mkdir(directory, { recursive: true })
     await copyFile(payload.sourcePath, path)
@@ -1320,7 +1329,7 @@ export async function createNote(
 
   const relative = notebook === '' ? filename : `${notebook}/${filename}`
   await mkdir(directory, { recursive: true })
-  await writeVaultFile(vault, path, serializeCanvasDoc(emptyCanvasDoc()), `canvas:${relative}`)
+  await writeVaultFile(vault, path, serializeCanvasDoc(emptyCanvasDoc()), historyFileId('canvas', relative))
   return relative
 }
 
@@ -1349,7 +1358,7 @@ export async function createMarkdownFile(
     filename = `${requested} (${copy}).md`
   }
   await mkdir(directory, { recursive: true })
-  await writeVaultFile(vault, await join(directory, filename), content, `markdown:${folder}/${filename}`)
+  await writeVaultFile(vault, await join(directory, filename), content, historyFileId('markdown', `${folder}/${filename}`))
   return `${folder}/${filename}`
 }
 
@@ -1502,7 +1511,7 @@ export async function writeCanvas(
     const { dirname } = await import('@tauri-apps/api/path')
     const { mkdir } = await import('@tauri-apps/plugin-fs')
     await mkdir(await dirname(path), { recursive: true })
-    await writeVaultFile(vault, path, content, `canvas:${notePath}`)
+    await writeVaultFile(vault, path, content, historyFileId('canvas', notePath))
     return
   }
   const { mkdir, remove, rename, writeTextFile } = await import('@tauri-apps/plugin-fs')

@@ -806,7 +806,12 @@ function NoteFlowImpl({
               <button type="button" role="menuitem" onClick={run(() => noteApi.updateNoteAt(openPath, (note) => removeBlock(note, menuItem.key)))}>{menuLabel(<MinusCircle size={15} />, t('이 노트에서만 빼기'))}</button>
             ) : null}
             {menuItem.kind === 'memo' ? (
-              <button type="button" role="menuitem" className="note-menu-danger" onClick={run(() => { discardMemoEditor(menuItem.key); onDeleteMemo(menuItem.highlight.id) })}>{menuLabel(<Trash size={15} />, t('형광펜과 메모 지우기'))}</button>
+              <button type="button" role="menuitem" className="note-menu-danger" onClick={run(() => {
+                discardMemoEditor(menuItem.key)
+                // 여러 개 지우기와 같은 길로 카드를 통째로 지운다(더한 원문이 남아 빈 카드가 되지 않게)
+                if (onDeleteBlocks === undefined || menuItem.key === 'draft') onDeleteMemo(menuItem.highlight.id)
+                else onDeleteBlocks([menuItem.key])
+              })}>{menuLabel(<Trash size={15} />, t('형광펜과 메모 지우기'))}</button>
             ) : menuItem.kind === 'text' ? (
               <button type="button" role="menuitem" className="note-menu-danger" onClick={run(() => { discardMemoEditor(menuItem.key); onRemoveText(menuItem.key) })}>{menuLabel(<Trash size={15} />, t('글 지우기'))}</button>
             ) : (

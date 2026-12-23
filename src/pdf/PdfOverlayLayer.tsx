@@ -10,6 +10,8 @@ import type { ToolStyle } from './overlayToolStore'
 import { TextB, Trash, PaintBucket, BoundingBox, ArrowRight, ArrowsHorizontal, CornersOut } from '@phosphor-icons/react'
 import '../ui/pdf-overlay.css'
 import { t } from '../i18n'
+import { imeKey } from '../ui/ime'
+import { modalDialogOpen } from '../ui/modalOpen'
 
 /** 서식 가져오기 중 눌린 곳: 글 상자, 아니면 쪽 위의 한 점(쪽 좌표) */
 export type SamplePick =
@@ -42,7 +44,7 @@ interface PdfOverlayLayerProps {
   readonly onUpdate: (id: string, patch: OverlayPatch) => void
   readonly onRemove: (id: string) => void
   /** 지우개가 지나간 쪽 좌표: 형광펜·박스 메모도 지우게(바깥에서 맞춰 본다) */
-  readonly onErasePoint?: (page: number, point: { readonly x: number; readonly y: number }) => void
+  readonly onErasePoint?: (page: number, point: { readonly x: number; readonly y: number }, erased: Set<string>) => void
   /** 고른 덮개(서식은 위 떠 있는 도구창에서 바꾼다). 주면 고르기를 밖에서 쥔다 */
   readonly selectedId?: string | null
   readonly onSelect?: (id: string | null) => void
@@ -103,11 +105,32 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
     }
   }, [editMode])
 
+  // 지우기 키는 마지막으로 누르거나 초점을 둔 곳이 이 문서 칸일 때만 받는다(노트 칸 · 사이드바로 옮겨 갔으면 그쪽의 키다)
+  const ownsKeysRef = useRef(true)
+  useEffect(() => {
+    const track = (event: Event) => {
+      const root = rootRef.current
+      const target = event.target
+      if (root === null || !(target instanceof Element)) return
+      // 서식 띠와 그 메뉴는 칸 밖(상단바 · body)에 그려져도 이 칸의 도구다
+      if (target.closest('.doc-format-strip, [role="menu"], [role="listbox"]') !== null) return
+      const home = root.closest('.pdf-split-cell') ?? root.closest('.pane-frame') ?? root
+      ownsKeysRef.current = home.contains(target)
+    }
+    window.addEventListener('pointerdown', track, true)
+    window.addEventListener('focusin', track, true)
+    return () => {
+      window.removeEventListener('pointerdown', track, true)
+      window.removeEventListener('focusin', track, true)
+    }
+  }, [])
+
   // Delete·Backspace 로 고른 것을 지운다(글을 쓰는 중에는 글자를 지우는 것이므로 제외)
   useEffect(() => {
     if (!editMode || selectedId === null || editingId !== null) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
+      if (event.defaultPrevented || !ownsKeysRef.current || modalDialogOpen()) return
       const target = event.target
       if (target instanceof HTMLElement && (target.isContentEditable || /^(input|textarea|select)$/iu.test(target.tagName))) return
       event.preventDefault()
@@ -159,10 +182,13 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
   }
 
   // 지우개: 누른 채 지나가는 덮개(펜 획·선·글 상자)를 지운다
+  // 끄는 동안의 이동 듣개는 누를 때의 eraseAt 을 쥐고 있다: 형광펜 지우기는 가장 새 함수를 부른다
+  const onErasePointRef = useRef(onErasePoint)
+  onErasePointRef.current = onErasePoint
   const eraseAt = (clientX: number, clientY: number, erased: Set<string>) => {
-    if (onErasePoint !== undefined) {
+    if (onErasePointRef.current !== undefined) {
       const hit = pageAt(clientX, clientY)
-      if (hit !== null) onErasePoint(hit.page, hit.point)
+      if (hit !== null) onErasePointRef.current(hit.page, hit.point, erased)
     }
     for (const element of document.elementsFromPoint(clientX, clientY)) {
       if (!(element instanceof Element) || rootRef.current?.contains(element) !== true) continue
@@ -211,6 +237,17 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
 
   /** 새 글 상자의 서식(지금 글 상자 도구에 기억된 것) */
   const newTextInit = () => ({ color: style.color, size: style.textSize, ...(style.bold ? { bold: true } : {}), ...(style.textFill === 'none' ? {} : { fill: style.textFill }), ...(style.border ? { border: true, ...(style.textBorderColor === '' ? {} : { borderColor: style.textBorderColor }) } : {}), ...(style.textFont === '' ? {} : { font: style.textFont }) })
+
+  // 쓰는 중인 새 상자에도 바꾼 서식을 입힌다(아직 overlays 에 없어 서식 띠가 직접 고치지 못한다)
+  useEffect(() => {
+    if (tool !== 'text') return
+    setDraft((current) => {
+      if (current === null) return null
+      const { bold: _bold, fill: _fill, border: _border, borderColor: _borderColor, font: _font, ...base } = current
+      return { ...base, ...newTextInit() }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 서식이 바뀔 때만
+  }, [style])
 
   // 빈 곳을 누르면: 글 상자는 그 자리에 만들고, 선은 끌어서 그린다. 만든 것이 없는 자리면 고른 것을 푼다
   const handleSurfaceDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -790,15 +827,15 @@ function TextEditor({ initial, onDone, commitRef }: {
     // 처음 한 번만 채운다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const finish = (save: boolean) => {
+  const finish = () => {
     if (doneRef.current) return
     doneRef.current = true
     const text = ref.current?.isConnected === true ? ref.current.innerText : textRef.current
-    onDoneRef.current(save ? text.replace(/\n+$/u, '') : initial)
+    onDoneRef.current(text.replace(/\n+$/u, ''))
   }
   // 밖에서 끝내기를 부를 수 있게 한다(빈 곳 누르기·다른 상자 고르기·모드 끄기는 포커스를 옮기지 않아 blur 가 오지 않는다)
   useLayoutEffect(() => {
-    commitRef.current = () => finish(true)
+    commitRef.current = () => finish()
     return () => { commitRef.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -814,12 +851,14 @@ function TextEditor({ initial, onDone, commitRef }: {
       spellCheck={false}
       onPointerDown={(event) => event.stopPropagation()}
       onInput={(event) => { textRef.current = event.currentTarget.innerText }}
-      onBlur={() => finish(true)}
+      onBlur={() => finish()}
       onKeyDown={(event) => {
         event.stopPropagation()
+        // 한글 조합 중의 Esc 는 입력기의 것(조합만 끝낸다)
+        if (imeKey(event)) return
         if (event.key === 'Escape') {
           event.preventDefault()
-          finish(initial.trim() !== '')
+          finish()
         }
       }}
     />

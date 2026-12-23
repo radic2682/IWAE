@@ -92,17 +92,31 @@ function nonEmptyString(value: unknown, fallback: string): string {
   return trimmed.length > 0 ? trimmed : fallback
 }
 
-function validEndpoint(value: unknown): string {
-  if (typeof value !== 'string') return DEFAULT_TRANSLATION_SETTINGS.endpoint
-  const endpoint = value.trim()
+/** Ollama 주소로 저장해도 되는가 */
+export function isValidOllamaEndpoint(value: string): boolean {
   try {
-    const parsed = new URL(endpoint)
+    const parsed = new URL(value.trim())
     return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-      ? endpoint
-      : DEFAULT_TRANSLATION_SETTINGS.endpoint
   } catch {
-    return DEFAULT_TRANSLATION_SETTINGS.endpoint
+    return false
   }
+}
+
+/** 외부 API 주소로 저장해도 되는가: HTTPS, 또는 이 컴퓨터의 HTTP */
+export function isValidExternalEndpoint(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim())
+    const loopback = parsed.hostname === 'localhost'
+      || parsed.hostname === '127.0.0.1'
+      || parsed.hostname === '[::1]'
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' && loopback
+  } catch {
+    return false
+  }
+}
+
+function validEndpoint(value: unknown): string {
+  return typeof value === 'string' && isValidOllamaEndpoint(value) ? value.trim() : DEFAULT_TRANSLATION_SETTINGS.endpoint
 }
 
 export function parseTranslationSettings(raw: unknown): TranslationSettings {
@@ -117,6 +131,11 @@ export function parseTranslationSettings(raw: unknown): TranslationSettings {
     ? raw.executionMode as TranslationExecutionMode
     : DEFAULT_TRANSLATION_SETTINGS.executionMode
 
+  // 예전 설정(제공자 없음)은 OpenAI 호환으로 읽는다(그때는 그것만 있었다)
+  const externalProvider = typeof raw.externalProvider === 'string' && EXTERNAL_PROVIDER_IDS.has(raw.externalProvider as ExternalTranslationProvider)
+    ? raw.externalProvider as ExternalTranslationProvider
+    : raw.externalEndpoint === undefined ? DEFAULT_TRANSLATION_SETTINGS.externalProvider : 'compatible'
+
   return {
     enabled: raw.enabled !== false,
     executionMode,
@@ -124,28 +143,28 @@ export function parseTranslationSettings(raw: unknown): TranslationSettings {
     targetLanguage: nonEmptyString(raw.targetLanguage, DEFAULT_TRANSLATION_SETTINGS.targetLanguage),
     endpoint: validEndpoint(raw.endpoint),
     customModel: typeof raw.customModel === 'string' ? raw.customModel.trim() : '',
-    // 예전 설정(제공자 없음)은 OpenAI 호환으로 읽는다(그때는 그것만 있었다)
-    externalProvider: typeof raw.externalProvider === 'string' && EXTERNAL_PROVIDER_IDS.has(raw.externalProvider as ExternalTranslationProvider)
-      ? raw.externalProvider as ExternalTranslationProvider
-      : raw.externalEndpoint === undefined ? DEFAULT_TRANSLATION_SETTINGS.externalProvider : 'compatible',
-    externalEndpoint: validExternalEndpoint(raw.externalEndpoint),
+    externalProvider,
+    externalEndpoint: validExternalEndpoint(raw.externalEndpoint, externalProvider),
     externalModel: typeof raw.externalModel === 'string' ? raw.externalModel.trim() : raw.externalEndpoint === undefined ? DEFAULT_TRANSLATION_SETTINGS.externalModel : '',
   }
 }
 
-function validExternalEndpoint(value: unknown): string {
-  if (typeof value !== 'string') return DEFAULT_TRANSLATION_SETTINGS.externalEndpoint
-  const endpoint = value.trim()
+/** 못 쓰는 주소는 그 제공자의 기본 주소로(기본이 없으면 빈 값). 다른 회사의 주소로 바꾸지 않는다 */
+function validExternalEndpoint(value: unknown, provider: ExternalTranslationProvider): string {
+  return typeof value === 'string' && isValidExternalEndpoint(value)
+    ? value.trim().replace(/\/$/, '')
+    : externalProviderInfo(provider).endpoint
+}
+
+/** 저장돼 있는 설정. 없거나 읽지 못하면 null */
+export function readStoredTranslationSettings(
+  storage: TranslationSettingsStorage | undefined = browserStorage(),
+): TranslationSettings | null {
   try {
-    const parsed = new URL(endpoint)
-    const loopback = parsed.hostname === 'localhost'
-      || parsed.hostname === '127.0.0.1'
-      || parsed.hostname === '[::1]'
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' && loopback
-      ? endpoint.replace(/\/$/, '')
-      : DEFAULT_TRANSLATION_SETTINGS.externalEndpoint
+    const saved = storage?.getItem(TRANSLATION_SETTINGS_KEY)
+    return typeof saved === 'string' ? parseTranslationSettings(JSON.parse(saved)) : null
   } catch {
-    return DEFAULT_TRANSLATION_SETTINGS.externalEndpoint
+    return null
   }
 }
 

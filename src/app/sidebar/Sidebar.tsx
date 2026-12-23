@@ -38,7 +38,7 @@ import { BlankPdfDialog } from '../documents/BlankPdfDialog'
 import { NewMarkdownDialog } from '../documents/NewMarkdownDialog'
 import { AddPdfDialog, DeleteEntryDialog, DeleteFolderDialog, FolderNameDialog } from './SidebarDialogs'
 import type { GithubSource } from '../../bridge/github'
-import { defaultVersion, hiddenVersionDocIds, type VersionGroup } from '../../core/versionGroups'
+import { defaultVersion, hiddenVersionDocIds, presentVersionGroups, type VersionGroup } from '../../core/versionGroups'
 import type { VersionMenuActions } from './VersionMenu'
 import { DocNoteRows } from './DocNoteRows'
 import { attachBarZoomWheel, useBarZoom } from '../settings/useBarZoom'
@@ -326,7 +326,7 @@ export function Sidebar({
   onOpenSources,
   sourceCounts,
   onOpenFirstSource,
-  versionGroups,
+  versionGroups: savedVersionGroups,
   versionActions,
   onStackRequest,
   onStartVersions,
@@ -380,6 +380,22 @@ export function Sidebar({
   const expandedStorageKey = `iwae.sidebar.expanded:${vaultRoot ?? ''}`
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => readExpandedFolders(expandedStorageKey))
   // 판 묶음: 대표 자리 문서 → 묶음, 목록에서 숨길 문서들, 펼친 묶음, 열린 판 드롭다운
+  // 대표 자리 문서가 목록에 없으면 남은 판이 줄이 된다(저장된 묶음은 그대로)
+  const versionGroups = useMemo(() => {
+    const ids = new Set<string>()
+    const collect = (nodes: readonly VaultTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === 'pdf') ids.add(node.doc.docId)
+        else if (node.kind === 'markdown') ids.add(node.indexId)
+        else if (node.kind === 'folder') {
+          ids.add(`folder:${node.path}`)
+          collect(node.children)
+        }
+      }
+    }
+    collect(workspaceTree)
+    return savedVersionGroups === undefined ? undefined : presentVersionGroups(savedVersionGroups, ids)
+  }, [savedVersionGroups, workspaceTree])
   const groupByAnchor = useMemo(() => new Map(Object.values(versionGroups ?? {}).map((group) => [group.anchorDocId, group])), [versionGroups])
   const hiddenVersionIds = useMemo(() => hiddenVersionDocIds(versionGroups ?? {}), [versionGroups])
   // PDF 에 속한 노트는 그 PDF 줄 아래에, 나머지(일반 노트·PDF 가 사라진 노트)는 아래 「노트」 구역에 둔다
@@ -418,7 +434,18 @@ export function Sidebar({
       latest = { x: move.clientX, y: move.clientY }
       if (frame === 0) frame = requestAnimationFrame(paintDrag)
     }
+    const onKeyDown = (key: globalThis.KeyboardEvent) => {
+      if (key.key !== 'Escape' || !dragging) return
+      // 그만둔다: 놓아도 묶음에서 빼지 않는다
+      key.preventDefault()
+      key.stopPropagation()
+      finish(new PointerEvent('pointercancel'))
+      // 뒤따르는 click(기본 판 고르기)은 마우스를 뗄 때까지 막는다
+      suppressVersionClickRef.current = true
+      window.addEventListener('pointerup', () => { window.setTimeout(() => { suppressVersionClickRef.current = false }, 0) }, { once: true })
+    }
     const finish = (up: PointerEvent) => {
+      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', finish)
@@ -435,6 +462,7 @@ export function Sidebar({
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', finish)
+    window.addEventListener('keydown', onKeyDown, true)
   }
   const suppressVersionClickRef = useRef(false)
   /** 묶음·노트가 있는 줄의 펼침 상태 열쇠: 버전 묶음이면 묶음 id, 아니면 문서 id */
@@ -640,7 +668,7 @@ export function Sidebar({
     | null
   >(null)
   const [deleteFolderTarget, setDeleteFolderTarget] = useState<{ path: string; name: string } | null>(null)
-  const [deleteEntryTarget, setDeleteEntryTarget] = useState<{ id: string; name: string; parentPath: string } | null>(null)
+  const [deleteEntryTarget, setDeleteEntryTarget] = useState<{ id: string; name: string; parentPath: string; reference: boolean } | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   // 우클릭 메뉴를 연 줄(Escape 로 닫으면 초점이 돌아간다)
   const contextOpenerRef = useRef<HTMLElement | null>(null)
@@ -776,6 +804,10 @@ export function Sidebar({
   }
   /** 펼친 라이브러리 표에서 메뉴의 「이름 바꾸기」를 고른 항목 */
   const [libraryRenameRequest, setLibraryRenameRequest] = useState<{ id: string; nonce: number } | null>(null)
+  // 라이브러리를 닫으면 지난 「이름 바꾸기」는 버린다(다시 열 때 또 시작하지 않게)
+  useEffect(() => {
+    if (!libraryExpanded) setLibraryRenameRequest(null)
+  }, [libraryExpanded])
 
   /** 두 구역(PDF 문서·노트)의 모든 폴더 키. "모두 접기" 가 이것을 한꺼번에 접는다 */
   const allFolderKeys = useMemo(() => {
@@ -1197,6 +1229,8 @@ export function Sidebar({
   const sectionDropClass = (section: 'documents' | 'notes') =>
     dropTarget?.section === section && dropTarget.nodeId === '' ? ' side-section-drop' : ''
 
+  const isHiddenVersion = (node: VaultTreeNode): boolean => hiddenVersionIds.has(node.kind === 'pdf' ? node.doc.docId : node.kind === 'markdown' ? node.indexId : node.kind === 'folder' ? `folder:${node.path}` : '')
+
   const renderTree = (
     nodes: readonly VaultTreeNode[],
     parentPath: string,
@@ -1249,11 +1283,9 @@ export function Sidebar({
         </li>
       ) : null}
       {nodes.map((node, index) => {
-        // 판으로 겹쳐진 문서(대표 자리가 아닌 판)는 묶음 줄 안에 있다
-        if (node.kind === 'pdf' && hiddenVersionIds.has(node.doc.docId)) return null
-        if (node.kind === 'markdown' && hiddenVersionIds.has(node.indexId)) return null
+        // 판으로 겹쳐진 문서(대표 자리가 아닌 판)는 묶음 줄 안에 있다.
         // 폴더 판: 대표 폴더 줄 하나만 보이고, 펼치면 기본 판 폴더의 내용이 나온다
-        if (node.kind === 'folder' && hiddenVersionIds.has(`folder:${node.path}`)) return null
+        if (isHiddenVersion(node)) return null
         const versionGroup = node.kind === 'pdf' ? groupByAnchor.get(node.doc.docId) : node.kind === 'markdown' ? groupByAnchor.get(node.indexId) : groupByAnchor.get(`folder:${node.path}`)
         const shownFolder = node.kind === 'folder' && versionGroup !== undefined
           ? findFolder(tree ?? [], defaultVersion(versionGroup).docId.slice('folder:'.length)) ?? node
@@ -1280,7 +1312,10 @@ export function Sidebar({
           event.preventDefault()
           // 안쪽(하위 폴더) 줄에서 눌렀으면 그 줄만 옮긴다
           event.stopPropagation()
-          const targetIndex = event.key === 'ArrowUp' ? index - 1 : index + 1
+          // 보이지 않는 판 줄은 건너뛴다
+          const step = event.key === 'ArrowUp' ? -1 : 1
+          let targetIndex = index + step
+          while (nodes[targetIndex] !== undefined && isHiddenVersion(nodes[targetIndex]!)) targetIndex += step
           const target = nodes[targetIndex]
           if (target === undefined) return
           const position = event.key === 'ArrowUp' ? 'before' : 'after'
@@ -2038,7 +2073,7 @@ export function Sidebar({
           // 지우기(휴지통으로)
           [
             isEntry && onTrashEntry !== undefined
-              ? item('trash', <Trash size={15} />, t('휴지통으로 이동…'), () => { setDeleteEntryTarget({ id: contextMenu.id, name: contextMenu.name, parentPath: contextMenu.parentPath }); close() }, true)
+              ? item('trash', <Trash size={15} />, t('휴지통으로 이동…'), () => { setDeleteEntryTarget({ id: contextMenu.id, name: contextMenu.name, parentPath: contextMenu.parentPath, reference: contextMenu.storage === 'reference' }); close() }, true)
               : null,
             isFolder && onTrashFolder !== undefined
               ? item('trash', <Trash size={15} />, t('휴지통으로 이동…'), () => { setDeleteFolderTarget({ path: contextMenu.id, name: contextMenu.name }); close() }, true)
@@ -2134,6 +2169,7 @@ export function Sidebar({
         <DeleteEntryDialog
           name={deleteEntryTarget.name}
           path={deleteEntryTarget.parentPath}
+          reference={deleteEntryTarget.reference}
           onConfirm={async () => { await onTrashEntry?.(deleteEntryTarget.id, 'context-menu-confirmed') }}
           onClose={() => setDeleteEntryTarget(null)}
         />

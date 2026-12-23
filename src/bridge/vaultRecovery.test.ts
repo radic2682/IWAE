@@ -5,12 +5,14 @@ import {
   listConflicts,
   listConflictsReport,
   listHistory,
+  listVaultHistory,
   listTrash,
   listTrashReport,
   resolveConflict,
   restoreHistory,
   restoreTrash,
 } from './vaultRecovery'
+import { historyFileId, safeComponent } from './vaultHistoryId'
 import { readLibrary, readVaultIndex, writeLibrary, writeVaultIndex } from './vault'
 
 const fsMocks = vi.hoisted(() => ({
@@ -22,6 +24,8 @@ const fsMocks = vi.hoisted(() => ({
   mkdir: vi.fn(),
   remove: vi.fn(),
   copyFile: vi.fn(),
+  readFile: vi.fn(),
+  writeFile: vi.fn(),
 }))
 const atomicWriteText = vi.hoisted(() => vi.fn())
 const scanStorageRecovery = vi.hoisted(() => vi.fn())
@@ -47,7 +51,8 @@ describe('vault recovery bridge', () => {
     scanStorageRecovery.mockReset()
     vi.mocked(readVaultIndex).mockReset()
     vi.mocked(writeVaultIndex).mockReset()
-    fsMocks.exists.mockResolvedValue(true)
+    // 복원할 자리(휴지통 밖)에는 파일이 없는 것이 보통이다
+    fsMocks.exists.mockImplementation(async (path: string) => path.includes('/.iwae/'))
   })
 
   it('lists newest history snapshots first and restores through the atomic writer', async () => {
@@ -63,6 +68,7 @@ describe('vault recovery bridge', () => {
       expect.objectContaining({ id: '1000.bak', createdAt: 1000, size: 13, preview: '{"version":2}' }),
     ])
     await restoreHistory(vault, {
+      folder: 'note-1',
       fileId: 'note-1',
       snapshotId: '2000.bak',
       targetPath: 'C:/Vault/Notes/a.canvas',
@@ -243,4 +249,76 @@ describe('vault recovery bridge', () => {
     expect(fsMocks.remove).not.toHaveBeenCalled()
   })
 
+})
+
+const added = '2026-09-20T00:00:00.000Z'
+const indexed = (id: string, path: string) => ({
+  id, kind: 'markdown' as const, storage: 'vault' as const, path, displayName: id,
+  contentHash: null, size: null, modifiedAt: null, addedAt: added, missing: false,
+})
+
+describe('휴지통 파일 복원', () => {
+  const trashed = JSON.stringify({ version: 1, entries: [{ id: 'old', originalPath: 'A/x.md', trashedPath: '.iwae/trash/old-x.md', deletedAt: added }] })
+  beforeEach(() => {
+    Object.values(fsMocks).forEach((mock) => mock.mockReset())
+    vi.mocked(writeVaultIndex).mockReset()
+    fsMocks.readTextFile.mockResolvedValue(trashed)
+    vi.mocked(readVaultIndex).mockResolvedValue({ version: 1, entries: [] })
+  })
+
+  it('같은 자리에 파일이 있으면 거절하고 아무것도 바꾸지 않는다', async () => {
+    fsMocks.exists.mockResolvedValue(true)
+    await expect(restoreTrash(vault, 'old')).rejects.toThrow('같은 이름의 파일이 이미 있어 복원할 수 없습니다.')
+    expect(fsMocks.rename).not.toHaveBeenCalled()
+    expect(fsMocks.writeTextFile).not.toHaveBeenCalled()
+    expect(writeVaultIndex).not.toHaveBeenCalled()
+  })
+
+  it('같은 자리에 있던 파일을 바깥에서 지웠으면 그 색인 줄을 대신해 되돌린다', async () => {
+    fsMocks.exists.mockImplementation(async (path: string) => path.includes('/.iwae/'))
+    vi.mocked(readVaultIndex).mockResolvedValue({ version: 1, entries: [indexed('gone', 'a/X.md'), indexed('other', 'A/y.md')] })
+    await restoreTrash(vault, 'old')
+    expect(vi.mocked(writeVaultIndex).mock.calls[0]![1].entries.map((entry) => entry.id)).toEqual(['other', 'old'])
+  })
+
+  it('없어진 윗 폴더를 만들고 되돌린다', async () => {
+    fsMocks.exists.mockImplementation(async (path: string) => path.includes('/.iwae/'))
+    await restoreTrash(vault, 'old')
+    expect(fsMocks.mkdir).toHaveBeenCalledWith('C:/Vault/A', { recursive: true })
+    expect(fsMocks.rename).toHaveBeenCalledWith('C:/Vault/.iwae/trash/old-x.md', 'C:/Vault/A/x.md')
+  })
+})
+
+describe('버전 기록', () => {
+  beforeEach(() => {
+    Object.values(fsMocks).forEach((mock) => mock.mockReset())
+    atomicWriteText.mockReset()
+    fsMocks.exists.mockResolvedValue(true)
+    fsMocks.readTextFile.mockResolvedValue('before')
+  })
+  const folders = (names: string[]) => fsMocks.readDir.mockImplementation(async (path: string) => (
+    path.endsWith('/history') ? names.map((name) => ({ name, isDirectory: true })) : [{ name: '1000.bak', isDirectory: false }]
+  ))
+
+  it('저장하는 쪽이 쓰는 fileId 로 만든 폴더를 찾는다', async () => {
+    const editing = historyFileId('markdown-edit', 'C:/Vault/글/가.md')
+    folders([safeComponent(editing), safeComponent('markdown-edit:C:/Vault/글/plan.md'), safeComponent('vault:글/plan.md'), 'metadata_index.json'])
+    const { items } = await listVaultHistory(vault, [indexed('ga', '글/가.md'), indexed('na', '글/나.md'), indexed('plan', '글/plan.md')])
+    expect(items.map((item) => item.owners.map((owner) => owner.entry.id))).toEqual([['ga'], ['plan'], ['plan']])
+    expect(items[0]!.owners[0]).toMatchObject({ fileId: editing, targetPath: 'C:/Vault/글/가.md' })
+  })
+
+  it('옛 폴더 이름이 겹치면 해당하는 문서를 모두 돌려준다', async () => {
+    folders([safeComponent('markdown-edit:C:/Vault/글/가.md')])
+    const { items } = await listVaultHistory(vault, [indexed('ga', '글/가.md'), indexed('na', '글/나.md')])
+    expect(items).toHaveLength(1)
+    expect(items[0]!.owners.map((owner) => owner.entry.id)).toEqual(['ga', 'na'])
+  })
+
+  it('복원하기 전에 지금 내용을 기록으로 남기고 그 문서의 fileId 로 쓴다', async () => {
+    fsMocks.readFile.mockResolvedValue(new Uint8Array([7]))
+    await restoreHistory(vault, { folder: 'folder', fileId: 'markdown-edit:C:/Vault/가.md', snapshotId: '1000.bak', targetPath: 'C:/Vault/가.md' })
+    expect(fsMocks.writeFile).toHaveBeenCalledWith(expect.stringMatching(/history\/folder\/\d+\.bak$/u), new Uint8Array([7]))
+    expect(atomicWriteText).toHaveBeenCalledWith(expect.objectContaining({ fileId: 'markdown-edit:C:/Vault/가.md', targetPath: 'C:/Vault/가.md', contents: 'before' }))
+  })
 })

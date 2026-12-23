@@ -193,3 +193,9 @@ describe('translation settings persistence', () => {
     expect(parsed.externalModel).toBe('m')
   })
 })
+
+describe('못 쓰는 외부 주소', () => {
+  it.each([['openai', 'https://api.openai.com/v1'], ['compatible', ''], ['google', 'https://translate.googleapis.com']] as const)('%s 의 주소가 잘못되면 다른 회사 주소가 아니라 그 제공자의 기본값이 된다', (externalProvider, endpoint) => {
+    expect(parseTranslationSettings({ externalProvider, externalEndpoint: 'https:' }).externalEndpoint).toBe(endpoint)
+  })
+})

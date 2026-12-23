@@ -5,7 +5,7 @@
 //! `.iwae/github-links.json` 에 적고, 그 폴더를 옮기면 `github_move_target` 으로 따라간다.
 //! 예전 방식(`<Vault>/GitHub/<저장소>/` 가 곧 git 작업 폴더)도 그대로 읽는다.
 //! 앱이 쓰는 git 명령은 clone / fetch / merge --ff-only / checkout / log·rev-list·diff(읽기) 뿐이다.
-//! 사용자가 고친 파일이 있어 덮을 수 없으면 git 이 멈추고, 그 메시지를 그대로 돌려준다(강제로 덮지 않는다).
+//! 사용자가 고친 파일이 있어 덮을 수 없으면 멈춘다(숨긴 방식은 `ensure_unedited`, 예전 방식은 git). 강제로 덮지 않는다.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -138,43 +138,121 @@ fn place_of(vault_root: &str, name: &str) -> Result<Place, String> {
     Err(tr!("GitHub 에서 가져온 폴더가 아닙니다.", "This folder was not imported from GitHub."))
 }
 
-/// git diff 의 바뀐 파일을 이어진 Vault 폴더에 반영한다(더하고·고치고·지우기). 반영한 Vault 경로 목록
-fn apply_changes(vault_root: &str, place: &Place, path: Option<&str>, from: &str, to: &str) -> Vec<String> {
-    if place.in_place {
-        return changed_files(&place.clone, from, to, path, &place.target);
-    }
+/// `from`..`to` 에서 받은 폴더 안의 바뀐 파일: (지움인가, 더함인가, 저장소 안 경로, 받은 폴더 기준 경로)
+fn diff_entries(clone: &Path, path: Option<&str>, from: &str, to: &str) -> Result<Vec<(bool, bool, String, String)>, String> {
     // -z: 경로를 따옴표로 감싸지 않고 NUL 로 나눠 준다(한글 같은 비 ASCII 경로가 "\354\203…" 로 오지 않는다)
     let mut args = vec!["diff", "-z", "--name-status", "--no-renames", from, to];
     if let Some(path) = path {
         args.push("--");
         args.push(path);
     }
-    let Ok(text) = git_raw(Some(&place.clone), &args) else { return Vec::new() };
+    let text = git_raw(Some(clone), &args)?;
     let prefix = path.map(|value| format!("{}/", value.trim_end_matches('/'))).unwrap_or_default();
-    let target_root = Path::new(vault_root).join(&place.target);
-    let mut changed = Vec::new();
+    let mut entries = Vec::new();
     let mut fields = text.split('\0').filter(|field| !field.is_empty());
     while let (Some(status), Some(file)) = (fields.next(), fields.next()) {
         let Some(relative) = file.strip_prefix(prefix.as_str()) else { continue };
         if relative.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
             continue;
         }
+        entries.push((status.starts_with('D'), status.starts_with('A'), file.to_owned(), relative.to_owned()));
+    }
+    Ok(entries)
+}
+
+/// 오류 글에 넣을 파일 이름: 앞의 5개와 나머지 개수
+fn name_list(names: &[String]) -> String {
+    let shown = names.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(5) {
+        0 => shown,
+        rest => tr!("{shown} 외 {rest}개", "{shown} and {rest} more"),
+    }
+}
+
+/// HEAD 를 `to` 로 옮기기 전에 본다: 바뀌거나 지워질 파일 중 Vault 에서 사용자가 고친(또는 쓸 수 없는) 것이 있으면 멈춘다.
+/// 예전 방식은 git 이 직접 지키므로 보지 않는다
+fn ensure_unedited(vault_root: &str, place: &Place, to: &str) -> Result<(), String> {
+    if place.in_place {
+        return Ok(());
+    }
+    let path = sparse_path(&place.clone);
+    let entries = diff_entries(&place.clone, path.as_deref(), "HEAD", to)?;
+    let deleted: std::collections::HashSet<String> = entries.iter().filter(|entry| entry.0).map(|entry| entry.3.to_lowercase()).collect();
+    let target_root = Path::new(vault_root).join(&place.target);
+    let mut edited = Vec::new();
+    for (delete, add, file, relative) in &entries {
         let target = target_root.join(relative);
-        if status.starts_with('D') {
-            let _ = std::fs::remove_file(&target);
+        if std::fs::symlink_metadata(&target).is_err() {
+            continue;
+        }
+        // 대소문자만 바뀐 이름: 지워지는 옛 이름 쪽에서 확인한다
+        if *add && deleted.contains(&relative.to_lowercase()) {
+            continue;
+        }
+        let untouched = std::fs::OpenOptions::new().write(true).open(&target).is_ok()
+            && ((!*add && std::fs::read(&target).ok().zip(std::fs::read(place.clone.join(file)).ok()).is_some_and(|(mine, theirs)| mine == theirs))
+                || (!*delete && same_blob(&place.clone, &target, to, file)));
+        if !untouched {
+            edited.push(relative.clone());
+        }
+    }
+    if edited.is_empty() {
+        return Ok(());
+    }
+    let list = name_list(&edited);
+    Err(tr!(
+        "고친 파일이 있어 멈췄습니다: {list}. 그 파일의 이름을 바꾸거나 다른 폴더로 옮긴 뒤 다시 하세요.",
+        "Stopped because you edited these files: {list}. Rename them or move them to another folder, then try again."
+    ))
+}
+
+/// Vault 파일의 내용이 `rev` 의 그 파일과 같은가
+fn same_blob(clone: &Path, target: &Path, rev: &str, file: &str) -> bool {
+    let attributes = format!("--path={file}");
+    let spec = format!("{rev}:{file}");
+    let mine = git(Some(clone), &["hash-object", attributes.as_str(), "--", &target.to_string_lossy()]);
+    matches!((mine, git(Some(clone), &["rev-parse", spec.as_str()])), (Ok(mine), Ok(theirs)) if mine == theirs)
+}
+
+/// git diff 의 바뀐 파일을 이어진 Vault 폴더에 반영한다(지우기 먼저, 그다음 더하고·고치기). 반영한 Vault 경로 목록
+fn apply_changes(vault_root: &str, place: &Place, path: Option<&str>, from: &str, to: &str) -> Result<Vec<String>, String> {
+    if place.in_place {
+        return Ok(changed_files(&place.clone, from, to, path, &place.target));
+    }
+    let mut entries = diff_entries(&place.clone, path, from, to)?;
+    // 대소문자만 바뀐 이름은 Windows 에서 같은 파일이다: 복사한 뒤에 지우면 새 파일이 사라진다
+    entries.sort_by_key(|entry| !entry.0);
+    let target_root = Path::new(vault_root).join(&place.target);
+    let mut changed = Vec::new();
+    let mut failed = Vec::new();
+    for (delete, _, file, relative) in entries {
+        let target = target_root.join(&relative);
+        let done = if delete {
+            match std::fs::remove_file(&target) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => false,
+                _ => true,
+            }
         } else {
             // 저장소 밖으로 이어지는 바로가기는 복사하지 않는다
-            if !real_file_within(&place.clone, file) {
+            if !real_file_within(&place.clone, &file) {
                 continue;
             }
             if let Some(parent) = target.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = std::fs::copy(place.clone.join(file), &target);
+            std::fs::copy(place.clone.join(&file), &target).is_ok()
+        };
+        if done {
+            changed.push(format!("{}/{}", place.target, relative));
+        } else {
+            failed.push(relative);
         }
-        changed.push(format!("{}/{}", place.target, relative));
     }
-    changed
+    if !failed.is_empty() {
+        let list = name_list(&failed);
+        return Err(tr!("바꾸지 못한 파일이 있습니다: {list}. 다른 프로그램에서 열려 있는지 확인해 주세요.", "Some files could not be updated: {list}. Check whether another program has them open."));
+    }
+    Ok(changed)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -359,6 +437,10 @@ pub struct GithubSource {
     pub head_subject: String,
     /// 마지막 「새 소식 확인」 이후 원격에 쌓인 커밋 수(받은 폴더에 닿는 것만). 브랜치를 볼 때만
     pub behind: u32,
+}
+
+fn has_commit(dir: &Path, rev: &str) -> bool {
+    git(Some(dir), &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).is_ok()
 }
 
 fn sparse_path(dir: &Path) -> Option<String> {
@@ -558,26 +640,37 @@ fn changed_files(dir: &Path, from: &str, to: &str, path: Option<&str>, target: &
 #[tauri::command]
 pub async fn github_pull(app: tauri::AppHandle, vault_root: String, name: String) -> Result<GithubFetchResult, String> {
     crate::fs_scope::ensure_allowed(&app, &vault_root)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let place = place_of(&vault_root, &name)?;
-        let dir = place.clone.clone();
-        git(Some(&dir), &["fetch", "--tags", "--prune", "origin"])?;
-        let before = git(Some(&dir), &["rev-parse", "HEAD"])?;
-        let mut source = read_source(&dir, &place.target)?;
-        if source.branch.is_none() {
-            let default = git(Some(&dir), &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-                .ok()
-                .and_then(|value| value.strip_prefix("origin/").map(str::to_string))
-                .unwrap_or_else(|| "main".into());
-            git(Some(&dir), &["checkout", default.as_str()])?;
-        }
-        git(Some(&dir), &["merge", "--ff-only", "@{u}"])?;
-        source = read_source(&dir, &place.target)?;
-        let changed = apply_changes(&vault_root, &place, source.path.as_deref(), before.as_str(), "HEAD");
-        Ok(GithubFetchResult { source, changed })
-    })
-    .await
-    .map_err(|err| err.to_string())?
+    tauri::async_runtime::spawn_blocking(move || pull(&vault_root, &name))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn pull(vault_root: &str, name: &str) -> Result<GithubFetchResult, String> {
+    let place = place_of(vault_root, name)?;
+    let dir = place.clone.clone();
+    git(Some(&dir), &["fetch", "--tags", "--prune", "origin"])?;
+    let before = git(Some(&dir), &["rev-parse", "HEAD"])?;
+    let mut source = read_source(&dir, &place.target)?;
+    // 태그·커밋을 보는 중이면 돌아갈 기본 브랜치
+    let default = source.branch.is_none().then(|| {
+        git(Some(&dir), &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+            .ok()
+            .and_then(|value| value.strip_prefix("origin/").map(str::to_string))
+            .unwrap_or_else(|| "main".into())
+    });
+    let upstream = match &default {
+        None => "@{u}".to_string(),
+        Some(default) if has_commit(&dir, &format!("refs/heads/{default}")) => format!("{default}@{{u}}"),
+        Some(default) => format!("origin/{default}"),
+    };
+    ensure_unedited(vault_root, &place, &upstream)?;
+    if let Some(default) = &default {
+        git(Some(&dir), &["checkout", default.as_str()])?;
+    }
+    git(Some(&dir), &["merge", "--ff-only", "@{u}"])?;
+    source = read_source(&dir, &place.target)?;
+    let changed = apply_changes(vault_root, &place, source.path.as_deref(), before.as_str(), "HEAD")?;
+    Ok(GithubFetchResult { source, changed })
 }
 
 #[derive(Debug, Serialize)]
@@ -639,31 +732,41 @@ pub async fn github_checkout(app: tauri::AppHandle, vault_root: String, name: St
     if reference.is_empty() || reference.starts_with('-') || reference.contains("..") {
         return Err(tr!("버전 이름이 올바르지 않습니다.", "Invalid version name."));
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let place = place_of(&vault_root, &name)?;
-        let dir = place.clone.clone();
-        let before = git(Some(&dir), &["rev-parse", "HEAD"])?;
-        match kind.as_str() {
-            "branch" => {
-                if git(Some(&dir), &["checkout", reference.as_str()]).is_err() {
-                    let remote = format!("origin/{reference}");
-                    git(Some(&dir), &["checkout", "--track", remote.as_str()])?;
-                }
-            }
-            "tag" => {
-                let tag = format!("tags/{reference}");
-                git(Some(&dir), &["checkout", "--detach", tag.as_str()])?;
-            }
-            _ => {
-                git(Some(&dir), &["checkout", "--detach", reference.as_str()])?;
+    tauri::async_runtime::spawn_blocking(move || checkout(&vault_root, &name, &kind, &reference))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn checkout(vault_root: &str, name: &str, kind: &str, reference: &str) -> Result<GithubSource, String> {
+    let place = place_of(vault_root, name)?;
+    let dir = place.clone.clone();
+    let before = git(Some(&dir), &["rev-parse", "HEAD"])?;
+    // 아래 checkout 이 옮겨 갈 커밋(같은 우선순위)
+    let next = match kind {
+        "branch" if has_commit(&dir, &format!("refs/heads/{reference}")) => format!("refs/heads/{reference}"),
+        "branch" if !has_commit(&dir, reference) => format!("origin/{reference}"),
+        "tag" => format!("tags/{reference}"),
+        _ => reference.to_string(),
+    };
+    ensure_unedited(vault_root, &place, &next)?;
+    match kind {
+        "branch" => {
+            if git(Some(&dir), &["checkout", reference]).is_err() {
+                let remote = format!("origin/{reference}");
+                git(Some(&dir), &["checkout", "--track", remote.as_str()])?;
             }
         }
-        let source = read_source(&dir, &place.target)?;
-        apply_changes(&vault_root, &place, source.path.as_deref(), before.as_str(), "HEAD");
-        Ok(source)
-    })
-    .await
-    .map_err(|err| err.to_string())?
+        "tag" => {
+            let tag = format!("tags/{reference}");
+            git(Some(&dir), &["checkout", "--detach", tag.as_str()])?;
+        }
+        _ => {
+            git(Some(&dir), &["checkout", "--detach", reference])?;
+        }
+    }
+    let source = read_source(&dir, &place.target)?;
+    apply_changes(vault_root, &place, source.path.as_deref(), before.as_str(), "HEAD")?;
+    Ok(source)
 }
 
 #[cfg(test)]
@@ -756,7 +859,7 @@ mod tests {
         let second = commit_all(&clone, "two");
 
         let place = Place { clone: clone.clone(), target: "Imported".into(), in_place: false };
-        let changed = apply_changes(&vault.to_string_lossy(), &place, Some("docs"), &first, &second);
+        let changed = apply_changes(&vault.to_string_lossy(), &place, Some("docs"), &first, &second).unwrap();
         assert_eq!(std::fs::read_to_string(target_root.join("plain.md")).unwrap(), "v2");
         assert_eq!(std::fs::read_to_string(target_root.join("한글 메모.md")).unwrap(), "v2");
         assert_eq!(std::fs::read_to_string(target_root.join("새 파일.md")).unwrap(), "new");
@@ -870,5 +973,113 @@ mod tests {
     #[test]
     fn git_output_is_still_returned_for_quick_commands() {
         assert!(git(None, &["--version"]).unwrap().starts_with("git version"));
+    }
+
+    // ---- 「최신으로」·「다른 버전 보기」는 사용자가 고친 파일을 덮지 않는다 ----
+
+    /// origin(두 커밋 중 첫째까지 받은 Vault) 을 만든다. `change` 가 둘째 커밋을 만든다
+    fn imported(files: &[(&str, &str)], change: impl FnOnce(&Path)) -> (PathBuf, PathBuf, String) {
+        let origin = temp("up-origin");
+        run(&origin, &["init", "-q", "-b", "main"]);
+        std::fs::create_dir_all(origin.join("docs")).unwrap();
+        for (name, text) in files {
+            std::fs::write(origin.join("docs").join(name), text).unwrap();
+        }
+        let first = commit_all(&origin, "one");
+        let vault = temp("up-vault");
+        let base = vault.join(".iwae/github");
+        std::fs::create_dir_all(&base).unwrap();
+        let url = format!("file:///{}", origin.to_string_lossy().replace('\\', "/"));
+        run(&base, &["-c", "core.autocrlf=false", "clone", "-q", "--", url.as_str(), "repo"]);
+        let clone = base.join("repo");
+        run(&clone, &["config", "core.autocrlf", "false"]);
+        run(&clone, &["sparse-checkout", "set", "--no-cone", "/docs/"]);
+        copy_tree(&clone.join("docs"), &vault.join("Imported")).unwrap();
+        write_links(&vault.to_string_lossy(), &[GithubLink { name: "repo".into(), target: "Imported".into() }]).unwrap();
+        change(&origin.join("docs"));
+        commit_all(&origin, "two");
+        (vault, clone, first)
+    }
+
+    fn read(path: PathBuf) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn an_edited_file_stops_pull_and_checkout_before_head_moves() {
+        let (vault, clone, first) = imported(&[("a.md", "a1"), ("b.md", "b1"), ("keep.md", "k")], |docs| {
+            std::fs::write(docs.join("a.md"), "a2").unwrap();
+            std::fs::remove_file(docs.join("b.md")).unwrap();
+            std::fs::write(docs.join("c.md"), "c2").unwrap();
+        });
+        let vault_text = vault.to_string_lossy().into_owned();
+        let target = vault.join("Imported");
+        std::fs::write(target.join("a.md"), "mine a").unwrap();
+        std::fs::write(target.join("b.md"), "mine b").unwrap(); // 원격에서 지워진 파일
+        std::fs::write(target.join("c.md"), "mine c").unwrap(); // 원격에 새로 생기는 이름
+
+        let error = pull(&vault_text, "repo").expect_err("고친 파일이 있으면 멈춘다");
+        assert!(error.contains("a.md") && error.contains("b.md") && error.contains("c.md"), "{error}");
+        assert_eq!(run(&clone, &["rev-parse", "HEAD"]), first);
+        assert_eq!(read(target.join("a.md")), "mine a");
+        assert_eq!(read(target.join("b.md")), "mine b");
+        assert_eq!(read(target.join("c.md")), "mine c");
+
+        let second = run(&clone, &["rev-parse", "origin/main"]);
+        let short = run(&clone, &["rev-parse", "--short", "origin/main"]);
+        checkout(&vault_text, "repo", "commit", &short).expect_err("다른 버전 보기도 멈춘다");
+        assert_eq!(run(&clone, &["rev-parse", "HEAD"]), first);
+        assert_eq!(read(target.join("a.md")), "mine a");
+        assert_ne!(first, second);
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn untouched_and_already_up_to_date_files_still_update() {
+        let (vault, _clone, _first) = imported(&[("a.md", "a1"), ("b.md", "b1"), ("same.md", "s1"), ("mine.md", "m")], |docs| {
+            std::fs::write(docs.join("a.md"), "a2").unwrap();
+            std::fs::remove_file(docs.join("b.md")).unwrap();
+            std::fs::write(docs.join("same.md"), "s2").unwrap();
+            std::fs::write(docs.join("new.md"), "n2").unwrap();
+        });
+        let target = vault.join("Imported");
+        std::fs::write(target.join("same.md"), "s2").unwrap(); // 새 내용과 같다
+        std::fs::write(target.join("new.md"), "n2").unwrap();
+        std::fs::write(target.join("mine.md"), "edited but unchanged upstream").unwrap();
+        pull(&vault.to_string_lossy(), "repo").expect("받기");
+        assert_eq!(read(target.join("a.md")), "a2");
+        assert!(!target.join("b.md").exists());
+        assert_eq!(read(target.join("same.md")), "s2");
+        assert_eq!(read(target.join("new.md")), "n2");
+        assert_eq!(read(target.join("mine.md")), "edited but unchanged upstream");
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn a_case_only_rename_keeps_the_file() {
+        let (vault, _clone, _first) = imported(&[("Readme.md", "r1")], |docs| {
+            run(docs, &["mv", "Readme.md", "tmp"]);
+            run(docs, &["mv", "tmp", "README.md"]);
+        });
+        pull(&vault.to_string_lossy(), "repo").expect("받기");
+        let names: Vec<String> = std::fs::read_dir(vault.join("Imported")).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["README.md".to_string()]);
+        assert_eq!(read(vault.join("Imported/README.md")), "r1");
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_target_stops_pull() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (vault, clone, first) = imported(&[("a.md", "a1")], |docs| {
+            std::fs::write(docs.join("a.md"), "a2").unwrap();
+        });
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(vault.join("Imported/a.md")).unwrap();
+        let error = pull(&vault.to_string_lossy(), "repo").expect_err("잠긴 파일이 있으면 멈춘다");
+        assert!(error.contains("a.md"), "{error}");
+        assert_eq!(run(&clone, &["rev-parse", "HEAD"]), first);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&vault);
     }
 }
