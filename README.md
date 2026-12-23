@@ -49,7 +49,7 @@ Most PDF readers open one file at a time and leave the organizing to your file m
   <img src="docs/images/tour.gif" width="900" alt="The Getting started tour on the first run: the User Guide and the example note side by side, then a welcome card, the highlighted sentence, its memo card, the color channel dot and region capture explained one by one">
 </p>
 
-The guide ([PDF](public/sample-vault/iwae-manual.en.pdf), [한국어 PDF](public/sample-vault/iwae-manual.pdf)) is 12 pages and starts with a one-page summary.
+The guide ([PDF](public/sample-vault/iwae-manual.en.pdf), [한국어 PDF](public/sample-vault/iwae-manual.pdf)) is 12 pages and starts with a one-page summary. Every feature is listed in [docs/FEATURES.ko.md](docs/FEATURES.ko.md) (Korean only).
 
 ## Features
 

@@ -49,7 +49,7 @@ PDF 뷰어는 대개 파일을 하나씩 열 뿐이고, 정리는 탐색기에 �
   <img src="docs/images/tour.ko.gif" width="900" alt="처음 실행의 사용 안내: 설명서 PDF와 예시 노트가 나란히 열려 있고, 환영 카드 다음에 칠한 문장, 그 메모 카드, 색 채널 점, 영역 캡처가 차례로 설명되는 모습">
 </p>
 
-설명서([한국어 PDF](public/sample-vault/iwae-manual.pdf), [English PDF](public/sample-vault/iwae-manual.en.pdf))는 12쪽이고, 첫머리에 「한 쪽 요약」이 있습니다.
+설명서([한국어 PDF](public/sample-vault/iwae-manual.pdf), [English PDF](public/sample-vault/iwae-manual.en.pdf))는 12쪽이고, 첫머리에 「한 쪽 요약」이 있습니다. 모든 기능은 [기능 전체 목록](docs/FEATURES.ko.md)에 있습니다.
 
 ## 기능
 
