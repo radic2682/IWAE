@@ -15,6 +15,8 @@ import '../../ui/report-problem.css'
 interface ReportProblemDialogProps {
   readonly version: string
   readonly vaultRoot: string | null
+  /** Vault 안의 파일·폴더 이름(보고서에서 가린다) */
+  readonly names?: readonly string[]
   readonly onClose: () => void
 }
 
@@ -22,7 +24,7 @@ interface ReportProblemDialogProps {
  * 문제 보고. 아무것도 자동으로 보내지 않는다: 가려진 내용을 미리 보여 주고,
  * 사용자가 「GitHub 이슈로 열기」(브라우저로 이동) 또는 「파일로 저장」을 눌러야 밖으로 나간다.
  */
-export function ReportProblemDialog({ version, vaultRoot, onClose }: ReportProblemDialogProps) {
+export function ReportProblemDialog({ version, vaultRoot, names, onClose }: ReportProblemDialogProps) {
   const [description, setDescription] = useState('')
   const [includeLogs, setIncludeLogs] = useState(true)
   const [logLines, setLogLines] = useState<readonly string[] | null>(null)
@@ -51,7 +53,8 @@ export function ReportProblemDialog({ version, vaultRoot, onClose }: ReportProbl
     logLines: logLines ?? [],
     errors,
     vaultRoot,
-  }), [description, version, includeLogs, logLines, errors, vaultRoot])
+    names,
+  }), [description, version, includeLogs, logLines, errors, vaultRoot, names])
   const report = useMemo(() => buildReport(input), [input])
   const shownLines = Math.min(logLines?.length ?? 0, 120)
 

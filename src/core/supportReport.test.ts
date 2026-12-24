@@ -87,3 +87,37 @@ describe('공백이 든 경로', () => {
     expect(redactText('list D:\\v\\Secret Folder: denied', { vaultRoot: 'D:\\v' })).toBe('list <vault>/<path>: denied') // release-scan-allow
   })
 })
+
+describe('띄어쓰기가 있는 파일 이름', () => {
+  it('기록에서는 이름인지 문장인지 모르면 함께 가린다', () => {
+    const log = (text: string) => redactText(text, { log: true })
+    expect(log('Could not open my secret plan.pdf')).toBe('Could not open <file>.pdf')
+    expect(log('[2026-12-25][INFO][app] failed to read my secret plan.pdf at line 3')).toBe('[2026-12-25][INFO][app] failed to read <file>.pdf at line 3')
+    expect(log('failed to open My index of secrets.pdf')).toBe('failed to open <file>.pdf')
+    expect(log('비밀 계약 초안.md 을 저장하지 못했습니다')).toBe('<file>.md 을 저장하지 못했습니다')
+    expect(log('파일을 찾지 못했습니다: 비밀 계약 (최종).PDF')).toBe('파일을 찾지 못했습니다: <file>.pdf')
+    expect(log('Papers/비밀 폴더/비밀 계약.pdf not found')).toBe('<file>.pdf not found')
+    expect(log('error in thesis-final.pdf at line 3')).toBe('error in <file>.pdf at line 3')
+    expect(log('GET http://iwae.localhost/page/ab/0 200')).toBe('GET http://iwae.localhost/page/ab/0 200')
+  })
+
+  it('따옴표로 싼 이름은 어디서나 통째로 가린다', () => {
+    expect(redactText('「비밀 계약 초안.md」을 열지 못했습니다')).toBe('「<file>.md」을 열지 못했습니다')
+    expect(redactText('read "my secret plan.pdf"')).toBe('read "<file>.pdf"')
+  })
+
+  it('설명에서는 Vault 가 아는 이름을 통째로 가리고 문장은 남긴다', () => {
+    const names = ['Papers', '비밀 폴더', '비밀 계약 초안.pdf', '계약 초안.pdf']
+    expect(redactText('어제부터 비밀 계약 초안.pdf 가 안 열려요', { names })).toBe('어제부터 <file>.pdf 가 안 열려요')
+    expect(redactText('비밀 폴더 안의 Papers 를 보면', { names })).toBe('<name> 안의 Papers 를 보면')
+  })
+
+  it('이슈 제목에도 이름과 경로가 남지 않는다', () => {
+    const input = { description: '비밀 계약.pdf 가 안 열려요 C:\\Users\\kim\\a.pdf\n둘째 줄', appVersion: '1', os: 'w', includeLogs: true, logLines: ['open 비밀 계약.pdf'], errors: [], names: ['비밀 계약.pdf'] } // release-scan-allow
+    const report = buildReport(input)
+    expect(report.title).toBe('<file>.pdf 가 안 열려요 <path>')
+    const url = decodeURIComponent(buildIssueUrl(report, input).url)
+    expect(url).not.toContain('비밀')
+    expect(url).not.toContain('kim')
+  })
+})

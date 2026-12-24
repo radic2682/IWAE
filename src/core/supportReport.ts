@@ -24,6 +24,35 @@ const ABSOLUTE_PATH_STARTS = [
 
 export interface RedactionOptions {
   readonly vaultRoot?: string | null
+  /** Vault 안의 파일·폴더 이름. 띄어쓰기가 있어도 어디서 끊기는지 알 수 있다 */
+  readonly names?: readonly string[]
+  /**
+   * 앱 기록·오류인가. 확장자 앞의 낱말이 이름인지 문장인지 모르면 문장까지 가린다.
+   * 사람이 쓴 설명에는 쓰지 않는다: 미리보기로 직접 볼 수 있고, 통째로 가리면 무슨 문제인지 읽을 수 없다
+   */
+  readonly log?: boolean
+}
+
+const OPENERS = '"\'「『“‘<|*?:'
+/** 이 낱말 바로 뒤부터 파일 이름이다(앱·운영체제 오류 글의 말투). 이름 안에도 같은 낱말이 있을 수 있어 처음 나온 것만 본다 */
+const NAME_LEAD = /^.*?\b(?:open|read|load|sav|writ|import|export|delet|remov|mov|renam|cop|find|found|access|pars|fail|error|process|index|file|document)[a-z]*(?:\s+(?:to|in|of|from|for|the|a|file|at|open|read|write|load|save))*\s+/iu
+
+/** 경로 없이 이름만 나온 파일(「내 계획 초안.pdf」, "폴더/내 계획.pdf")을 띄어쓰기까지 가린다 */
+function hideSpacedNames(text: string, log: boolean): string {
+  // 따옴표 안에서 확장자로 끝나면 통째로 이름이다
+  const quoted = new RegExp(`(["“「『])[^"“”「」『』\\n]*?\\.(${FILE_EXTENSIONS})(?=["”」』])`, 'giu')
+  const result = text.replace(quoted, (_, open: string, extension: string) => `${open}<file>.${extension.toLowerCase()}`)
+  if (!log) return result
+  const bare = new RegExp(`([^${OPENERS}>\\n]*?)\\.(${FILE_EXTENSIONS})\\b`, 'giu')
+  return result.split('\n').map((line) => {
+    // 기록 줄 머리의 [날짜][시각][등급]
+    const head = /^(?:\[[^\]]*\])+\s*/u.exec(line)?.[0] ?? ''
+    return head + line.slice(head.length).replace(bare, (match, before: string, extension: string) => {
+      if (before.trim() === '') return match
+      const lead = NAME_LEAD.exec(before)?.[0] ?? /^\s*/u.exec(before)![0]
+      return `${lead}<file>.${extension.toLowerCase()}`
+    })
+  }).join('\n')
 }
 
 function escapeRegExp(text: string): string {
@@ -60,7 +89,16 @@ export function redactText(input: string, options: RedactionOptions = {}): strin
   text = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/gu, '<email>')
   // 5) 남은 절대 경로: 드라이브·UNC·홈·흔한 루트
   for (const start of ABSOLUTE_PATH_STARTS) text = text.replace(new RegExp(start + PATH_TAIL, 'giu'), '<path>')
-  // 6) 파일 이름(확장자 있는 낱말). 주소 안의 경로 조각은 남긴다
+  // 6) Vault 가 아는 이름. 긴 것부터 가려야 이름이 다른 이름에 든 것도 남지 않는다. 짧거나 흔한 한 낱말 폴더 이름은 두고 간다
+  const lower = text.toLowerCase()
+  const names = [...new Set(options.names ?? [])].filter((item) => item.length > 2 && /[\s.]/u.test(item) && lower.includes(item.toLowerCase()))
+  for (const name of names.sort((a, b) => b.length - a.length)) {
+    const extension = new RegExp(`\\.(?:${FILE_EXTENSIONS})$`, 'iu').exec(name)?.[0].toLowerCase()
+    text = text.replace(new RegExp(escapeRegExp(name), 'giu'), () => (extension === undefined ? '<name>' : `<file>${extension}`))
+  }
+  // 7) 띄어쓰기가 있는 이름. 주소는 빼고 본다
+  text = text.split(/(https?:\/\/[^\s"'<>)]+)/u).map((part, index) => (index % 2 === 1 ? part : hideSpacedNames(part, options.log === true))).join('')
+  // 8) 남은 파일 이름(확장자 있는 낱말). 주소 안의 경로 조각은 남긴다
   text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_/.:-])[^\\s"'<>|/\\\\:*?]+\\.(?:${FILE_EXTENSIONS})\\b`, 'giu'), (match) => {
     const extension = match.slice(match.lastIndexOf('.'))
     return `<file>${extension.toLowerCase()}`
@@ -76,9 +114,13 @@ export interface ReportInput {
   readonly logLines: readonly string[]
   readonly errors: readonly RecordedError[]
   readonly vaultRoot?: string | null
+  /** Vault 안의 파일·폴더 이름 */
+  readonly names?: readonly string[]
 }
 
 export interface BuiltReport {
+  /** 이슈 제목(설명의 첫 줄) */
+  readonly title: string
   /** 이슈 본문(설명 + 환경 + 첨부 기록) */
   readonly body: string
   /** 기록 없이 설명과 환경만 */
@@ -90,7 +132,7 @@ const MAX_LOG_LINES = 120
 const MAX_LINE = 300
 
 export function redactedLogText(input: ReportInput): string {
-  const options = { vaultRoot: input.vaultRoot ?? null }
+  const options = { vaultRoot: input.vaultRoot ?? null, names: input.names ?? [], log: true }
   const lines = input.logLines.slice(-MAX_LOG_LINES).map((line) => redactText(line, options).slice(0, MAX_LINE))
   const errors = input.errors.slice(-30).map((error) => {
     const head = `${error.at} [${error.kind}] ${redactText(error.message, options)}`.slice(0, MAX_LINE * 2)
@@ -108,7 +150,7 @@ export function redactedLogText(input: ReportInput): string {
 }
 
 export function buildReport(input: ReportInput): BuiltReport {
-  const options = { vaultRoot: input.vaultRoot ?? null }
+  const options = { vaultRoot: input.vaultRoot ?? null, names: input.names ?? [] }
   const description = redactText(input.description.trim(), options)
   const summary = [
     '### Description',
@@ -120,7 +162,9 @@ export function buildReport(input: ReportInput): BuiltReport {
   ].join('\n')
   const logText = input.includeLogs ? redactedLogText(input) : ''
   const body = input.includeLogs ? `${summary}\n\n### Logs\n\`\`\`\n${logText}\n\`\`\`\n` : `${summary}\n`
-  return { body, summary, logText }
+  // 제목도 공개된다: 가린 글에서 뽑는다
+  const title = (description.split('\n')[0] ?? '').slice(0, 80) || 'Problem report'
+  return { title, body, summary, logText }
 }
 
 export interface IssueLink {
@@ -129,10 +173,8 @@ export interface IssueLink {
   readonly needsPaste: boolean
 }
 
-export function buildIssueUrl(report: BuiltReport, input: Pick<ReportInput, 'description' | 'includeLogs'>): IssueLink {
-  const firstLine = input.description.trim().split('\n')[0] ?? ''
-  const title = firstLine === '' ? 'Problem report' : firstLine.slice(0, 80)
-  const make = (body: string) => `https://github.com/${ISSUE_REPOSITORY}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`
+export function buildIssueUrl(report: BuiltReport, input: Pick<ReportInput, 'includeLogs'>): IssueLink {
+  const make = (body: string) => `https://github.com/${ISSUE_REPOSITORY}/issues/new?title=${encodeURIComponent(report.title)}&body=${encodeURIComponent(body)}`
   const full = make(report.body)
   if (full.length <= ISSUE_URL_LIMIT) return { url: full, needsPaste: false }
   const note = input.includeLogs ? '\n\n(The log was too long for the link: it is on the clipboard. Paste it here.)\n' : ''

@@ -2722,6 +2722,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       .then(() => announceAction(t('BibTeX를 복사했습니다')))
       .catch((cause: unknown) => announceAction(t('복사하지 못했습니다: {error}', { error: errorText(cause) })))
   }, [bibliography.entries, docTitles])
+  /** 문제 보고에서 가릴 Vault 안의 파일·폴더 이름 */
+  const reportNames = useMemo(() => (reportOpen ? [...new Set(vaultState.treeEntries.flatMap((entry) => entry.path.split(/[\\/]/u)))] : []), [reportOpen, vaultState.treeEntries])
   /** 노트와 인용한 원본 쪽을 HTML 한 파일로 묶어 저장한다 */
   const exportWithEvidence = useCallback((title: string, document: CanvasDocumentV2) => {
     const docs = Object.fromEntries(Object.entries(docTitles).map(([docId, docTitle]) => {
@@ -5107,7 +5109,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       enabled={isMainWindow && !initializing && keysConfPrefix !== null && keysConfPrefix.root === (vault?.root ?? null) && !keysConfPrefix.sets}
       onChooseCustom={() => { setSettingsSection('input'); setSettingsOpen(true) }}
     />
-    {reportOpen ? <ReportProblemDialog version={packageMetadata.version} vaultRoot={vault?.root ?? null} onClose={() => setReportOpen(false)} /> : null}
+    {reportOpen ? <ReportProblemDialog version={packageMetadata.version} vaultRoot={vault?.root ?? null} names={reportNames} onClose={() => setReportOpen(false)} /> : null}
     {keysHelpOpen ? <KeysHelpSheet onClose={() => setKeysHelpOpen(false)} currentKeys={keysHelpCurrentKeys()} prefixText={prefixHint} /> : null}
     {translationOn ? <TranslatorPanel /> : null}
     {paneNumbersOpen ? <PaneNumbersOverlay panes={paneOrder} activePane={activePaneId} onDone={() => setPaneNumbersOpen(false)} /> : null}
