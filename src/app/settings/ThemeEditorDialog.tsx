@@ -25,10 +25,10 @@ import { setThemeDraft } from './userThemeStore'
 import '../../ui/user-theme.css'
 
 const CHECK_HINT: Record<string, string> = {
-  'text-panel': '패널 위 글자가 읽기 어려울 수 있어요',
-  'text-workspace': '작업 공간 위 글자가 읽기 어려울 수 있어요',
-  'divider-panel': '선이 잘 안 보일 수 있어요',
-  'accent-panel': '강조색이 패널에서 잘 안 보일 수 있어요',
+  'text-panel': '패널 위 글자가 읽기 어려울 수 있습니다',
+  'text-workspace': '작업 공간 위 글자가 읽기 어려울 수 있습니다',
+  'divider-panel': '선이 잘 안 보일 수 있습니다',
+  'accent-panel': '강조색이 패널에서 잘 안 보일 수 있습니다',
 }
 
 /** 색 하나: 견본(누르면 색 고르기) + hex 입력. 고르는 동안 바로 값이 바뀐다 */

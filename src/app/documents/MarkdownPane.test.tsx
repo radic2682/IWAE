@@ -348,6 +348,23 @@ describe('MarkdownPane', () => {
     expect(onJumpHandled).toHaveBeenCalled()
   })
 
+  it('찾은 글로 열리면 그 글이 든 문단으로 가고, 없으면 그대로 둔다', () => {
+    const seen: string[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function scroll(this: Element) { seen.push(this.textContent ?? '') }
+    const onJumpHandled = vi.fn()
+    const jump = (find: string) => ({ kind: 'markdown' as const, path: 'b.md', startOffset: 0, endOffset: 0, quote: '', find })
+    const source = '# 처음\n\n앞 글\n\n## Second 절\n\n뒤 **굵은** 글'
+    const view = render(<MarkdownPane title="b" path="b.md" source={source} jumpRequest={jump('second')} onJumpHandled={onJumpHandled} />)
+    // 문단 첫머리의 글이어도 문서 전체가 아니라 그 문단
+    expect(seen).toEqual(['Second 절'])
+    expect(window.getSelection()?.toString()).toBe('Second')
+    view.rerender(<MarkdownPane title="b" path="b.md" source={source} jumpRequest={jump('없는 글')} onJumpHandled={onJumpHandled} />)
+    Element.prototype.scrollIntoView = original
+    expect(seen).toHaveLength(1)
+    expect(onJumpHandled).toHaveBeenCalledTimes(2)
+  })
+
   it('HTML 문서 안의 링크도 같은 길로 txt·xml 을 연다', () => {
     const onOpenDocument = vi.fn()
     const { container } = render(<MarkdownPane title="a" path="docs/a.html" source={'<p><a href="log.txt">로그</a> <a href="cfg.xml#n">설정</a></p>'} onOpenDocument={onOpenDocument} />)

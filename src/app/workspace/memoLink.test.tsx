@@ -17,9 +17,9 @@ afterEach(() => {
 const card = (pane: string) => render(<PaneCard paneId={pane} channel="blue" active={false}><span>본문</span></PaneCard>)
 
 describe('들어온 메모 알림 글', () => {
-  it('종류 · 개수 · 쪽을 읽는다: 「박스 메모 1개 들어옴 · p.6」, 쪽이 없으면 쪽을 뺀다', () => {
-    expect(memoArrivalText({ kind: 'box', count: 1, page: 6 })).toBe('박스 메모 1개 들어옴 · p.6')
-    expect(memoArrivalText({ kind: 'region', count: 2, page: 3 })).toBe('영역 캡처 2개 들어옴 · p.3')
+  it('종류 · 개수 · 쪽을 읽는다: 「p.6에서 박스 메모 1개 들어옴」, 쪽이 없으면 쪽을 뺀다', () => {
+    expect(memoArrivalText({ kind: 'box', count: 1, page: 6 })).toBe('p.6에서 박스 메모 1개 들어옴')
+    expect(memoArrivalText({ kind: 'region', count: 2, page: 3 })).toBe('p.3에서 영역 캡처 2개 들어옴')
     expect(memoArrivalText({ kind: 'memo', count: 4, page: null })).toBe('메모 4개 들어옴')
   })
 })
@@ -32,7 +32,7 @@ describe('노트 칸의 반짝임 · 알림', () => {
     expect(container.querySelector('.memo-arrival-toast')).toBeNull()
     act(() => emitMemoArrival('note', 'box', 6))
     expect(root.getAttribute('data-memo-link')).toBe('arrive')
-    expect(container.querySelector('.memo-arrival-toast')?.textContent).toBe('박스 메모 1개 들어옴 · p.6')
+    expect(container.querySelector('.memo-arrival-toast')?.textContent).toBe('p.6에서 박스 메모 1개 들어옴')
     act(() => { vi.advanceTimersByTime(MEMO_ARRIVE_RING_MS) })
     expect(root.hasAttribute('data-memo-link')).toBe(false)
     expect(container.querySelector('.memo-arrival-toast')).not.toBeNull()
@@ -49,7 +49,7 @@ describe('노트 칸의 반짝임 · 알림', () => {
     act(() => { vi.advanceTimersByTime(500) })
     act(() => { emitMemoArrival('note', 'box', 7) })
     expect(container.querySelectorAll('.memo-arrival-toast')).toHaveLength(1)
-    expect(container.querySelector('.memo-arrival-toast')?.textContent).toBe('박스 메모 3개 들어옴 · p.7')
+    expect(container.querySelector('.memo-arrival-toast')?.textContent).toBe('p.7에서 박스 메모 3개 들어옴')
     // 알림 시간은 마지막 도착부터 다시 센다
     act(() => { vi.advanceTimersByTime(MEMO_ARRIVE_TOAST_MS - 1) })
     expect(container.querySelector('.memo-arrival-toast')).not.toBeNull()
@@ -57,7 +57,7 @@ describe('노트 칸의 반짝임 · 알림', () => {
     expect(container.querySelector('.memo-arrival-toast')).toBeNull()
     act(() => { emitMemoArrival('note', 'box', 1) })
     act(() => { emitMemoArrival('note', 'region', 2) })
-    expect(container.querySelector('.memo-arrival-toast')?.textContent).toBe('영역 캡처 1개 들어옴 · p.2')
+    expect(container.querySelector('.memo-arrival-toast')?.textContent).toBe('p.2에서 영역 캡처 1개 들어옴')
     expect(other.container.querySelector('.memo-arrival-toast')).toBeNull()
   })
 

@@ -137,8 +137,6 @@ export type OverlayPatch = Partial<PdfTextBox> | Partial<PdfLine> | Partial<PdfI
 
 /** 그림 파일을 두는 Vault 안 폴더 */
 export const PDF_IMAGE_DIR = '.iwae/pdf-images'
-/** 그림 상자에 넣을 수 있는 확장자 */
-export const PDF_IMAGE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'webp', 'gif']
 /** 그림 상자 한 변의 가장 작은 크기(points) */
 export const IMAGE_BOX_MIN_SIZE = 12
 

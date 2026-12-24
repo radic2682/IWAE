@@ -40,7 +40,6 @@
 .pdf-box-body { flex: 1 1 auto; padding: 5px 8px 7px; line-height: 1.5; overflow-wrap: anywhere; }
 .pdf-box-body .pdf-memo-card-text, .pdf-box-body .pdf-memo-editor { color: var(--card-light-text); font-size: inherit; line-height: 1.5; }
 .pdf-box-body .pdf-memo-editor { min-height: 1.6em; outline: none; }
-.pdf-box-card-collapsed .pdf-box-body { max-height: 2.4em; overflow: hidden; }
 .pdf-box-resize { position: absolute; top: 22px; right: -3px; bottom: 6px; width: 6px; cursor: ew-resize; touch-action: none; }
 .pdf-box-resize:hover { background: color-mix(in srgb, var(--box-tint, var(--hlc-edge)) 55%, transparent); border-radius: var(--r-xs); }
 
@@ -51,7 +50,6 @@
 .pdf-box-menu { position: fixed; z-index: 90; display: grid; min-width: 140px; padding: 4px; border: 1px solid var(--divider-strong); border-radius: var(--r-md); background: var(--paper); color: var(--text-strong); box-shadow: 0 8px 22px rgb(var(--rgb-black) / 30%); }
 .pdf-box-menu button { height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .pdf-box-menu button:hover { background: var(--chrome-hover); }
-.pdf-box-menu-danger { color: var(--danger) !important; }
 
 /* 크기 조절: 오른쪽 가장자리(너비), 오른쪽 아래 모서리(너비·높이) */
 .pdf-box-resize-corner { position: absolute; right: -4px; bottom: -4px; width: 12px; height: 12px; cursor: nwse-resize; touch-action: none; }

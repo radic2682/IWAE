@@ -23,7 +23,6 @@ const handlers = () => ({
   onRate: vi.fn(),
   onMove: vi.fn(),
   onJump: vi.fn(),
-  onCardLayout: vi.fn(),
 })
 
 const highlight = (id: string, quote: string) => ({

@@ -38,6 +38,8 @@ export interface MarkdownSourceJumpRequest {
   readonly quote: string
   /** 글자 범위 대신 갈 절(제목 id). 다른 문서의 「#절」 링크 */
   readonly heading?: string
+  /** 글자 범위 대신 찾을 글. 그려진 글에서 처음 나오는 자리로 간다(대소문자를 가리지 않는다) */
+  readonly find?: string
 }
 
 const FORMATS = new Set<MarkdownExcerptFormat>([

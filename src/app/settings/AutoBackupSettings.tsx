@@ -2,7 +2,7 @@ import { ArrowClockwise, FolderOpen } from '@phosphor-icons/react'
 import { Select } from '../../ui/Select'
 import { AUTO_BACKUP_DAY_CHOICES, AUTO_BACKUP_KEEP_CHOICES, nextAutoBackupAt, type AutoBackupSettings as Settings } from '../../core/autoBackup'
 import { revealInFolder } from '../../bridge/vaultBackup'
-import { dateLocale, getLocale, t } from '../../i18n'
+import { dateLocale, t } from '../../i18n'
 
 interface AutoBackupSettingsProps {
   readonly settings: Settings | null

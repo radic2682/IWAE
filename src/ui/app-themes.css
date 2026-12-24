@@ -41,8 +41,8 @@
   --selection: #6fbdff66;
   --control-border-floating: rgb(190 190 190 / 92%);
   --control-border-floating-hover: #9a9a9a;
-  --control-surface-floating: rgb(255 255 255 / 94%);
-  --control-surface-expanded: rgb(255 255 255 / 98%);
+  --control-surface-floating: rgb(255 255 255);
+  --control-surface-expanded: rgb(255 255 255);
   --shadow-floating: rgb(0 0 0 / 12%);
   --source-edge: #1f7ae0;
 }
@@ -68,8 +68,8 @@
   --selection: #4c8fd066;
   --control-border-floating: rgb(98 98 98 / 92%);
   --control-border-floating-hover: #7a7a7a;
-  --control-surface-floating: rgb(57 57 57 / 95%);
-  --control-surface-expanded: rgb(57 57 57 / 98%);
+  --control-surface-floating: rgb(57 57 57);
+  --control-surface-expanded: rgb(57 57 57);
   --shadow-floating: rgb(0 0 0 / 45%);
   --source-edge: #6fbdff;
 }
@@ -93,8 +93,8 @@
   --selection: #e3b27a66;
   --control-border-floating: rgb(176 160 132 / 92%);
   --control-border-floating-hover: #94835f;
-  --control-surface-floating: rgb(252 249 242 / 92%);
-  --control-surface-expanded: rgb(252 249 242 / 97%);
+  --control-surface-floating: rgb(252 249 242);
+  --control-surface-expanded: rgb(252 249 242);
   --shadow-floating: rgb(60 44 20 / 11%);
   --source-edge: #a8692f;
 }
@@ -117,8 +117,8 @@
   --selection: #b5793d66;
   --control-border-floating: rgb(124 113 96 / 92%);
   --control-border-floating-hover: #918470;
-  --control-surface-floating: rgb(44 40 34 / 93%);
-  --control-surface-expanded: rgb(48 44 37 / 97%);
+  --control-surface-floating: rgb(44 40 34);
+  --control-surface-expanded: rgb(48 44 37);
   --shadow-floating: rgb(0 0 0 / 38%);
   --source-edge: #e0ad78;
 }
@@ -142,8 +142,8 @@
   --selection: #7c9cf066;
   --control-border-floating: rgb(156 169 194 / 92%);
   --control-border-floating-hover: #8794ad;
-  --control-surface-floating: rgb(251 252 254 / 92%);
-  --control-surface-expanded: rgb(251 252 254 / 97%);
+  --control-surface-floating: rgb(251 252 254);
+  --control-surface-expanded: rgb(251 252 254);
   --shadow-floating: rgb(16 28 58 / 11%);
   --source-edge: #3c63c8;
 }
@@ -166,8 +166,8 @@
   --selection: #4c6fd166;
   --control-border-floating: rgb(84 100 142 / 92%);
   --control-border-floating-hover: #7183b0;
-  --control-surface-floating: rgb(26 34 60 / 93%);
-  --control-surface-expanded: rgb(29 38 66 / 97%);
+  --control-surface-floating: rgb(26 34 60);
+  --control-surface-expanded: rgb(29 38 66);
   --shadow-floating: rgb(2 6 18 / 45%);
   --source-edge: #9dbaff;
 }
@@ -186,11 +186,12 @@
 :root[data-accent='amber'] { --accent: #a35d0c; --source-edge: #b36a14; --selection: #f2c48466; }
 :root[data-accent='amber'][data-theme='dark'] { --accent: #f0b55e; --source-edge: #f3c071; --selection: #a0692066; }
 
-/* 테마를 바꿀 때 한 번에 부드럽게 넘어가게 — 평소 상호작용 전환에는 끼어들지 않는다 */
-:root.theme-switching *,
-:root.theme-switching *::before,
-:root.theme-switching *::after {
-  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease !important;
+/* 테마를 바꿀 때 화면 한 장이 새 색으로 넘어가는 시간(useTheme.ts 의 switchSmoothly) */
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 180ms; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none; }
 }
 
 /* ── 설정 › 화면 테마: 색 구성 카드·강조색 ───────────────── */

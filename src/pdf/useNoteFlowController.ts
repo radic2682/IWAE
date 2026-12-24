@@ -194,7 +194,6 @@ export function useNoteFlowController(input: NoteFlowControllerInput) {
     onRate,
     onMove,
     onJump: onJumpEvent,
-    onCardLayout: noop,
     onRenameSection,
     onToggleSection,
     onSetTicket,

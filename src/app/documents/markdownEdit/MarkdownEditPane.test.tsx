@@ -120,7 +120,7 @@ describe('Markdown 고치기 칸', () => {
   it('UTF-8 이 아닌 파일은 고치지 않고 이유를 알린다', async () => {
     bridge.read.mockResolvedValue(null)
     pane('source')
-    expect(await screen.findByText('이 파일은 UTF-8 이 아니어서 여기서 고칠 수 없습니다.')).toBeTruthy()
+    expect(await screen.findByText('이 파일은 UTF-8이 아니어서 여기서 고칠 수 없습니다.')).toBeTruthy()
     expect(screen.queryByRole('textbox', { name: 'Markdown 원문' })).toBeNull()
   })
 

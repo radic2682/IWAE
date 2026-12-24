@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CaretDown, CaretRight, DotsSixVertical, NotePencil, PencilSimple, Trash } from '@phosphor-icons/react'
+import { DotsSixVertical, NotePencil, PencilSimple, Trash } from '@phosphor-icons/react'
 import { BOX_MAX_WIDTH, BOX_MIN_WIDTH, boxConnector, clampBox, type MemoBox } from '../core/boxMemo'
 import type { PdfHighlightColor, PersistentPdfHighlight } from './persistentHighlight'
 import { discardMemoEditor, MemoEditor, MemoNoteView, type MemoContent } from './MemoEditor'

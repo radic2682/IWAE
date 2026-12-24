@@ -98,7 +98,7 @@ export const GROUP_5: Readonly<Record<string, string>> = {
   '책갈피 핀 꽂기': 'Add bookmark pin',
   '여기에 책갈피 핀 꽂기': 'Add bookmark pin here',
   '두 번 눌러 책갈피 핀 꽂기': 'Double-click to add a bookmark pin',
-  '스캔본 · 텍스트 없음': 'Scanned · no text',
+  '글자 없는 스캔본': 'Scan without text',
 
   // PdfOverlayPalette
   'PDF 편집': 'PDF editing',
@@ -176,8 +176,9 @@ export const GROUP_5: Readonly<Record<string, string>> = {
   '인쇄': 'Print',
 
   // theme
-  '짙은 회색, 파란 강조(기본)': 'Dark gray, blue accent (default)',
+  '회색 바탕, 파란 강조': 'Gray background, blue accent',
   '중립 회색': 'Neutral gray',
+  '푸른 회색, 차분한 파란 강조': 'Bluish gray, muted blue accent',
   '따뜻한 종이': 'Warm paper',
   '미색 바탕, 갈색 강조': 'Cream background, brown accent',
   '짙은 남색': 'Deep navy',

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   loadThemeAccent,
   loadThemePalette,
@@ -36,15 +37,15 @@ export interface ThemeState {
   readonly setAccent: (accent: ThemeAccent) => void
 }
 
-let switchingTimer: ReturnType<typeof setTimeout> | undefined
-
-/** 사용자가 테마를 바꾼 순간에만 색 전환을 부드럽게 한다(app-themes.css 의 .theme-switching). */
-function markThemeSwitching(): void {
-  if (typeof document === 'undefined') return
-  const root = document.documentElement
-  root.classList.add('theme-switching')
-  if (switchingTimer !== undefined) clearTimeout(switchingTimer)
-  switchingTimer = setTimeout(() => root.classList.remove('theme-switching'), 260)
+/**
+ * 사용자가 테마를 바꾼 순간에만 색을 부드럽게 넘긴다. 바꾸기 전 화면 한 장을 새 화면 위에 겹쳐 흐리게 지운다.
+ * 요소마다 전환을 걸면 큰 문서를 열어 둔 창에서 요소 수만 개가 함께 움직여 몇 초씩 멈춘다.
+ */
+function switchSmoothly(change: () => void): void {
+  if (typeof document === 'undefined' || typeof document.startViewTransition !== 'function') { change(); return }
+  const transition = document.startViewTransition(() => flushSync(change))
+  // 이어서 또 바꾸면 앞의 전환은 건너뛴다(색은 그대로 바뀐다)
+  transition.ready.catch(() => undefined)
 }
 
 /** 사용자 테마·직접 고른 강조색이 :root 인라인 변수로 덮은 이름들(다음 적용 때 안 쓰는 것은 걷어 낸다) */
@@ -132,21 +133,20 @@ export function useTheme(options: UseThemeOptions = {}): ThemeState {
   }, [storage])
 
   const setPreference = useCallback((next: ThemePreference) => {
-    markThemeSwitching()
-    setPreferenceState(next)
+    switchSmoothly(() => setPreferenceState(next))
     saveThemePreference(next, storage)
   }, [storage])
 
   const setPalette = useCallback((next: ThemePalette) => {
-    markThemeSwitching()
-    setActiveUserTheme(null)
-    setPaletteState(next)
+    switchSmoothly(() => {
+      setActiveUserTheme(null)
+      setPaletteState(next)
+    })
     saveThemePalette(next, storage)
   }, [storage])
 
   const setAccent = useCallback((next: ThemeAccent) => {
-    markThemeSwitching()
-    setAccentState(next)
+    switchSmoothly(() => setAccentState(next))
     saveThemeAccent(next, storage)
   }, [storage])
 

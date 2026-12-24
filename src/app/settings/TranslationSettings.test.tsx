@@ -310,7 +310,7 @@ describe('TranslationSettings provider cards', () => {
     const state = readyState({ updateSettings })
     render(<TranslationSettings state={{ ...state, settings: { ...state.settings, executionMode: 'external-api', externalProvider: 'deepl', externalEndpoint: 'https://api-free.deepl.com' } }} />)
     expect(screen.getByRole('radio', { name: /DeepL.*DeepL API key \(Free 또는 Pro\)/ }).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('radio', { name: /Azure.*Azure 키 \+ 리소스 지역/ })).toBeDefined()
+    expect(screen.getByRole('radio', { name: /Azure.*Azure 키와 리소스 지역/ })).toBeDefined()
     const requested: string[] = []
     const listener = (event: Event) => requested.push((event as CustomEvent<string>).detail)
     window.addEventListener('iwae:request-external-link', listener)

@@ -22,7 +22,6 @@ import {
 } from './persistentHighlight'
 import { t } from '../i18n'
 import { isFreshHighlight } from './freshHighlight'
-import { letterKeyOf } from '../core/letterKey'
 import { useShownQuote } from './useShownQuote'
 import { useKeepInPane } from '../ui/useKeepInPane'
 import { editableOfSelection } from './editableSelection'

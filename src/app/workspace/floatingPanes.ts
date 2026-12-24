@@ -1,7 +1,7 @@
 import { MAX_PANES, leaves, newPaneId, removeLeaf, splitLeaf, splitRefusal, type SplitRefusal } from '../../core/layoutTree'
 import { t } from '../../i18n'
 import { activeScreenOf, allScreenPaneIds, normalizeFloats, replaceScreen, type FloatAnchor, type FloatingPane, type Screen, type ScreensState } from './screens'
-import { emptyTabs, openTab, tabsOf, type PanesState, type Tab, type TabsState } from './tabs'
+import { emptyTabs, openTab, type PanesState, type Tab, type TabsState } from './tabs'
 import { channelOf } from './workspaceChannels'
 import type { PaneSizer } from './tabDock'
 

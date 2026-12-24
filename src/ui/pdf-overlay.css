@@ -10,7 +10,6 @@
 .pdf-overlay-shape-hit { stroke-linejoin: round; }
 .pdf-overlay-shape-filled .pdf-overlay-shape-hit { pointer-events: all; }
 .pdf-overlay-line-selected :is(rect, ellipse):not(.pdf-overlay-line-hit) { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 80%, transparent)); }
-.pdf-overlay-shape-resize { cursor: nwse-resize; }
 .pdf-overlay-handle { fill: var(--on-solid); stroke: var(--accent); stroke-width: 2px; pointer-events: all; cursor: grab; }
 
 .pdf-overlay-text { position: absolute; box-sizing: border-box; min-height: 1.2em; padding: 1px 3px; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
@@ -24,72 +23,8 @@
 .pdf-overlay-resize::after { content: ''; position: absolute; top: 50%; right: 2px; width: 4px; height: 14px; border-radius: 2px; background: var(--accent); transform: translateY(-50%); }
 
 /* 속성 막대(고른 덮개 위) */
-.pdf-overlay-bar {
-  position: absolute;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px 5px;
-  border: 1px solid var(--divider-strong);
-  border-radius: var(--r-md);
-  background: var(--paper);
-  color: var(--text-strong);
-  box-shadow: 0 4px 14px rgb(var(--rgb-black) / 30%);
-  pointer-events: auto;
-  cursor: default;
-}
-.pdf-overlay-colors { display: inline-flex; gap: 3px; margin-right: 4px; }
-.pdf-overlay-color { width: 14px; height: 14px; padding: 0; border: 1px solid rgb(var(--rgb-gray) / 55%); border-radius: 50%; cursor: pointer; }
-.pdf-overlay-color-on { box-shadow: 0 0 0 2px var(--accent); }
-.pdf-overlay-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; min-width: 22px; height: 22px; padding: 0 4px; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
-.pdf-overlay-btn:hover { background: var(--chrome-hover); }
-.pdf-overlay-btn-on { background: var(--selected-bg, var(--chrome-hover)); box-shadow: inset 0 0 0 1px var(--accent); }
-.pdf-overlay-size { min-width: 18px; font-size: 11.5px; font-weight: 600; text-align: center; }
-.pdf-overlay-width i { display: block; width: 14px; background: currentColor; border-radius: 1px; }
-.pdf-overlay-delete { margin-left: 3px; }
 
 /* PDF 위 떠 있는 도구창(편집·박스 메모): 상단바와 같은 높이 */
-.pdf-overlay-palette {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 36px;
-  max-width: calc(100% - 24px);
-  padding: 0 8px;
-  box-sizing: border-box;
-  overflow-x: auto;
-  scrollbar-width: none;
-  transform: translateX(-50%);
-  border: 1px solid var(--divider-strong);
-  border-radius: var(--r-md);
-  background: var(--chrome);
-  color: var(--text-strong);
-  box-shadow: 0 8px 22px rgb(var(--rgb-black) / 32%);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.pdf-overlay-palette::-webkit-scrollbar { display: none; }
-.pdf-overlay-palette-sep { flex: 0 0 auto; width: 1px; height: 20px; margin: 0 4px; background: var(--divider-strong); }
-.pdf-overlay-group { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; }
-.pdf-overlay-palette .pdf-overlay-btn { min-width: 28px; height: 28px; border-radius: var(--r-sm); font-size: 12.5px; }
-.pdf-overlay-palette .pdf-overlay-colors { gap: 5px; margin: 0 2px; }
-.pdf-overlay-palette .pdf-overlay-color { width: 16px; height: 16px; flex: 0 0 auto; }
-.pdf-overlay-palette .pdf-overlay-size { min-width: 22px; font-size: 12.5px; }
-.pdf-overlay-palette .pdf-overlay-width i { width: 16px; }
-.pdf-overlay-done { gap: 4px; padding: 0 10px !important; font-weight: 600; }
-.pdf-overlay-fill { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 1px solid rgb(var(--rgb-gray) / 60%); border-radius: var(--r-xs); cursor: pointer; }
-.pdf-overlay-fill-none { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--annot-red) calc(50% - 1px), var(--annot-red) calc(50% + 1px), transparent calc(50% + 1px)) !important; }
-.pdf-overlay-fills { gap: 4px; margin: 0 2px; }
-.pdf-overlay-border-icon { display: block; width: 13px; height: 13px; border: 1.6px solid currentColor; border-radius: 2px; }
-.pdf-overlay-dash-icon { display: block; width: 16px; height: 0; border-top: 2px dashed currentColor; }
-.pdf-overlay-delete:hover { color: var(--danger); }
-.pdf-box-palette-label { flex: 0 0 auto; padding: 0 2px; font-weight: 700; }
-.pdf-box-palette-hint { flex: 0 0 auto; padding: 0 4px; }
 .pdf-box-format-slot { display: flex; align-items: center; min-width: 0; }
 /* 박스 메모 서식 줄(공용 FormatBar)은 띠 안에서 한 줄 */
 .pdf-box-format-slot .format-bar { flex-wrap: nowrap; }

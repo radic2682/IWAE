@@ -8,7 +8,7 @@
 .topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot :where(.toolbar-tool-btn, .pdf-compact-tool) { color: var(--text); }
 
 /* 묶음 사이 틈: 단추 사이 2px, 구분선 앞뒤 6px(=8px) */
-.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot :is(.pane-toolbar-left, .pane-toolbar-right, .reader-toolbar, .pdf-inline-tools, .pdf-mode-toggle-row, .pdf-page-layout-tools) { gap: 2px; }
+.topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot :is(.pane-toolbar-left,.pane-toolbar-right,.reader-toolbar,.pdf-inline-tools,.pdf-mode-toggle-row) { gap: 2px; }
 .topbar-toolbar-host.topbar-toolbar-host .topbar-toolbar-slot .pane-toolbar-divider { margin: 0 6px; }
 
 /* 현재 도구: 떠 있는 흰 칸(쪽 배치 켜진 칸과 같은 모양) */

@@ -60,7 +60,6 @@ interface PageEditDraft {
 }
 
 const THUMB_WIDTH = 132
-const DRAG_THRESHOLD_PX = 6
 
 interface PageEditDialogProps {
   docId: string
@@ -388,7 +387,7 @@ export function PageEditDialog({ docId, title, pageCount, pageSizes = [], source
                     ? <small>{t('빈 쪽')}</small>
                     : item.source === undefined
                       ? (item.page === index ? '' : <small>{t('원래 {page}쪽', { page: item.page + 1 })}</small>)
-                      : <small title={item.sourceTitle}>{t('넣음 · {page}쪽', { page: item.page + 1 })}</small>}
+                      : <small title={item.sourceTitle}>{t('넣은 {page}쪽', { page: item.page + 1 })}</small>}
                   {item.rotate !== 0 ? <small>↻{item.rotate}°</small> : null}
                 </span>
                 <button

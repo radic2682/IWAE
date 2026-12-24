@@ -36,7 +36,6 @@
 
 /* 미리보기 · 목차·미리보기: 한 줄로 고정(위치 줄이 길면 줄여 보인다) */
 .sidebar .outline-preview-bar { margin: 0 -8px 4px; gap: 8px; z-index: 3; }
-.sidebar .outline-preview-bar .outline-preview-trail { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* 검색: 범위 전환이 머리 줄. 아래 검색칸은 10px 안쪽 */
 .sidebar .side-search-tab > .side-panel-head { margin: 0; }

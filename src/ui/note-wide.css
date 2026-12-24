@@ -1,5 +1,5 @@
 /* ---------- 넓은 노트: 노트 바와 같은 블록(모양도 같다)을 글 칸 폭(708px)으로 가운데에 놓는다 ---------- */
-.pane-doc :is(.pdf-memo-bar-body, .markdown-memo-bar-body).note-wide { position: relative; }
+.pane-doc :is(.markdown-memo-bar-body).note-wide { position: relative; }
 .pane-doc .note-wide > .pdf-memo-bar-scroll { padding-left: 12px; }
 .pane-doc .note-wide > .pdf-memo-bar-scroll > * { box-sizing: border-box; width: min(100%, 708px); align-self: center; flex-shrink: 0; }
 .pane-doc .note-wide > .note-format-dock { padding-inline: max(12px, calc((100% - 708px) / 2)); }

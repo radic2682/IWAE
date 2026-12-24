@@ -146,7 +146,7 @@ export function GithubVersionsDialog({ source, load, onPick, onClose }: {
   const current = source.branch ?? source.detached
   const isCurrent = (ref: GithubRef) => ref.name === current || (ref.kind === 'commit' && ref.name === source.head)
   return (
-    <Frame title={t('다른 버전 보기')} subtitle={source.branch !== null ? t('{name} · 지금 {branch} 브랜치', { name: source.name, branch: source.branch }) : t('{name} · 지금 {ref} 보는 중', { name: source.name, ref: source.detached ?? '' })} onClose={onClose} busy={busy !== null}>
+    <Frame title={t('다른 버전 보기')} subtitle={source.branch !== null ? t('{name}, 지금 {branch} 브랜치', { name: source.name, branch: source.branch }) : t('{name}, 지금 {ref}', { name: source.name, ref: source.detached ?? '' })} onClose={onClose} busy={busy !== null}>
       <div className="gh-body gh-refs">
         {error !== null ? <p className="gh-error" role="alert">{error}</p> : refs === null ? <p className="gh-hint">{t('목록을 읽는 중…')}</p> : groups.map(({ kind, items }) => items.length === 0 ? null : (
           <section key={kind} className="gh-ref-group">
@@ -199,15 +199,15 @@ export function GithubChangesDialog({ source, changed, applied, onOpen, onPull, 
     return format === 'pdf' || format === 'markdown'
   })
   const others = changed.length - documents.length
-  const title = applied ? t('최신으로 받았습니다') : source.behind > 0 ? t('새 커밋 {count}개', { count: source.behind }) : t('새 소식 없음')
+  const title = applied ? t('최신으로 받았습니다') : source.behind > 0 ? t('새 커밋 {count}개', { count: source.behind }) : t('이미 최신입니다')
   const subtitle = applied
     ? `${source.name} · ${source.branch ?? source.detached} · ${source.headDate} ${source.headSubject}`
-    : source.behind > 0 ? t('{name} · 「최신으로」를 누르면 아래 파일이 바뀝니다', { name: source.name }) : t('{name} · 이미 최신입니다 ({date})', { name: source.name, date: source.headDate })
+    : source.behind > 0 ? t('「최신으로」를 누르면 {name}의 아래 파일이 바뀝니다', { name: source.name }) : t('{name}, {date} 커밋까지 받았습니다', { name: source.name, date: source.headDate })
   return (
     <Frame title={title} subtitle={subtitle} onClose={onClose} busy={busy}>
       <div className="gh-body">
         {changed.length === 0 ? (
-          <p className="gh-hint">{applied ? t('받은 폴더 안에서 바뀐 파일이 없습니다.') : source.branch === null ? t('현재 {ref}를 보고 있습니다. 브랜치 소식은 「최신으로」를 누르면 받습니다.', { ref: source.detached ?? '' }) : t('바뀐 파일이 없습니다.')}</p>
+          <p className="gh-hint">{applied ? t('받은 폴더 안에서 바뀐 파일이 없습니다.') : source.branch === null ? t('현재 {ref}를 보고 있습니다. 브랜치의 새 커밋은 「최신으로」를 누르면 받습니다.', { ref: source.detached ?? '' }) : t('바뀐 파일이 없습니다.')}</p>
         ) : (
           <ul className="gh-changes">
             {documents.map((path) => (

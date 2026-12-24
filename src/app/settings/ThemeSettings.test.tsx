@@ -9,7 +9,7 @@ describe('ThemeSettings', () => {
     render(<ThemeSettings preference="system" resolvedTheme="dark" onChange={onChange} />)
 
     expect((screen.getByRole('radio', { name: '시스템 설정' }) as HTMLInputElement).checked).toBe(true)
-    expect(screen.getByText('현재 다크 모드 적용 중')).toBeDefined()
+    expect(screen.getByText('지금 시스템 설정은 다크입니다')).toBeDefined()
     fireEvent.click(screen.getByRole('radio', { name: '라이트' }))
     expect(onChange).toHaveBeenCalledWith('light')
   })

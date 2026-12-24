@@ -1,6 +1,6 @@
 /* ---------- 노트 미니맵: 노트 오른쪽 끝의 좁은 띠(VS Code 미니맵처럼 막대 윤곽만) ---------- */
 /* 켜면 스크롤 칸이 띠 폭만큼 좁아진다(.pdf-memo-bar 의 zoom 이 칸 안쪽에만 걸리므로 폭을 배율로 나눈다) */
-.pane-doc :is(.pdf-memo-bar-body, .markdown-memo-bar-body).has-minimap { position: relative; }
+.pane-doc :is(.markdown-memo-bar-body).has-minimap { position: relative; }
 .pane-doc .has-minimap > .pdf-memo-bar-scroll { margin-right: calc(72px / var(--bar-zoom, 1)); }
 .pane-doc .has-minimap > .note-format-dock { padding-right: 12px; }
 

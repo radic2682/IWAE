@@ -222,40 +222,6 @@
 }
 
 /* PDF 추가: 방식 고르기 카드 */
-.side-dialog-options { display: grid; gap: 8px; }
-.side-dialog-option {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 11px 12px;
-  border: 1px solid var(--divider);
-  border-radius: var(--r-md);
-  background: var(--paper);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-.side-dialog-option svg { flex: 0 0 auto; color: var(--accent); }
-.side-dialog-option span { display: grid; gap: 2px; min-width: 0; }
-.side-dialog-option strong { color: var(--text-strong); font-size: 13px; font-weight: 600; }
-.side-dialog-option small { overflow: hidden; color: var(--text-strong); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.side-dialog-option:hover,
-.side-dialog-option:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--divider));
-  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
-  outline: none;
-}
-.side-dialog-inline {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding-top: 4px;
-}
-.side-dialog-inline > span { color: var(--text-strong); font-size: 12px; white-space: nowrap; }
 
 /* PDF 추가: 넣을 폴더 목록(들여쓰기 = 폴더 깊이). 고른 줄만 채운다 */
 .side-folder-picker {

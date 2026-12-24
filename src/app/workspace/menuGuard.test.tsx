@@ -100,7 +100,7 @@ describe('NoteFlow 메모 카드: 비켜 간 진입은 포인터가 진짜 움�
   const props = () => ({
     editingKey: null, activeKey: null, pageSizeOf: () => undefined,
     onEdit: vi.fn(), onActivate: vi.fn(), onSaveMemo: vi.fn(), onCancelDraft: vi.fn(), onSaveText: vi.fn(), onRemoveText: vi.fn(), onRecolor: vi.fn(),
-    onDeleteMemo: vi.fn(), onToggleCollapse: vi.fn(), onRate: vi.fn(), onMove: vi.fn(), onJump: vi.fn(), onCardLayout: vi.fn(),
+    onDeleteMemo: vi.fn(), onToggleCollapse: vi.fn(), onRate: vi.fn(), onMove: vi.fn(), onJump: vi.fn(),
   })
   const chooseMenuItem = () => {
     render(<button type="button" role="menuitem">항목</button>)

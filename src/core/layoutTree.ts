@@ -37,8 +37,6 @@ export type SplitRefusal = 'max' | 'small'
 
 export const paneNode = (paneId: string): PaneNode => ({ kind: 'pane', paneId })
 
-export const isPane = (node: LayoutNode): node is PaneNode => node.kind === 'pane'
-
 /** 칸 id 들(왼쪽 위부터 차례로). 칸 번호는 이 차례의 index */
 export function leaves(node: LayoutNode): string[] {
   const out: string[] = []

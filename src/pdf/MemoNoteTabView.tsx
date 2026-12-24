@@ -412,8 +412,9 @@ export function MemoNoteTabView({ path, highlights, docTitles, onHighlightUpdate
           </p>
         )}
         {flow.note === null ? (
-          <div className="note-empty">
-            <p>{t('노트를 불러올 수 없습니다')}</p>
+          // 목록을 읽는 중에는 비워 둔다(못 읽은 것처럼 보이지 않게)
+          <div className="note-empty" aria-busy={api?.loaded === false}>
+            {api?.loaded === false ? null : <p>{t('노트를 불러올 수 없습니다')}</p>}
           </div>
         ) : (
           <div className={`markdown-memo-bar-body${wide ? ' note-wide' : ''}${showMinimap ? ' has-minimap' : ''}`}>

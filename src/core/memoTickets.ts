@@ -43,8 +43,6 @@ export interface TicketIndex {
   readonly groups: ReadonlyMap<string, TicketGroup>
 }
 
-export const EMPTY_TICKET_INDEX: TicketIndex = { groups: new Map() }
-
 /** 노트들을 훑어 ID 가 있는 메모 블록을 ID 별로 모은다. 노트는 받은 차례, 블록은 노트 안 차례대로 */
 export function buildTicketIndex(notes: ReadonlyMap<string, MemoNote>): TicketIndex {
   const found = new Map<string, TicketPlace[]>()

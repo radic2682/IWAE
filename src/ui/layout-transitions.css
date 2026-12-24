@@ -27,8 +27,7 @@
    삐져나가 가로 스크롤바를 만들지 않도록 잘라 낸다. 보이는 동안에는 자르지
    않는다 — 탭 목록 드롭다운이 구역 밖으로 펼쳐져야 하기 때문이다. */
 .topbar-panetab-zone { transition: opacity var(--layout-duration) var(--layout-ease); }
-.shell-library-expanded .topbar-panetab-zone,
-.shell-reader-focused .topbar-panetab-zone-right {
+.shell-library-expanded .topbar-panetab-zone {
   overflow: hidden;
   opacity: 0;
   pointer-events: none;

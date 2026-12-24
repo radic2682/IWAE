@@ -128,18 +128,6 @@ export async function beginTabDrag(args: BeginTabDragArgs): Promise<BeganTabDrag
   return invoke<BeganTabDrag>('begin_tab_drag', { args })
 }
 
-export async function tabDragMove(x: number, y: number): Promise<void> {
-  if (!isDesktop()) return
-  const { invoke } = await import('@tauri-apps/api/core')
-  await invoke('tab_drag_move', { x, y })
-}
-
-export async function tabDragEnd(cancel = false): Promise<void> {
-  if (!isDesktop()) return
-  const { invoke } = await import('@tauri-apps/api/core')
-  await invoke('tab_drag_end', { cancel })
-}
-
 /** 끄는 창을 닫는다(탭을 다른 창에 붙인 뒤). 떼어 낸 창·새 창만 닫힌다 */
 export async function destroyAppWindow(label: string): Promise<void> {
   if (!isDesktop()) return

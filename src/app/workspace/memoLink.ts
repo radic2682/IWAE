@@ -30,12 +30,12 @@ export interface MemoArrival {
 
 export type MemoLinkRing = 'hover' | 'arrive'
 
-/** 알림 글: 「박스 메모 1개 들어옴 · p.6」 */
+/** 알림 글: 「p.6에서 박스 메모 1개 들어옴」 */
 export function memoArrivalText(arrival: Pick<MemoArrival, 'kind' | 'count' | 'page'>): string {
   const kind = arrival.kind === 'box' ? t('박스 메모') : arrival.kind === 'region' ? t('영역 캡처') : t('메모')
   return arrival.page === null
     ? t('{kind} {count}개 들어옴', { kind, count: arrival.count })
-    : t('{kind} {count}개 들어옴 · p.{page}', { kind, count: arrival.count, page: arrival.page })
+    : t('p.{page}에서 {kind} {count}개 들어옴', { kind, count: arrival.count, page: arrival.page })
 }
 
 let hoverPanes: ReadonlySet<PaneId> = new Set()

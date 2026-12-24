@@ -35,9 +35,6 @@ export interface GithubRef {
   readonly subject: string
 }
 
-/** 예전 방식에서 쓰던 Vault 안 GitHub 폴더 이름 */
-export const GITHUB_FOLDER = 'GitHub'
-
 async function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core')
   return invoke<T>(command, args)

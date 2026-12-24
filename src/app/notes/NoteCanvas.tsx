@@ -60,7 +60,6 @@ import {
 } from '../../core/markdownExcerpt'
 import {
   CANVAS_GRID_SIZE,
-  CANVAS_MIN_WIDTH,
   CANVAS_VERTICAL_GRID_SIZE,
   applyCanvasBlockCommand,
   createDefaultTextBlockStyle,

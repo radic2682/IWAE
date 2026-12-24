@@ -27,12 +27,10 @@
   border-right: 1px solid var(--divider);
   background: var(--chrome);
 }
-.vault-picker-logo.about-logo { width: 112px; height: 112px; margin: 0 0 4px; }
+/* 그림 둘레의 빈 자리만큼 당겨 글과 왼쪽 선을 맞춘다 */
+.vault-picker-logo.about-logo { width: 112px; height: 112px; margin: 0 0 4px -19px; }
 .vault-picker-name { margin: 0; font-size: 28px; font-weight: 760; letter-spacing: 0.02em; }
 .vault-picker-tagline { margin: 0; font-size: 14px; line-height: 1.6; }
-.vault-picker-features { display: grid; gap: 10px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
-.vault-picker-features li { display: flex; align-items: center; gap: 10px; }
-.vault-picker-features svg { flex: 0 0 auto; color: var(--accent); }
 .vault-picker-version { margin: auto 0 0; padding-top: 18px; font-size: 12px; }
 
 .vault-picker-main { display: flex; flex-direction: column; gap: 16px; min-height: 0; padding: 32px 32px 28px; }

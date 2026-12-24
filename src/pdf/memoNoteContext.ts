@@ -9,6 +9,8 @@ import type { PersistentPdfHighlight } from './persistentHighlight'
  * 직접 쓴 글 블록을 담는다. App 이 채우고 노트 탭·문서 창이 쓴다.
  */
 export interface MemoNoteApi {
+  /** 처음 목록을 다 읽었는가. false 면 아직 읽는 중이라 노트가 없는 것과 다르다 */
+  readonly loaded?: boolean
   readonly entries: readonly MemoNoteEntry[]
   /** 마지막으로 만진 메모 노트(마지막으로 포커스·편집·열기를 한 노트 탭, Vault 상대 경로). 없으면 null. 이름은 예전 노트 바 때 것을 그대로 쓴다 */
   readonly openPath: string | null

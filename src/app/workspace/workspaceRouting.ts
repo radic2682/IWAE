@@ -186,12 +186,6 @@ export function needForPlace(docId: string, docTab: (docId: string) => Tab | nul
   return { kind: 'doc', tab, matches: (candidate) => isDocumentKind(candidate.kind) && tabDocId(candidate) === docId }
 }
 
-/** pane 과 같은 채널의, pane 이 아닌 창들 중 보이는 창 */
-export function channelPeers(channels: PaneChannels, visible: readonly PaneId[], pane: PaneId): PaneId[] {
-  const channel = channelOf(channels, pane)
-  return channel === null ? [] : visible.filter((other) => other !== pane && channelOf(channels, other) === channel)
-}
-
 /** channel 의 창들에서 지금 보이는(활성 탭인) 메모 노트 경로들(mru 가 있으면 최근에 만진 칸의 노트가 먼저, 없으면 화면 차례) */
 export function visibleNotePathsIn(panes: PanesState, channels: PaneChannels, visible: readonly PaneId[], channel: PaneChannel, mru?: readonly PaneId[]): string[] {
   if (channel === null) return []

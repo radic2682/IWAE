@@ -22,11 +22,14 @@ describe('PDF 영구 형광펜 스타일', () => {
 })
 
 describe('노트 하단바 오버레이 스타일', () => {
-  it('PDF 하단바와 같은 독립된 반투명 surface를 사용한다', () => {
+  it('PDF 하단바와 같은 독립된 불투명 surface를 사용한다', () => {
     const css = readFileSync('src/ui/note-followup.css', 'utf8')
     expect(css).toMatch(/\.note-bottom-bar\s*\{[^}]*position:\s*absolute/su)
     expect(css).toMatch(/\.note-bottom-bar-surface\s*\{[^}]*background:[^;}]*(?:var|rgb|color-mix)/su)
-    expect(css).toMatch(/\.note-bottom-bar-surface\s*\{[^}]*backdrop-filter:\s*blur/su)
+    // 뒤를 흐리게 하는 효과는 스크롤마다 화면을 다시 섞어 느려지고, 불투명한 바탕에서는 보이지도 않는다
+    for (const file of readdirSync('src/ui').filter((name) => name.endsWith('.css'))) {
+      expect(readFileSync(`src/ui/${file}`, 'utf8'), file).not.toMatch(/backdrop-filter\s*:/u)
+    }
   })
 })
 

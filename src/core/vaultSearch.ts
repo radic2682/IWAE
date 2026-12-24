@@ -1,4 +1,4 @@
-import type { VaultFileKind, VaultIndexEntry, VaultStorageKind } from './vaultIndex'
+import { isFlowVaultEntry, type VaultFileKind, type VaultIndexEntry, type VaultStorageKind } from './vaultIndex'
 import { isFlowDocumentPath, shownDocumentName } from './documentFormat'
 import { t } from '../i18n'
 
@@ -33,6 +33,8 @@ export interface VaultSearchHit {
   readonly page: number | null
   readonly snippet: string
   readonly query: string
+  /** 쪽이 없는 글 문서(Markdown 등)의 본문에서 찾은 결과면 몇 군데인가 */
+  readonly inText?: number
 }
 
 export interface VaultSearchOptions extends VaultSearchFilters {
@@ -279,6 +281,36 @@ export function searchVaultPages(
       || (left.page ?? -1) - (right.page ?? -1))
     .slice(0, limit)
     .map(({ score: _score, ...hit }) => hit)
+}
+
+const flowPages = new WeakMap<VaultSearchRecord, VaultSearchPage>()
+
+/** 쪽이 없는 글 문서의 본문에서 찾는다. 문서마다 결과 하나(처음 찾은 자리와 개수) */
+export function searchFlowTexts(records: readonly VaultSearchRecord[], query: string, limit: number): VaultSearchHit[] {
+  const normalizedQuery = query.normalize('NFKC').trim()
+  if (normalizedQuery === '') return []
+  const needle = compileNeedle(normalizedQuery, false, false)
+  const hits: VaultSearchHit[] = []
+  for (const record of recordsByName(records)) {
+    if (hits.length >= limit) break
+    if (record.missing || !isFlowVaultEntry(record) || record.extractedText === '') continue
+    // 정규화한 글을 문서마다 한 번만 만들도록 쪽 하나처럼 다룬다
+    let page = flowPages.get(record)
+    if (page === undefined) flowPages.set(record, page = { page: 0, text: record.extractedText })
+    const at = needle.findInPage(page)
+    if (at < 0) continue
+    const text = needle.normalizedPage(page)
+    const all = new RegExp(normalizedQuery.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'giu')
+    hits.push({
+      record,
+      page: null,
+      // 제목(#)과 굵게(**)·코드(`) 표시는 읽는 데 방해만 된다
+      snippet: snippetAround(text, at, normalizedQuery.length).replace(/(^|…|\s)#{1,6}(?=\s)/gu, '$1').replace(/\*\*|`/gu, '').replace(/\s+/gu, ' ').trim(),
+      query,
+      inText: text.match(all)?.length ?? 1,
+    })
+  }
+  return hits
 }
 
 function matchScore(record: VaultSearchRecord, query: string): number | null {

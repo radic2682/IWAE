@@ -22,12 +22,6 @@ export function resolveExternalDrop(
   return { kind: 'pane', pane: hit !== null && hit.kind !== 'none' && hit.pane !== undefined ? hit.pane : null }
 }
 
-/** 끄는 동안 칸 위 강조에 쓸 칸 id(왼쪽 바·밖이면 null) */
-export function paneUnderExternalDrag(point: DropPoint | undefined): PaneId | null {
-  const target = resolveExternalDrop(point)
-  return target.kind === 'pane' ? target.pane : null
-}
-
 /**
  * 끄는 동안 칸 위 강조: 탭을 끌 때 쓰는 「가운데」 미리보기(칸 전체)를 그 칸에 띄운다 — 나누기 가장자리는 없다.
  * 끌기가 끝나거나 칸을 벗어나면 pane 에 null 을 준다.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowClockwise, Copy, Key, ShieldCheck } from '@phosphor-icons/react'
+import { ArrowClockwise, Copy, Key } from '@phosphor-icons/react'
 import {
   aiApiConfigure,
   aiApiRegenerateToken,
@@ -125,7 +125,7 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
         <div className="settings-toggle-row">
           <span>
             <strong>{t('외부 AI가 IWAE를 사용하도록 허용')}</strong>
-            <small><span>{server.running ? t('실행 중') : t('꺼짐')}</span> · 127.0.0.1:{settings.api.port}</small>
+            <small>{server.running ? t('127.0.0.1:{port}에서 실행 중', { port: settings.api.port }) : t('꺼짐')}</small>
           </span>
           <button
             type="button"
@@ -173,7 +173,6 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
           </button>
         </div>
         <p className="ai-settings-note">
-          <ShieldCheck size={14} aria-hidden="true" />
           {t('이 PC에서 토큰을 가진 프로그램만 접속할 수 있습니다. 외부 AI는 자료를 읽고, 위치를 알리고, 형광펜과 노트를 추가하거나 고칠 수 있습니다. PDF 원본은 바꾸지 못합니다.')}
         </p>
       </div>
@@ -184,7 +183,9 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
           <small>
             {index === null
               ? t('Vault를 열면 만들어집니다')
-              : t('문서 {documents} · 조각 {chunks} · 의미 벡터 {embedded}', { documents: index.documents, chunks: index.chunks, embedded: index.embedded })}
+              : t('문서 {documents}개를 색인했습니다', { documents: index.documents.toLocaleString() })}
+            {index !== null && settings.embedding.enabled && index.embedded < index.chunks
+              ? ` ${t('의미 검색은 {percent}%까지 준비했습니다', { percent: Math.floor((index.embedded / index.chunks) * 100) })}` : null}
           </small>
         </div>
         <button type="button" disabled={index?.running === true} onClick={() => void ragIndex().then(refreshIndex)}>

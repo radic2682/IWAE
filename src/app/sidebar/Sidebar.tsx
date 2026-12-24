@@ -8,7 +8,7 @@ import { createPillGhost, startDockSession, type DockSession, type SidebarDropIt
 import { setDockDragging, setDockDropOk } from '../workspace/tabDrag'
 import type { TabDropTarget } from '../workspace/tabDock'
 import { sidebarDefaults } from './sidebarDefaults'
-import { ArrowClockwise, PushPin, GitBranch, GithubLogo, ArrowsInLineHorizontal, ArrowsInLineVertical, ArrowsOutLineHorizontal, ArrowsOutLineVertical, CaretDown, CaretRight, FilePdf, FilePlus, Books, Notebook, Folder, FolderOpen, FolderPlus, GearSix, NotePencil, Plus, X, ArrowSquareOut, CaretUpDown, Copy, House, Sparkle, BookOpenText, ClipboardText, CopySimple, DownloadSimple, Eraser, LinkSimple, ListBullets, PencilSimple, Quotes, Smiley, Stack, Star, Toolbox, Trash, WarningCircle } from '@phosphor-icons/react'
+import { ArrowClockwise, GitBranch, GithubLogo, ArrowsInLineHorizontal, ArrowsInLineVertical, ArrowsOutLineHorizontal, ArrowsOutLineVertical, CaretDown, CaretRight, FilePdf, FilePlus, Books, Notebook, Folder, FolderOpen, FolderPlus, GearSix, NotePencil, Plus, X, ArrowSquareOut, CaretUpDown, Copy, House, BookOpen, BookOpenText, ClipboardText, CopySimple, DownloadSimple, Eraser, LinkSimple, ListBullets, PencilSimple, Quotes, Smiley, Stack, Star, Toolbox, Trash, WarningCircle } from '@phosphor-icons/react'
 import {
   buildLegacyWorkspaceTree,
   projectVaultTree,
@@ -2407,7 +2407,7 @@ export function SidebarFooter({ vaultRoot, recentVaultPaths, onSwitchVault, onOp
                   onOpenRecentVault?.(root)
                 })}
               >
-                <Sparkle size={16} aria-hidden="true" />
+                <BookOpen size={16} aria-hidden="true" />
                 <span>{t('예시 Vault 만들기')}</span>
               </button>
               {onSwitchVault === undefined ? null : (

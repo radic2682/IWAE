@@ -67,7 +67,7 @@ export function ThemeSettings({
           </label>
         ))}
       </div>
-      <p className="theme-settings-current">{resolvedTheme === 'dark' ? t('현재 다크 모드 적용 중') : t('현재 라이트 모드 적용 중')}</p>
+      {preference === 'system' ? <p className="theme-settings-current">{resolvedTheme === 'dark' ? t('지금 시스템 설정은 다크입니다') : t('지금 시스템 설정은 라이트입니다')}</p> : null}
 
       {onPaletteChange !== undefined ? (
         <div className="theme-subsection">

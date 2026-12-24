@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { clearTranslationCache, setTranslationCacheEnabled, useTranslationCache } from '../translation/translationCacheStore'
 import { Select } from '../../ui/Select'
-import type { ExternalTranslationProvider, PullProgress, TranslationExecutionMode, TranslationStatus } from '../../core/translation'
+import type { PullProgress, TranslationExecutionMode, TranslationStatus } from '../../core/translation'
 import { EXTERNAL_PROVIDERS, externalProviderInfo, isKeylessProvider, isValidExternalEndpoint, isValidOllamaEndpoint } from '../../core/translationSettings'
 import { RECOMMENDED_TRANSLATION_MODELS } from '../../core/translation'
 import type { TranslationCoordinator } from '../translation/useTranslation'
@@ -497,7 +497,7 @@ function ConnectionStatus({
   }
   return (
     <p className="translation-settings-status translation-settings-status-online">
-      <span>{external ? t('API 설정됨') : t('Ollama 연결됨')}</span>
+      <span>{external ? t('사용할 수 있음') : t('Ollama 연결됨')}</span>
       <span className="translation-settings-version">{external ? status.version : t('버전 {version}', { version: status.version })}</span>
     </p>
   )

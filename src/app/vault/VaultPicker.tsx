@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Folder, FolderOpen, Sparkle, SquaresFour, Highlighter, Folders, X } from '@phosphor-icons/react'
+import { Folder, BookOpen, FolderOpen, X } from '@phosphor-icons/react'
 import {
   createExampleVaultFolder,
   forgetVault,
@@ -208,11 +208,6 @@ export function VaultPicker({ onOpened, theme, version }: VaultPickerProps) {
             </div>
             <h1 className="vault-picker-name">IWAE</h1>
             <p className="vault-picker-tagline">{t('PDF를 폴더에서 정리하고, 열어서 나란히 읽고, 칠한 곳을 노트로 엮습니다.')}</p>
-            <ul className="vault-picker-features">
-              <li><Folders size={18} aria-hidden="true" />{t('내 폴더가 곧 서재')}</li>
-              <li><SquaresFour size={18} aria-hidden="true" />{t('탭과 나란히 보기')}</li>
-              <li><Highlighter size={18} aria-hidden="true" />{t('원문과 이어진 메모와 노트')}</li>
-            </ul>
             {version === undefined ? null : <p className="vault-picker-version">{t('버전 {version}', { version })}</p>}
           </aside>
 
@@ -277,7 +272,7 @@ export function VaultPicker({ onOpened, theme, version }: VaultPickerProps) {
               <div className="vault-picker-pane">
                 <h2>{t('시작하기')}</h2>
                 <button type="button" className="vault-picker-action vault-picker-action-primary" disabled={opening} onClick={startWithExample}>
-                  <Sparkle size={20} aria-hidden="true" />
+                  <BookOpen size={20} aria-hidden="true" />
                   <span>
                     <strong>{t('예시로 시작하기')}</strong>
                     <small>{t('문서 폴더에 사용 안내서와 예시 노트가 든 Vault를 만듭니다')}</small>

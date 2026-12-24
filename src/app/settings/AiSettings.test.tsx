@@ -46,7 +46,7 @@ describe('AiSettings', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)
     await waitFor(() => expect(ai.aiApiConfigure).toHaveBeenCalledWith(true, 47821))
-    expect(await screen.findByText('실행 중')).toBeTruthy()
+    expect(await screen.findByText('127.0.0.1:47821에서 실행 중')).toBeTruthy()
     const command = screen.getByRole('textbox', { name: 'Claude Code 연결 명령' }) as HTMLTextAreaElement
     expect(command.value).toBe(`claude mcp add --transport http iwae http://127.0.0.1:47821/mcp --header "Authorization: Bearer ${'a'.repeat(64)}"`)
   })
@@ -61,7 +61,7 @@ describe('AiSettings', () => {
 
   it('shows index counts and reindexes on request', async () => {
     setup()
-    expect(await screen.findByText('문서 12 · 조각 340 · 의미 벡터 0')).toBeTruthy()
+    expect(await screen.findByText('문서 12개를 색인했습니다')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '지금 색인' }))
     expect(ai.ragIndex).toHaveBeenCalled()
   })

@@ -21,7 +21,6 @@ const handlers = () => ({
   onRate: vi.fn(),
   onMove: vi.fn(),
   onJump: vi.fn(),
-  onCardLayout: vi.fn(),
 })
 
 describe('NoteFlow — 소제목', () => {

@@ -470,7 +470,6 @@ export function startTabDrag(event: { readonly clientX: number; readonly clientY
     if (hole === null) return
     flip(tabsIn(hole.parentElement), () => { if (collapsed) hole.dataset.collapsed = ''; else delete hole.dataset.collapsed }, 170)
   }
-  const { clearGap } = visuals
 
   const reorderAt = (strip: HTMLElement) => {
     const h = getHost()

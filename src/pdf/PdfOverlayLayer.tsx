@@ -1,7 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  createInk, createLine, createShape, createTextBox, dashArray, dashOf, dashPatch, inkPath, isMeaningfulLine, shapeBox, snapLineEnd, textFillColor, SHAPE_MIN_SIZE, TEXT_BOX_MIN_WIDTH,
-  type OverlayColor, type OverlayPatch, type PdfImageBox, type PdfInk, type PdfLine, type PdfOverlay, type PdfShape, type PdfTextBox,
+  createInk,
+  createLine,
+  createShape,
+  createTextBox,
+  dashArray,
+  dashOf,
+  dashPatch,
+  inkPath,
+  isMeaningfulLine,
+  shapeBox,
+  snapLineEnd,
+  textFillColor,
+  SHAPE_MIN_SIZE,
+  TEXT_BOX_MIN_WIDTH,
+  type OverlayPatch,
+  type PdfImageBox,
+  type PdfInk,
+  type PdfLine,
+  type PdfOverlay,
+  type PdfShape,
+  type PdfTextBox,
 } from '../core/pdfOverlays'
 import { naturalImageBox, resizeImageBox, type Size } from '../core/pdfImages'
 import { overlayFontCss } from '../core/overlayFonts'

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import { PaneShell } from '../workspace/PaneShell'
 import { documentFormatOf } from '../../core/documentFormat'
 import { PaneToolbar, useOverlayToolShortcuts, type PdfToolMode } from '../workspace/PaneToolbar'

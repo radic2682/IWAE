@@ -17,7 +17,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type DragEvent,
 } from 'react'
 import { announceAction } from '../actionFeedback'
 import { MARKDOWN_MARGIN_WIDTH, MarkdownWriteLayer, markdownFitWidthZoom, markdownPaperOf, type MarkdownBoxRequest, type MarkdownRectsOf } from './MarkdownWriteLayer'
@@ -1172,12 +1171,18 @@ export function MarkdownPane({
       onJumpHandled?.()
       return
     }
-    const range = rangeFromOffsets(root, jumpRequest.startOffset, jumpRequest.endOffset)
+    const found = jumpRequest.find === undefined ? null : (root.textContent ?? '').toLowerCase().indexOf(jumpRequest.find.toLowerCase())
+    if (found !== null && found < 0) { onJumpHandled?.(); return }
+    const range = found === null
+      ? rangeFromOffsets(root, jumpRequest.startOffset, jumpRequest.endOffset)
+      : rangeFromOffsets(root, found, found + jumpRequest.find!.length)
     if (range === null) return
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
-    range.startContainer.parentElement?.scrollIntoView?.({ block: 'center' })
+    // 문단 첫머리면 시작점이 앞 줄바꿈의 끝에 걸려 부모가 문서 전체가 된다. 그때는 끝점이 든 문단으로 간다
+    const atEnd = range.startOffset >= (range.startContainer.textContent?.length ?? 0)
+    ;(atEnd ? range.endContainer : range.startContainer).parentElement?.scrollIntoView?.({ block: 'center' })
     onJumpHandled?.()
   }, [jumpRequest, onJumpHandled, path])
 

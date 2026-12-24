@@ -13,7 +13,6 @@ import {
   type ExcerptHighlight,
 } from '../../core/excerptHighlights'
 import {
-  CanvasBlockRuntimeProvider,
   CanvasBlockShell,
   useCanvasBlockRuntime,
   type ActiveSourceTrace,
@@ -34,8 +33,6 @@ export interface PdfExcerptNodeData extends Record<string, unknown> {
 export type PdfExcerptFlowNode = Node<PdfExcerptNodeData, 'pdfExcerpt'>
 export type CanvasNode = TextBlockFlowNode | PdfExcerptFlowNode | MarkdownExcerptFlowNode | TranslationBlockFlowNode
 export type { ActiveSourceTrace }
-
-export const PdfExcerptRuntimeProvider = CanvasBlockRuntimeProvider
 
 const NO_LINKS: ReadonlySet<string> = new Set()
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSearchRecords, searchVault, searchVaultPages } from './vaultSearch'
+import { buildSearchRecords, searchFlowTexts, searchVault, searchVaultPages } from './vaultSearch'
 import type { VaultIndexEntry } from './vaultIndex'
 
 const entries: VaultIndexEntry[] = [
@@ -106,7 +106,7 @@ describe('vault search · 글 문서 필터', () => {
   ]
   const records = buildSearchRecords(mixed, {})
 
-  it('flow 필터는 Markdown 과 텍스트·HTML·XML 만 보인다', () => {
+  it('flow 필터는 Markdown과 텍스트·HTML·XML 만 보인다', () => {
     expect(searchVault(records, '', { flow: true }).map((record) => record.id).sort()).toEqual(['html', 'md', 'txt', 'xml'])
   })
   it('「기타」 필터에는 문서로 열리는 파일이 섞이지 않는다', () => {
@@ -115,5 +115,31 @@ describe('vault search · 글 문서 필터', () => {
   it('텍스트·HTML·XML 의 표시 이름은 확장자를 붙여 같은 이름의 md 와 구분한다', () => {
     expect(records.find((record) => record.id === 'txt')?.displayName).toBe('a.txt')
     expect(records.find((record) => record.id === 'md')?.displayName).toBe('a')
+  })
+})
+
+describe('글 문서 본문 찾기', () => {
+  const entry = (path: string, kind: 'markdown' | 'pdf' | 'other', missing = false) => ({
+    id: path, kind, storage: 'vault', path, displayName: path, contentHash: null, missing, addedAt: '',
+  }) as unknown as Parameters<typeof buildSearchRecords>[0][number]
+  const records = buildSearchRecords(
+    [entry('b.md', 'markdown'), entry('a.md', 'markdown'), entry('c.html', 'other'), entry('d.pdf', 'pdf'), entry('e.md', 'markdown', true)],
+    { 'a.md': '# 앞 글\n\n**Burst** 다음 `burst`', 'b.md': 'ﬁ burst', 'c.html': 'burst', 'd.pdf': 'burst', 'e.md': 'burst' },
+  )
+
+  it('문서마다 하나씩, 개수를 함께 주고 서식 표시는 뺀다', () => {
+    const hits = searchFlowTexts(records, ' burst ', 10)
+    expect(hits.map((hit) => [hit.record.path, hit.inText])).toEqual([
+      ['a.md', 2],
+      ['b.md', 1],
+      ['c.html', 1],
+    ])
+    expect(hits[0]!.snippet).toBe('앞 글 Burst 다음 burst')
+  })
+
+  it('개수 한도를 지키고 빈 검색어와 없는 글은 비운다', () => {
+    expect(searchFlowTexts(records, 'burst', 1)).toHaveLength(1)
+    expect(searchFlowTexts(records, '  ', 10)).toEqual([])
+    expect(searchFlowTexts(records, 'a.(b', 10)).toEqual([])
   })
 })

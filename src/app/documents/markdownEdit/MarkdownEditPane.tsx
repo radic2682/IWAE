@@ -123,7 +123,7 @@ export function MarkdownEditPane(props: MarkdownEditPaneProps) {
     return (
       <div className="md-edit-pane" data-md-edit-pane={props.path}>
         <div className="md-edit-bar md-edit-bar-warn" role="status">
-          <span className="md-edit-bar-text">{loaded.kind === 'unsupported' ? t('이 파일은 UTF-8 이 아니어서 여기서 고칠 수 없습니다.') : t('파일을 읽지 못했습니다: {message}', { message: loaded.message })}</span>
+          <span className="md-edit-bar-text">{loaded.kind === 'unsupported' ? t('이 파일은 UTF-8이 아니어서 여기서 고칠 수 없습니다.') : t('파일을 읽지 못했습니다: {message}', { message: loaded.message })}</span>
         </div>
       </div>
     )

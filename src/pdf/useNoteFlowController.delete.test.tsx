@@ -55,7 +55,7 @@ describe('블록 메뉴의 지우기', () => {
       <MemoNoteContext.Provider value={null}>
         <NoteFlow items={[{ kind: 'memo', key: 'a', highlight: highlight('ha'), extraHighlights: [highlight('hb')] }]} editingKey={null} activeKey={null} pageSizeOf={() => undefined}
           onEdit={noop} onActivate={noop} onSaveMemo={noop} onCancelDraft={noop} onSaveText={noop} onRemoveText={noop} onRecolor={noop}
-          onDeleteMemo={onDeleteMemo} onDeleteBlocks={onDeleteBlocks} onToggleCollapse={noop} onMove={noop} onJump={noop} onCardLayout={noop} />
+          onDeleteMemo={onDeleteMemo} onDeleteBlocks={onDeleteBlocks} onToggleCollapse={noop} onMove={noop} onJump={noop} />
       </MemoNoteContext.Provider>,
     )
     fireEvent.contextMenu(container.querySelector('.pdf-memo-card-flow')!)

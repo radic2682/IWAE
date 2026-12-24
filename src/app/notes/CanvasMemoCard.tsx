@@ -134,7 +134,6 @@ export function CanvasMemoCard({ id, block, selected, sources }: {
         openQuotes={openQuotes}
         onMove={noop}
         onJump={onJump}
-        onCardLayout={noop}
         onSetTicket={onSetTicket}
         onAddRef={onAddRef}
         onRemoveRef={onRemoveRef}

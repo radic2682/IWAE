@@ -36,11 +36,6 @@ const THRESHOLD_PX = 4
 
 let active = false
 
-/** 지금 앱 안 드래그 중인가(받는 쪽이 모양을 바꾸는 데 쓴다) */
-export function isInternalDragActive(): boolean {
-  return active
-}
-
 /**
  * pointerdown 에서 부른다. 포인터가 조금 움직이면 끌기가 시작되고, 놓은 자리의 받는 곳에
  * 이벤트를 보낸다. 움직이지 않고 떼면 아무 일도 없다(클릭은 그대로 동작한다).

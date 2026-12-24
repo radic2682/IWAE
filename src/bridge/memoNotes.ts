@@ -111,10 +111,6 @@ export async function listMemoNoteTree(vault: VaultHandle): Promise<{ entries: M
   return { entries, folders }
 }
 
-export async function listMemoNotes(vault: VaultHandle): Promise<MemoNoteEntry[]> {
-  return (await listMemoNoteTree(vault)).entries
-}
-
 export async function readMemoNote(vault: VaultHandle, path: string): Promise<MemoNote> {
   const { readTextFile } = await import('@tauri-apps/plugin-fs')
   const text = await readTextFile(await absolute(vault, path))

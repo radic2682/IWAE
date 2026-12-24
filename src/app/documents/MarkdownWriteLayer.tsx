@@ -12,7 +12,7 @@ import { BOX_DEFAULT_WIDTH, placeBoxMemo, type MemoBox } from '../../core/boxMem
 import type { OverlayPatch, PdfOverlay } from '../../core/pdfOverlays'
 import { MARGIN_FRACTION } from '../../core/marginWriting'
 import { PdfBoxMemos } from '../../pdf/PdfBoxMemos'
-import { PdfOverlayLayer, type OverlayStyle, type OverlayTool } from '../../pdf/PdfOverlayLayer'
+import { PdfOverlayLayer } from '../../pdf/PdfOverlayLayer'
 import { PdfFloatPalette, PdfOverlayPalette } from '../../pdf/PdfOverlayPalette'
 import { MemoFormatSlotContext, type MemoContent } from '../../pdf/MemoEditor'
 import { createFlowHighlight } from '../../core/flowHighlight'

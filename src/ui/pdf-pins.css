@@ -155,10 +155,4 @@ body.pdf-pin-moving .pdf-pins { opacity: 1 !important; pointer-events: auto !imp
 
 /* 깨끗이 보기(눈 단추): 내가 단 표시를 PDF 위에서 모두 감춘다 — 형광펜·메모 칠·메모 잇는 줄·책갈피 핀·출처 표시.
    검색 결과 칠과 지금 고르는 글자는 남긴다(찾고 고르는 일은 계속한다) */
-.pdf-clean-view :is(
-  .selection-persistent-highlight,
-  .selection-source-highlight,
-  .pdf-memo-links,
-  .pdf-pins,
-  .pdf-pin-ghost
-) { display: none !important; }
+.pdf-clean-view :is(.selection-persistent-highlight,.selection-source-highlight,.pdf-pins,.pdf-pin-ghost) { display: none !important; }

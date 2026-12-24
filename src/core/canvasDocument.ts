@@ -211,20 +211,6 @@ export function normalizeCanvasBlockSize(
   return { width, height }
 }
 
-export function normalizeCanvasSize(requested: CanvasSize, contentHeight = 0): CanvasSize {
-  const width = Math.max(CANVAS_MIN_WIDTH, snapToGrid(requested.width))
-  const requestedHeight = Math.max(CANVAS_MIN_HEIGHT, requested.height, contentHeight)
-  const height = Math.max(
-    CANVAS_MIN_HEIGHT,
-    snapToGrid(
-      requestedHeight,
-      CANVAS_VERTICAL_GRID_SIZE,
-      contentHeight > requested.height ? 'ceil' : 'nearest',
-    ),
-  )
-  return { width, height }
-}
-
 export function pdfExcerptAspectRatio(block: PdfExcerptCanvasBlock): number {
   if (block.visualAspectRatio !== undefined && block.visualAspectRatio > 0) return block.visualAspectRatio
   const { w, h } = block.excerpt.selection.crop

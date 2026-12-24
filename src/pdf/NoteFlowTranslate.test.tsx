@@ -17,7 +17,7 @@ vi.mock('../app/translation/translationCacheStore', () => ({
 const handlers = () => ({
   editingKey: null, activeKey: null, pageSizeOf: () => undefined,
   onEdit: vi.fn(), onActivate: vi.fn(), onSaveMemo: vi.fn(), onCancelDraft: vi.fn(), onSaveText: vi.fn(), onRemoveText: vi.fn(),
-  onRecolor: vi.fn(), onDeleteMemo: vi.fn(), onToggleCollapse: vi.fn(), onRate: vi.fn(), onMove: vi.fn(), onJump: vi.fn(), onCardLayout: vi.fn(),
+  onRecolor: vi.fn(), onDeleteMemo: vi.fn(), onToggleCollapse: vi.fn(), onRate: vi.fn(), onMove: vi.fn(), onJump: vi.fn(),
 })
 
 describe('NoteFlow memo card translation', () => {

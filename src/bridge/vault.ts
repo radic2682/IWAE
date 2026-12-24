@@ -1,5 +1,4 @@
 import { EMPTY_PDF_OVERLAYS, parsePdfOverlays, serializePdfOverlays, type PdfOverlaysFile } from '../core/pdfOverlays'
-import { isMarkdownPath } from '../core/markdownPath'
 import { documentFormatOf, isFlowDocumentPath, isPdfPath } from '../core/documentFormat'
 import { flowPlainText } from '../core/flowPlainText'
 import { vaultRelativePath } from '../core/vaultPath'
@@ -1420,12 +1419,10 @@ async function resolveDocumentPath(vault: VaultHandle, documentPath: string): Pr
 }
 
 /** 바이트로 읽어 부호화를 알아내 푼다. 한도를 넘으면(크기를 알 수 있으면 읽기 전에) null */
-async function readDocumentFile(path: string, maxBytes: number, strict = false): Promise<string | null> {
+async function readDocumentFile(path: string, maxBytes: number): Promise<string | null> {
   const { readFile, stat } = await import('@tauri-apps/plugin-fs')
   const info = await stat(path).catch(() => null)
   if (info !== null && info.size > maxBytes) return null
-  // strict: 크기를 알 수 없으면 읽지 않는다(Vault 를 열 때 미리 읽기용. 거대한 파일을 통째로 읽지 않게)
-  if (info === null && strict) return null
   const bytes = await readFile(path)
   if (bytes.length > maxBytes) return null
   return decodeDocumentBytes(bytes)
@@ -1443,6 +1440,7 @@ export async function readDocumentText(vault: VaultHandle, documentPath: string)
 
 export const EAGER_SEARCH_MAX_BYTES = 1024 * 1024
 export const EAGER_SEARCH_MAX_FILES = 500
+const EAGER_SEARCH_BATCH = 100
 
 /** 검색에 넣을 글: HTML·XML 은 태그를 뺀 보이는 글 */
 export function searchTextOf(path: string, source: string): string {
@@ -1459,26 +1457,30 @@ export async function readEagerSearchTexts(
   entries: readonly { readonly id: string; readonly path: string }[],
   limits: { readonly maxBytes: number; readonly maxFiles: number } = { maxBytes: EAGER_SEARCH_MAX_BYTES, maxFiles: EAGER_SEARCH_MAX_FILES },
 ): Promise<(readonly [string, string])[]> {
-  const readOne = async (entry: { readonly id: string; readonly path: string }, maxBytes: number): Promise<readonly [string, string] | null> => {
-    try {
-      const text = await readDocumentFile(await resolveDocumentPath(vault, entry.path), maxBytes, !isMarkdown(entry))
-      return text === null ? null : [entry.id, searchTextOf(entry.path, text)] as const
-    } catch {
-      return null // 읽지 못한 파일은 건너뛴다
+  const { invoke } = await import('@tauri-apps/api/core')
+  type Entry = (typeof entries)[number]
+  const records: (readonly [string, string])[] = []
+  /** 묶음으로 차례차례 읽는다. 한꺼번에 몰아 부르면 그동안 PDF 그리기와 노트 읽기가 밀린다 */
+  const readAll = async (wanted: readonly Entry[], maxBytes: number, maxFiles: number): Promise<void> => {
+    const usable = wanted.filter((entry) => {
+      try { return validateMarkdownPath(entry.path).length > 0 } catch { return false }
+    })
+    const limit = records.length + maxFiles
+    for (let at = 0; at < usable.length && records.length < limit;) {
+      const batch = usable.slice(at, at + Math.min(EAGER_SEARCH_BATCH, limit - records.length))
+      const files = batch.map((entry) => ({ path: entry.path.replaceAll('\\', '/'), maxBytes }))
+      const texts = await invoke<(string | null)[]>('read_vault_texts', { root: vault.root, files }).catch(() => null)
+      if (texts === null || texts.length === 0) return
+      texts.forEach((text, index) => {
+        const entry = batch[index]
+        if (text !== null && entry !== undefined) records.push([entry.id, searchTextOf(entry.path, text)])
+      })
+      at += texts.length
     }
   }
-  const isMarkdown = (entry: { readonly path: string }) => documentFormatOf(entry.path) === 'markdown'
-  const markdown = await Promise.all(entries.filter(isMarkdown).map((entry) => readOne(entry, MAX_DOCUMENT_BYTES)))
-  const records = markdown.filter((record) => record !== null)
-  let others = 0
-  for (const entry of entries) {
-    if (others >= limits.maxFiles) break
-    if (isMarkdown(entry)) continue
-    const record = await readOne(entry, limits.maxBytes)
-    if (record === null) continue
-    others += 1
-    records.push(record)
-  }
+  const isMarkdown = (entry: Entry) => documentFormatOf(entry.path) === 'markdown'
+  await readAll(entries.filter(isMarkdown), MAX_DOCUMENT_BYTES, Number.POSITIVE_INFINITY)
+  await readAll(entries.filter((entry) => !isMarkdown(entry)), limits.maxBytes, limits.maxFiles)
   return records
 }
 

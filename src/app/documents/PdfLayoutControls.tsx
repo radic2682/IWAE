@@ -13,17 +13,6 @@ export interface PdfPageLayout {
   readonly continuous: boolean
 }
 
-/** 세 장 보기: 쪽 세 장을 나란히 */
-export function ThreePagesIcon({ size = 16 }: { readonly size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 256 256" fill="none" stroke="currentColor" strokeWidth="16" strokeLinejoin="round" aria-hidden="true">
-      <rect x="20" y="52" width="60" height="152" rx="8" />
-      <rect x="98" y="52" width="60" height="152" rx="8" />
-      <rect x="176" y="52" width="60" height="152" rx="8" />
-    </svg>
-  )
-}
-
 /**
  * 고르기 목록의 배치 미리보기(가로로 긴 창 모양): 칸마다 옅게 칠한 둥근 네모, 칸 머리에 짧은 줄(탭·제목 자리)을 그려
  * 「창이 이렇게 나뉜다」가 한눈에 보이게 한다. 색은 currentColor(고른 배치는 강조색)
@@ -50,29 +39,6 @@ export function SplitLayoutPreview({ layout }: { readonly layout: PdfSplitLayout
           </g>
         )
       })}
-    </svg>
-  )
-}
-
-/** 화면 나누기 배치 그림(도구줄 단추용 작은 그림): 칸마다 네모 하나 */
-export function SplitLayoutIcon({ layout, size = 16 }: { readonly layout: PdfSplitLayout; readonly size?: number }) {
-  const pad = 1.5
-  const gap = 1.6
-  const inner = 16 - pad * 2
-  const colWidth = (inner - gap * (layout.cols - 1)) / layout.cols
-  const rowHeight = (inner - gap * (layout.rows - 1)) / layout.rows
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
-      {layout.cells.map((cell, index) => (
-        <rect
-          key={index}
-          x={pad + cell.col * (colWidth + gap)}
-          y={pad + cell.row * (rowHeight + gap)}
-          width={colWidth * cell.colSpan + gap * (cell.colSpan - 1)}
-          height={rowHeight * cell.rowSpan + gap * (cell.rowSpan - 1)}
-          rx="1.2"
-        />
-      ))}
     </svg>
   )
 }

@@ -207,9 +207,9 @@ export const GROUP_1: Readonly<Record<string, string>> = {
   // DocumentSearchPanel
   '문서 검색어': 'Document search',
   '검색어 지우기': 'Clear search',
-  '모든 PDF 본문에서 같은 글자를 찾습니다': 'Finds the exact text in all PDF bodies',
+  '모든 문서의 본문에서 찾습니다': 'Searches the text of every document',
   '“{query}” {count}건': '“{query}”: {count} {count|result|results}',
-  '본문 추출 {indexed}/{total}': 'Extracting text {indexed}/{total}',
+  'PDF 읽는 중 {indexed}/{total}': 'Reading PDFs {indexed}/{total}',
   '문서 검색 결과': 'Document search results',
   '결과가 없습니다': 'No results',
 
@@ -259,7 +259,7 @@ export const GROUP_1: Readonly<Record<string, string>> = {
   'console.anthropic.com에서 만든 API key': 'API key created at console.anthropic.com',
   'platform.openai.com에서 만든 API key': 'API key created at platform.openai.com',
   'Google AI Studio에서 만든 API key': 'API key created in Google AI Studio',
-  'OpenAI 호환 (OpenRouter, Groq, LM Studio 등)': 'OpenAI-compatible (OpenRouter · Groq · LM Studio, etc.)',
+  'OpenAI 호환 (OpenRouter, Groq, LM Studio 등)': 'OpenAI-compatible (OpenRouter, Groq, LM Studio and others)',
 
   // pdfOcrText
   'PDF OCR 쪽 그리기 실패: {status}': 'PDF OCR page render failed: {status}',

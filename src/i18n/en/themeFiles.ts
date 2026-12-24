@@ -1,10 +1,10 @@
 /** 테마 파일(.iwtheme)·테마 폴더·끌어 놓기 확인 창 */
 export const THEME_FILES: Readonly<Record<string, string>> = {
   '테마 파일 불러오기': 'Import theme file',
-  '패널 위 글자가 읽기 어려울 수 있어요': 'Text on panels may be hard to read',
-  '작업 공간 위 글자가 읽기 어려울 수 있어요': 'Text on the workspace may be hard to read',
-  '선이 잘 안 보일 수 있어요': 'Dividers may be hard to see',
-  '강조색이 패널에서 잘 안 보일 수 있어요': 'The accent color may be hard to see on panels',
+  '패널 위 글자가 읽기 어려울 수 있습니다': 'Text on panels may be hard to read',
+  '작업 공간 위 글자가 읽기 어려울 수 있습니다': 'Text on the workspace may be hard to read',
+  '선이 잘 안 보일 수 있습니다': 'Dividers may be hard to see',
+  '강조색이 패널에서 잘 안 보일 수 있습니다': 'The accent color may be hard to see on panels',
   '내 테마는 {max}개까지 둘 수 있습니다. 안 쓰는 테마를 지운 뒤 다시 해 주세요.': 'You can keep up to {max} themes. Delete one you no longer use, then try again.',
   '새 색': 'New color',
   'IWAE 테마': 'IWAE theme',

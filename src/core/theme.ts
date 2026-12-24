@@ -65,7 +65,7 @@ export const THEME_PALETTES: readonly { id: ThemePalette; label: string; descrip
   {
     id: 'whale',
     get label() { return t('기본') },
-    get description() { return t('짙은 회색, 파란 강조(기본)') },
+    get description() { return t('회색 바탕, 파란 강조') },
     preview: {
       light: { workspace: '#ececec', chrome: '#e3e3e3', paper: '#ffffff', line: '#d4d4d4', text: '#111111', accent: '#1f7ae0' },
       dark: { workspace: '#232324', chrome: '#191919', paper: '#393939', line: '#4c4c4c', text: '#f4f4f4', accent: '#6fbdff' },
@@ -74,7 +74,7 @@ export const THEME_PALETTES: readonly { id: ThemePalette; label: string; descrip
   {
     id: 'default',
     get label() { return t('중립 회색') },
-    get description() { return t('중립 회색') },
+    get description() { return t('푸른 회색, 차분한 파란 강조') },
     preview: {
       light: { workspace: '#f1f2f3', chrome: '#f7f7f6', paper: '#ffffff', line: '#dcdcd8', text: '#171a1f', accent: '#2f6fb0' },
       dark: { workspace: '#171a1e', chrome: '#24282d', paper: '#1d2024', line: '#3b424a', text: '#f5f6f7', accent: '#79addd' },

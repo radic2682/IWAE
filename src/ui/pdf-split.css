@@ -57,11 +57,6 @@
 .pdf-split-divider:active::after { background: var(--accent); }
 
 /* ---------- 위 줄: 쪽 배치 · 화면 나누기 ---------- */
-.pdf-page-layout-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
 .pane-toolbar-divider {
   flex: 0 0 auto;
   width: 1px;

@@ -30,11 +30,6 @@ export function hitsAt(text: string, positions: readonly number[], length: numbe
   }))
 }
 
-/** 글(렌더된 본문 글자)에서 검색어 자리들 */
-export function markdownSearchHits(text: string, rawQuery: string, context = 40): MarkdownSearchHit[] {
-  return hitsAt(text, searchPositions(text, rawQuery), rawQuery.trim().length, context)
-}
-
 /**
  * 왼쪽 바 「검색」 보기의 Markdown 판: 검색 칸 · 결과 수 · 앞뒤 단추 · 결과 목록(앞뒤 글과 함께).
  * 누르거나 앞뒤로 옮기면 본문의 그 자리로 간다.

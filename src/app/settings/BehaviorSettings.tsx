@@ -96,6 +96,7 @@ export function SearchSettings({ onRebuildIndex }: { readonly onRebuildIndex?: (
   const [state, setState] = useState<'idle' | 'busy' | 'done' | { error: string }>('idle')
   return (
     <section className="behavior-settings" aria-label={t('검색·OCR')}>
+      <h3 className="behavior-title">{t('검색·OCR')}</h3>
       <div className="translation-cache-settings behavior-stack">
         <PrefToggle pref="autoIndex" title={t('Vault를 열 때 모든 PDF 색인')} description={t('Vault를 열 때 모든 PDF의 글자를 읽어 「모든 문서에서 찾기」를 쓸 수 있게 합니다. PDF가 아주 많으면 끄고, 필요할 때 아래 「색인 다시 만들기」를 누르세요.')} />
         <PrefToggle pref="ocr" title={t('글자 없는 쪽을 OCR로 읽기')} description={t('스캔본처럼 글자 층이 없는 쪽을 이 PC에서 읽습니다. 외부로 전송하지 않습니다. 검색 색인과 스캔 쪽의 영역 선택에 쓰입니다.')} />

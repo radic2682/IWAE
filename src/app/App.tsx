@@ -37,7 +37,6 @@ import { getPdfToolJob, setPdfToolJob } from '../pdf/pdfToolJobs'
 import { setOverlayTool } from '../pdf/overlayToolStore'
 import { recognizePdfPageLines } from '../pdf/pdfOcrText'
 import { detectPageRotation } from '../pdf/pdfPageOrientation'
-import type { PageTextIndex } from '../core/textIndex'
 import type { PersistentPdfHighlight } from '../pdf/persistentHighlight'
 import { MemoNoteContext, requestTitleEdit, type MemoNoteApi } from '../pdf/memoNoteContext'
 import { MemoNoteTabView } from '../pdf/MemoNoteTabView'
@@ -74,7 +73,6 @@ import { memoNoteAbsolutePath, revealMemoNote } from '../bridge/memoNotes'
 import { copyFileToClipboard, revealInFolder } from '../bridge/vaultBackup'
 import { docNoteTitle, memoNoteOwner, memoNotesFolder, memoNoteTitleOf, orderMemoNoteEntries } from '../core/memoNote'
 import { useMcpMemoBridge } from './notes/useMcpMemoBridge'
-import type { MemoCategorySummary } from './sidebar/Sidebar'
 import { Sidebar, SidebarFooter } from './sidebar/Sidebar'
 import { PaneShell } from './workspace/PaneShell'
 import { publishDocView, getDocView, liveDocViews, useDocViewSelector } from './documents/viewStateStore'
@@ -139,7 +137,7 @@ import { movePaneToEdge, paneMoveEdges, swapPanes as swapPanesIn } from './works
 import { isPaneDragPress, startPaneDrag } from './workspace/paneDrag'
 import { MAX_PANES, leaves, swapLeaves, unzoomedPaneSize, type LayoutNode, type Size, type SplitDir, type SplitRefusal } from '../core/layoutTree'
 import { channelOf, cyclePaneChannel, type Channel, type PaneChannel, type PaneChannels } from './workspace/workspaceChannels'
-import { setAppPref, useAppPrefs } from './appPrefs'
+import { useAppPrefs } from './appPrefs'
 import { PaneIdContext, WorkspaceContext, getAttachRequest, setAttachRequest, type WorkspaceLink } from './workspace/workspaceContext'
 import { emitPointSignal, subscribePointSignal, type DeliveredSignal, type PointTarget } from './workspace/workspaceSignal'
 import { activeKindOf, isNoteSurface, memoNoteTargetFor, memoNoteTargetPaneFor,needForMemo, needForPlace, resolvePointSignal, visibleNotePathsIn } from './workspace/workspaceRouting'
@@ -196,7 +194,7 @@ import { StackVersionsDialog, type StackDoc } from './sidebar/StackVersionsDialo
 import { VersionMenu } from './sidebar/VersionMenu'
 import { useVersionGroups } from './sidebar/useVersionGroups'
 import { usePdfOverlays } from './documents/usePdfOverlays'
-import { findVersionSibling, groupOfDoc, groupTitleFromDocTitle, guessVersionLabel, matchVersionPage, type VersionGroup } from '../core/versionGroups'
+import { findVersionSibling, groupOfDoc, groupTitleFromDocTitle, guessVersionLabel, matchVersionPage } from '../core/versionGroups'
 import { useDocSources } from './sidebar/useDocSources'
 import { parseFileLink, pdfPageFromFragment } from '../core/vaultFileLink'
 import { isSourceInsideVault, sourceTargetKind, type DocSource } from '../core/docSources'
@@ -1225,7 +1223,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   /** PDF 주석 가져오기(Task 8 에서 채운다) */
   const navigationBackRef = useRef<() => void>(() => undefined)
   const navigationForwardRef = useRef<() => void>(() => undefined)
-  const openVaultSearchResult = useCallback((hit: VaultSearchHit) => {
+  const openVaultSearchResult = useCallback(async (hit: VaultSearchHit): Promise<void> => {
     const { record } = hit
     if (record.kind === 'pdf') {
       const document = shownLibrary.find((entry) => entry.docId === record.id)
@@ -1235,7 +1233,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       return
     }
     if (isFlowVaultEntry(record)) {
-      void openMarkdown({
+      await openMarkdown({
         id: `markdown:${record.id}`,
         kind: 'markdown',
         name: record.displayName,
@@ -1384,8 +1382,8 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       { id: 'note-minimap', kind: 'action', label: t('노트 미니맵 보이기/숨기기'), keywords: 'note minimap overview map toggle 노트 미니맵 개요 지도', run: () => announceAction(toggleNoteMinimap() ? t('노트 미니맵을 켰습니다') : t('노트 미니맵을 껐습니다')) },
       { id: 'goto', kind: 'action', label: t('쪽으로 이동'), shortcut: shortcutText('goTo'), keywords: 'go to page', run: act('goTo') },
       ...(isDetachedWindow ? [] : [
-        { id: 'library', kind: 'action' as const, label: t('라이브러리 펼치기·접기'), shortcut: shortcutText('toggleLibrary'), keywords: 'library', run: act('toggleLibrary') },
-        { id: 'sidebar', kind: 'action' as const, label: t('왼쪽 바 접기·펴기'), keywords: 'sidebar', run: () => setSidebarCollapsed((value) => !value) },
+        { id: 'library', kind: 'action' as const, label: t('라이브러리 펼치기/접기'), shortcut: shortcutText('toggleLibrary'), keywords: 'library', run: act('toggleLibrary') },
+        { id: 'sidebar', kind: 'action' as const, label: t('왼쪽 바 펼치기/접기'), keywords: 'sidebar', run: () => setSidebarCollapsed((value) => !value) },
       ]),
       { id: 'new-note', kind: 'action', label: t('새 노트 만들기'), keywords: 'new note', run: () => { void memoNotes.create().then((path) => { if (path !== null) openMemoNoteTab(path) }) } },
       ...(docPaneId !== null && vault !== null ? [{ id: 'note-beside', kind: 'action' as const, label: noteBesideShown ? t('옆에 노트 닫기') : t('옆에 노트 열기'), shortcut: shortcutText('toggleNoteBeside'), keywords: 'note beside side open close memo reading 노트 옆 읽기', run: act('toggleNoteBeside') }] : []),
@@ -1425,7 +1423,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         format: documentFormatOf(record.path) ?? undefined,
         label: record.displayName,
         keywords: record.path,
-        run: () => openVaultSearchResult({ record, page: null, snippet: '', query: '' }),
+        run: () => void openVaultSearchResult({ record, page: null, snippet: '', query: '' }),
       }))
     return [...actions, ...documents]
   }
@@ -1677,6 +1675,12 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   })
   /** 모든 문서 검색 결과: 그 쪽을 열고(이미 열린 탭이면 그 쪽으로) 검색어가 처음 나오는 자리를 칠한다 */
   const openVaultHit = useCallback(async (hit: VaultSearchHit) => {
+    if (hit.inText !== undefined) {
+      // 글 문서: 연 뒤 처음 찾은 자리로 간다
+      await openVaultSearchResult(hit)
+      setMarkdownJumpRequest({ kind: 'markdown', path: hit.record.path, startOffset: 0, endOffset: 0, quote: '', find: hit.query.trim() })
+      return
+    }
     if (hit.page === null) return
     const pageIndex = hit.page
     setDraftPdfHighlight(null)
@@ -1693,7 +1697,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
         await new Promise((resolve) => setTimeout(resolve, 300))
       }
     }
-  }, [navigation])
+  }, [navigation, openVaultSearchResult])
   // 왼쪽 바 「PDF 검색」 보기의 칸. 지금 문서의 검색 칸·결과가 여기에 붙는다
   const [pdfSearchSlot, setPdfSearchSlot] = useState<HTMLElement | null>(null)
   // 메모 노트: 오른쪽 바에 PDF 와 따로 여는 노트(여러 PDF 의 메모 + 글 블록). 처음 한 번 예전 카테고리를 노트로 옮긴다
@@ -2119,7 +2123,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
       ...searchRecords.filter((record) => record.kind === 'pdf' || isFlowVaultEntry(record)).map((record): Candidate => ({
         label: record.displayName || record.filename,
         hint: record.path,
-        run: () => { focus('doc'); openVaultSearchResult({ record, page: null, snippet: '', query: '' }) },
+        run: () => { focus('doc'); void openVaultSearchResult({ record, page: null, snippet: '', query: '' }) },
       })),
       ...memoNotesRef.current.entries.map((entry): Candidate => ({
         label: entry.title,
@@ -4173,7 +4177,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     const recents: EmptyPaneRecent[] = isDetachedWindow ? [] : [
       ...searchRecords
         .filter((record) => (record.kind === 'pdf' || isFlowVaultEntry(record)) && record.lastOpenedAt !== null && !record.missing)
-        .map((record) => ({ key: `doc:${record.id}`, at: record.lastOpenedAt ?? '', title: record.displayName || record.filename, kind: isFlowVaultEntry(record) ? 'markdown' as const : 'pdf' as const, format: documentFormatOf(record.path) ?? undefined, onOpen: open(() => openVaultSearchResult({ record, page: null, snippet: '', query: '' })) })),
+        .map((record) => ({ key: `doc:${record.id}`, at: record.lastOpenedAt ?? '', title: record.displayName || record.filename, kind: isFlowVaultEntry(record) ? 'markdown' as const : 'pdf' as const, format: documentFormatOf(record.path) ?? undefined, onOpen: open(() => void openVaultSearchResult({ record, page: null, snippet: '', query: '' })) })),
       ...recentPdfs.map((recent) => ({ key: `ext:${recent.path}`, at: recent.openedAt, title: recent.title, kind: 'pdf' as const, onOpen: open(() => { void openExternalPdf(recent.path) }) })),
     ].sort((left, right) => right.at.localeCompare(left.at)).slice(0, 4)
     return (
@@ -4379,6 +4383,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
   const shownNotePaths = leaves(layoutRoot).flatMap((pane) => { const tab = activeTab(tabsOf(panes, pane)); return tab?.kind === 'memoNote' ? [tab.id] : [] })
   const sidebarNotePath = memoNotes.openPath !== null && shownNotePaths.includes(memoNotes.openPath) ? memoNotes.openPath : shownNotePaths[0] ?? null
   const buildSidebarMemoNotes = (): MemoNotesSectionProps | undefined => vault === null ? undefined : {
+        loading: !memoNotes.loaded,
         docOwner: noteDocOwner,
         onCreateForDoc: (docId) => {
           void createNoteForDoc(docId).then((path) => {
@@ -4444,7 +4449,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
     }
     return stable as unknown as MemoNotesSectionProps
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 데이터가 바뀔 때만(함수는 ref 로 최신을 부른다)
-  }, [vault === null, memoNotes.entries, noteOrder, sidebarNotePath, memoNotes.folders, noteDocOwner])
+  }, [vault === null, memoNotes.loaded, memoNotes.entries, noteOrder, sidebarNotePath, memoNotes.folders, noteDocOwner])
 
   // 설정 창은 처음 열 때 불러오고, 한 번 연 뒤에는 닫아도 붙여 둔다(보던 항목이 남도록)
   const settingsEverOpened = useRef(false)
@@ -5100,6 +5105,7 @@ export function App({ library, notebooks, developmentPreview }: AppProps = {}) {
           label: t('기본 PDF 앱'),
           content: (
             <section className="default-app-settings" aria-label={t('기본 PDF 앱')}>
+              <header className="settings-section-heading"><h2>{t('기본 PDF 앱')}</h2></header>
               {isMacPlatform() ? (
                 <p>
                   {pick({

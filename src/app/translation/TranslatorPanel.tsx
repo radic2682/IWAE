@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowClockwise, Copy, Lightning, TextAa, Translate, X } from '@phosphor-icons/react'
+import { ArrowClockwise, Copy, TextAa, Translate, X } from '@phosphor-icons/react'
 import { announceAction } from '../actionFeedback'
 import { t } from '../../i18n'
 import { imeKey } from '../../ui/ime'
@@ -268,7 +268,7 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
       if (body.length > AUTO_TRANSLATE_MAX_CHARS) {
         requestId.current += 1
         setResult({ status: 'idle' })
-        setNotice(t('글이 길어 자동으로 번역하지 않습니다. 번역을 눌러 주세요.'))
+        setNotice(t('글이 길어 자동으로 번역하지 않습니다. 「번역」을 누르세요.'))
         return
       }
       void translateRef.current(body, true)
@@ -439,7 +439,6 @@ function TranslatorWindow({ stored }: { readonly stored: ReturnType<typeof useTr
           onMouseDown={keepSelection}
           onClick={() => updateTranslatorWindow({ autoTranslate: !auto })}
         >
-          <Lightning size={13} weight={auto ? 'fill' : 'regular'} aria-hidden="true" />
           {t('자동 번역')}
         </button>
         {result.status === 'error' ? (

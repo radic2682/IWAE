@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
-import { searchVaultPages, type VaultSearchHit, type VaultSearchRecord } from '../../core/vaultSearch'
+import { searchFlowTexts, searchVaultPages, type VaultSearchHit, type VaultSearchRecord } from '../../core/vaultSearch'
 import { pick, t } from '../../i18n'
 import '../../ui/document-search.css'
 
 /**
  * 문서 검색 화면의 상태. 화면을 닫았다 열어도 질의가 남도록 App 이 갖는다.
- * 검색은 앱이 이미 추출해 둔 모든 PDF 본문 글자에서 한다.
+ * 검색은 앱이 이미 읽어 둔 PDF 쪽 글과 Markdown 같은 글 문서의 본문에서 한다.
  */
 export function useDocumentSearch() {
   const [query, setQuery] = useState('')
@@ -31,25 +31,33 @@ function highlightTerms(text: string, terms: readonly string[]): ReactNode {
   return text.split(pattern).map((part, index) => index % 2 === 1 ? <mark key={index}>{part}</mark> : part)
 }
 
+const MAX_HITS = 300
+
+/** PDF 는 쪽마다, 글 문서는 문서마다 결과 하나. 문서 이름순 */
+function findHits(records: readonly VaultSearchRecord[], query: string): readonly VaultSearchHit[] {
+  if (query === '') return []
+  const pages = searchVaultPages(records, query, { kind: 'pdf', limit: MAX_HITS }).filter((hit) => hit.page !== null)
+  return [...pages, ...searchFlowTexts(records, query, MAX_HITS)]
+    .sort((left, right) => left.record.displayName.localeCompare(right.record.displayName))
+    .slice(0, MAX_HITS)
+}
+
 interface DocumentSearchPanelProps {
   state: DocumentSearchState
   /** 찾을 본문 글자(앱이 추출해 둔 것) */
   records: readonly VaultSearchRecord[]
   /** 본문 추출이 어디까지 됐나 */
   indexProgress?: { indexed: number; total: number }
-  /** 결과를 고르면 오른쪽 패널에 그 PDF 쪽을 연다 */
+  /** 결과를 고르면 그 자리를 연다 */
   onOpenHit: (hit: VaultSearchHit) => void
 }
 
 /**
  * 문서 검색 화면의 왼쪽 패널. 검색창과 결과 카드. 카드를 누르면 오른쪽 패널에
- * 원본 PDF 가 그 쪽으로 열리고 찾은 자리가 칠해진다.
+ * 그 문서가 찾은 자리로 열리고 그 자리가 칠해진다.
  */
 export function DocumentSearchPanel({ state, records, indexProgress, onOpenHit }: DocumentSearchPanelProps) {
-  const hits = useMemo(
-    () => state.submitted !== '' ? searchVaultPages(records, state.submitted, { kind: 'pdf', limit: 300 }).filter((hit) => hit.page !== null) : [],
-    [records, state.submitted],
-  )
+  const hits = useMemo(() => findHits(records, state.submitted), [records, state.submitted])
   const [selected, setSelected] = useState<number | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -152,10 +160,10 @@ export function DocumentSearchPanel({ state, records, indexProgress, onOpenHit }
 
       <div className="doc-search-status" role="status" aria-live="polite">
         <span>
-          {submitted === '' ? t('모든 PDF 본문에서 같은 글자를 찾습니다') : t('“{query}” {count}건', { query: submitted, count: hits.length })}
-          {indexProgress !== undefined && indexProgress.indexed < indexProgress.total
-            ? ` · ${t('본문 추출 {indexed}/{total}', { indexed: indexProgress.indexed, total: indexProgress.total })}` : ''}
+          {submitted === '' ? t('모든 문서의 본문에서 찾습니다') : t('“{query}” {count}건', { query: submitted, count: hits.length })}
         </span>
+        {indexProgress !== undefined && indexProgress.indexed < indexProgress.total
+          ? <span>{t('PDF 읽는 중 {indexed}/{total}', { indexed: indexProgress.indexed, total: indexProgress.total })}</span> : null}
       </div>
 
       <div className="doc-results" ref={listRef} role="listbox" aria-label={t('문서 검색 결과')}>
@@ -171,7 +179,7 @@ export function DocumentSearchPanel({ state, records, indexProgress, onOpenHit }
           >
             <span className="doc-card-head">
               <span className="doc-card-doc">{hit.record.displayName}</span>
-              <span className="doc-card-page">p.{(hit.page ?? 0) + 1}</span>
+              <span className="doc-card-page">{hit.inText === undefined ? `p.${(hit.page ?? 0) + 1}` : t('{count}곳', { count: hit.inText })}</span>
             </span>
             <span className="doc-card-text">{highlightTerms(hit.snippet, [hit.query])}</span>
           </button>
@@ -180,8 +188,8 @@ export function DocumentSearchPanel({ state, records, indexProgress, onOpenHit }
         {submitted === '' ? (
           <div className="doc-results-help">
             <p>{pick({
-              ko: <>카드를 누르면 오른쪽에 원본 PDF가 해당 쪽으로 열리고 찾은 부분이 표시됩니다. <kbd>↑</kbd> <kbd>↓</kbd>로 결과를 이동하고 <kbd>/</kbd>로 검색창으로 돌아갑니다.</>,
-              en: <>Click a card to open the source PDF at that page on the right, with the match highlighted. Use <kbd>↑</kbd> <kbd>↓</kbd> to move between results and <kbd>/</kbd> to jump to the search box.</>,
+              ko: <>결과를 누르면 문서가 그 자리로 열립니다. <kbd>↑</kbd> <kbd>↓</kbd>로 결과를 이동하고 <kbd>/</kbd>로 검색창으로 돌아갑니다.</>,
+              en: <>Click a result to open the document at that place. Use <kbd>↑</kbd> <kbd>↓</kbd> to move between results and <kbd>/</kbd> to jump to the search box.</>,
             })}</p>
           </div>
         ) : null}

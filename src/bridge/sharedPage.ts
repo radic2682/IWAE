@@ -165,13 +165,3 @@ export function startSharedPage(
     },
   }
 }
-
-/** 취소 없이 한 번 받는 길(기존 호출부용). 이 길을 쓸 수 없으면 null */
-export function renderSharedPage(
-  docId: string,
-  page: number,
-  width: number,
-  tile?: SharedTile,
-): Promise<ImageBitmap | null> {
-  return startSharedPage(docId, page, width, tile).promise
-}

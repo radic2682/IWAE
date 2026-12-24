@@ -15,11 +15,9 @@ interface PdfViewMenuProps {
   readonly onRotate: () => void
 }
 
-/** PDF 하단 막대의 ☀ — 페이지 배경(기본·야간·양피지·눈 보호)과 회전 */
 /**
- * 창은 문서에 직접 띄운다(portal). 하단 막대는 가로 스크롤을 위해 `overflow: hidden` 이고
- * 흐림 효과(backdrop-filter)가 새 쌓임 맥락을 만들어서, 그 안에 두면 창이 잘리거나 PDF
- * 페이지 밑에 깔려 눌리지 않는다.
+ * PDF 하단 막대의 ☀: 페이지 배경(기본·야간·양피지·눈 보호)과 회전.
+ * 창은 문서에 직접 띄운다(portal). 하단 막대는 가로 스크롤을 위해 `overflow: hidden` 이라 그 안에 두면 창이 잘린다.
  */
 export function PdfViewMenu({ prefs, rotation, onPrefsChange, onRotate }: PdfViewMenuProps) {
   const [open, setOpen] = useState(false)

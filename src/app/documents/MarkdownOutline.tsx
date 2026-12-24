@@ -1,5 +1,5 @@
-import { useMemo, useState, type CSSProperties } from 'react'
-import { CaretDown, CaretRight, X } from '@phosphor-icons/react'
+import { useMemo, type CSSProperties } from 'react'
+import { X } from '@phosphor-icons/react'
 import { t } from '../../i18n'
 import { PreviewColumnsSwitch, usePreviewColumns } from '../sidebar/SidePanels'
 import type { PdfBookmark } from '../../core/pdfBookmarks'

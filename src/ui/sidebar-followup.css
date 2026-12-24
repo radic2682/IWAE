@@ -16,81 +16,10 @@
 }
 
 .side-scroll { padding: 14px 8px 12px; }
-.side-top-row {
-  position: relative;
-  z-index: 12;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  margin-bottom: 12px;
-}
-.side-brand {
-  position: relative;
-  min-width: 0;
-  flex: 1;
-  height: 38px;
-  margin-bottom: 0;
-  overflow: hidden;
-  color: var(--side-strong);
-  font-size: 16px;
-  font-weight: 680;
-  letter-spacing: -0.02em;
-  outline: none;
-}
-.side-brand:focus-visible { box-shadow: inset 0 0 0 1px var(--focus-brand); border-radius: var(--r-sm); }
-.side-brand-mark {
-  position: absolute;
-  top: 6px;
-  left: 5px;
-  width: 26px;
-  height: 26px;
-  object-fit: contain;
-  filter: drop-shadow(0 3px 7px rgb(var(--rgb-black) / 28%));
-}
-.side-brand-short {
-  position: absolute;
-  top: 50%;
-  left: 40px;
-  white-space: nowrap;
-  transform: translateY(-50%);
-}
 .vault-search {
   position: relative;
   z-index: 8;
   margin: -4px 2px 14px;
-}
-
-.side-top-row .vault-search-compact {
-  flex: 0 0 29px;
-  width: 29px;
-  margin: 0;
-}
-
-.side-top-row .vault-search-compact:not(.vault-search-open) .vault-search-trigger {
-  width: 29px;
-  height: 30px;
-  justify-content: center;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-}
-
-.side-top-row .vault-search-compact:not(.vault-search-open) .vault-search-trigger span {
-  display: none;
-}
-
-.side-top-row .vault-search-compact.vault-search-open {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  left: 0;
-  width: auto;
-  padding: 8px;
-  border: 1px solid var(--divider-strong);
-  border-radius: var(--r-md);
-  background: var(--paper);
-  box-shadow: 0 14px 34px rgb(var(--rgb-black) / 32%);
 }
 
 .side-top-action {
@@ -273,7 +202,6 @@
 .sidebar .side-section .side-tree-item { padding-left: calc(var(--side-tree-depth) * 14px + 9px); }
 .sidebar .side-section .side-tree-toggle { color: var(--side-soft); }
 .sidebar .side-section .side-item-open { background: var(--chrome-hover); color: var(--side-strong); font-weight: 600; }
-.sidebar .side-section .side-item-meta { color: var(--side-dim); }
 .side-footer { border-top-color: var(--divider); padding-inline: 8px; }
 .side-vault-btn { color: var(--side-soft); }
 
@@ -351,17 +279,11 @@
   height: 4px;
 }
 
-.side-section .side-item-meta {
-  font-size: 10.5px;
-}
-
 .side-head-actions {
   display: inline-flex;
   align-items: center;
   gap: 2px;
 }
-
-.side-new-folder { margin-bottom: 7px; }
 
 .side-context-menu {
   position: fixed;
@@ -479,41 +401,6 @@
   color: var(--text-dim);
 }
 
-.side-tree-drag-handle {
-  position: absolute;
-  top: 2px;
-  right: 4px;
-  z-index: 2;
-  width: 24px;
-  height: 26px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-dim);
-  cursor: grab;
-  opacity: 0;
-}
-
-.side-tree-row:hover .side-tree-drag-handle,
-.side-tree-row:focus-within .side-tree-drag-handle,
-.side-tree-drag-handle[aria-pressed="true"] {
-  opacity: 1;
-}
-
-.side-tree-drag-handle:hover,
-.side-tree-drag-handle[aria-pressed="true"] {
-  background: var(--chrome-hover);
-  color: var(--ink);
-}
-
-.side-tree-drag-handle:active {
-  cursor: grabbing;
-}
-
 .side-tree-node-dragging > .side-tree-row {
   opacity: 0.45;
 }
@@ -620,26 +507,6 @@
 .markdown-selection-action:active { cursor: grabbing; }
 
 .markdown-selection-action:disabled { cursor: progress; opacity: 0.7; }
-
-.markdown-translation-result,
-.markdown-translation-error {
-  padding: 10px;
-  border: 1px solid var(--control-border-floating);
-  border-radius: var(--r-md);
-  background: var(--control-surface-expanded);
-  color: var(--text-strong);
-  box-shadow: 0 8px 24px var(--shadow-floating);
-}
-
-.markdown-translation-result p { margin: 0 0 8px; }
-
-.markdown-translation-result button {
-  min-height: 28px;
-  border: 1px solid var(--control-border-floating);
-  border-radius: var(--r-sm);
-  background: var(--chrome-hover);
-  color: inherit;
-}
 
 .markdown-pane > * {
   max-width: var(--md-max-width, 72ch);
@@ -777,9 +644,8 @@
   border: 1px solid var(--divider);
   border-radius: var(--r-full);
   color: var(--text-dim);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  background: var(--surface);
   font-size: 11px;
-  backdrop-filter: blur(8px);
 }
 
 .markdown-lasso-rect {
@@ -809,10 +675,6 @@
 .markdown-theme-grid span { padding-right: 18px; font-size: 12px; font-weight: 700; }
 .markdown-theme-grid small { width: fit-content; padding: 3px 5px; border-radius: var(--r-xs); font-size: 10px; }
 .markdown-capture-content { overflow: hidden; user-select: none; }
-
-@media (prefers-reduced-motion: reduce) {
-  .side-tree-drag-handle { transition: none; }
-}
 .sidebar-inner {
   position: relative;
 }
@@ -832,11 +694,6 @@
   pointer-events: none;
 }
 
-.side-new-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.side-new-note .side-new-actions button { justify-self: auto; }
-.side-new-note .side-new-cancel { background: transparent; color: var(--text-muted, var(--ink)); }
-.side-new-note .side-new-cancel:hover { background: var(--chrome-hover); }
-
 /* 목차·축소판·주석이 따르는 문서. 양쪽 패널에 문서가 있으면 눌러 고른다 */
 .side-doc-target-wrap { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .side-doc-target-wrap > :not(.side-doc-target) { flex: 1 1 auto; min-height: 0; }
@@ -848,7 +705,6 @@
   padding: 8px 8px 6px;
   border-bottom: 1px solid var(--divider);
 }
-.side-doc-target-empty { color: var(--side-dim); font-size: 12px; padding: 10px 14px; }
 .side-doc-target-btn {
   display: flex;
   align-items: center;
@@ -879,7 +735,6 @@
 }
 .side-doc-target-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 색인 중에는 아이콘이 천천히 깜빡인다 */
-.side-top-action-busy svg { animation: side-busy 1.2s ease-in-out infinite; color: var(--accent); }
 @keyframes side-busy { 50% { opacity: .35; } }
 
 /* 트리 안에서 바로 만들기(컨플루언스식): 새 줄 + 폴더 줄의 + 단추 */
@@ -937,7 +792,6 @@
 .sidebar .side-section .side-tree-item { height: 28px; font-size: 12.5px; font-weight: 400; }
 .sidebar .side-section .side-tree-toggle { font-weight: 500; }
 .sidebar .side-section .side-item-open { font-weight: 600; }
-.sidebar .side-section .side-item-meta { font-size: 11px; }
 /* 이웃한 줄의 강조(열린 문서·마우스)가 맞붙지 않게 줄 사이에 2px 틈을 둔다 */
 .sidebar .side-section .side-tree-row { min-height: 30px; padding-block: 1px; }
 
@@ -966,7 +820,6 @@
 .side-memo-category:hover { background: var(--chrome-hover); color: var(--text-strong); }
 .side-memo-category-active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
 .side-memo-category .side-item-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-memo-hash { color: var(--accent); font-weight: 700; }
 
 /* ---------- 왼쪽 바 「노트」: 폴더·색·옮기기 (PDF 트리와 같은 줄 모양) ---------- */
 .side-memo-note-colored { opacity: 1; }
@@ -1011,7 +864,6 @@
 .markdown-pane kbd { padding: 1px 5px; border: 1px solid var(--md-border); border-radius: var(--r-xs); font-size: 0.9em; }
 
 /* Markdown 은 아이콘 자리에 「MD」 */
-.side-file-badge { display: inline-grid; place-items: center; width: 16px; height: 14px; border: 1px solid currentColor; border-radius: var(--r-xs); font-size: 7.5px; font-weight: 800; letter-spacing: -.2px; line-height: 1; color: var(--text-strong); }
 
 /* 목차·미리보기·검색 보기에도 탐색기와 같은 바닥 줄(Vault·설정) */
 .side-doc-target-wrap > .side-footer { flex: 0 0 auto; position: relative; }

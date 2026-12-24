@@ -5,13 +5,10 @@
 
 export const MOTION_FAST_MS = 120
 export const MOTION_BASE_MS = 180
-export const MOTION_SLOW_MS = 260
-export const SPRING_SOFT_MS = 320
 export const SPRING_SNAP_MS = 260
 export const SPRING_FIRM_MS = 300
 
 export const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
-export const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)'
 /** 넘침 약 5%, 부드럽게 앉는다 */
 export const EASE_SPRING_SOFT = 'linear(0, 0.0387, 0.134, 0.2598, 0.3968, 0.5313, 0.6543, 0.7608, 0.8487, 0.9179, 0.9697, 1.0062, 1.03, 1.0435, 1.0493, 1.0496, 1.0462, 1.0406, 1.034, 1.0271, 1.0206, 1.0148, 1.0099, 1.0059, 1.0028, 1.0006, 0.9991, 0.9981, 0.9976, 0.9975, 0.9976, 0.9978, 0.9981, 0.9985, 1)'
 /** 넘침 약 9%: 단추·작은 칩이 톡 튄다 */

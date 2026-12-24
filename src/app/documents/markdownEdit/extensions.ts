@@ -80,7 +80,7 @@ const HtmlBlock = Node.create({
       const dom = document.createElement('div')
       dom.className = 'md-html-block'
       dom.contentEditable = 'false'
-      dom.title = t('두 번 눌러 HTML 을 고칩니다')
+      dom.title = t('두 번 눌러 HTML을 고칩니다')
       const preview = dom.appendChild(document.createElement('div'))
       preview.className = 'md-html-preview'
       const paint = () => {

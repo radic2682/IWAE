@@ -48,7 +48,7 @@ export const GROUP_6: Readonly<Record<string, string>> = {
   '연결 확인 중': 'Checking connection',
   'API 설정 필요': 'API setup needed',
   'Ollama 연결 안 됨': 'Ollama not connected',
-  'API 설정됨': 'API configured',
+  '사용할 수 있음': 'Ready',
   'Ollama 연결됨': 'Ollama connected',
   '버전 {version}': 'Version {version}',
   '원문과 엮이는 PDF 노트': 'PDF notes woven to their source',
@@ -300,5 +300,5 @@ export const GROUP_6: Readonly<Record<string, string>> = {
   '{n}번 칸 문서의 메모를 받는 노트': 'Note receiving memos from the document in pane {n}',
   '문서의 메모를 받는 노트': 'Note receiving memos from the document',
   '{kind} {count}개 들어옴': '{count} {kind} added',
-  '{kind} {count}개 들어옴 · p.{page}': '{count} {kind} added · p.{page}',
+  'p.{page}에서 {kind} {count}개 들어옴': '{count} {kind} added on p.{page}',
 }

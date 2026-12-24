@@ -142,8 +142,6 @@ type Target =
 
 const NONE: Target = { kind: 'none' }
 let active = false
-export const isPageDragging = (): boolean => active
-
 /** 가장 가까운 카드 기준으로 놓일 자리(0 = 맨 앞 … n = 맨 뒤). 격자 밖이면 null */
 function gridIndexAt(grid: HTMLElement, x: number, y: number): number | null {
   const box = grid.getBoundingClientRect()

@@ -51,7 +51,7 @@ describe('i18n', () => {
 
   it('테마·색 이름의 한국어가 영어 화면에 남지 않는다', () => {
     setLocale('en')
-    expect(t('패널 위 글자가 읽기 어려울 수 있어요')).not.toMatch(/[가-힣]/u)
+    expect(t('패널 위 글자가 읽기 어려울 수 있습니다')).not.toMatch(/[가-힣]/u)
     expect(t('내 테마는 {max}개까지 둘 수 있습니다. 안 쓰는 테마를 지운 뒤 다시 해 주세요.', { max: 24 })).toContain('24 themes')
     const added = addHighlightColor(DEFAULT_HIGHLIGHT_COLORS, '#123456', () => 0.5)
     expect(highlightColorDisplayName(added.at(-1)!)).toBe('New color')

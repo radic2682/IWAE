@@ -25,6 +25,8 @@ export function memoFolderIconKey(path: string): string {
 export interface MemoNotesSectionProps {
   /** 모든 노트. PDF 에 속한 노트(docId 가 있고 그 PDF 가 있는 것)는 왼쪽 바의 그 PDF 줄 아래에 보이고 이 구역에는 일반 노트만 남는다 */
   readonly entries: readonly MemoNoteEntry[]
+  /** 목록을 아직 읽는 중이다(「노트가 없습니다」를 보이지 않는다) */
+  readonly loading?: boolean
   /** 문서 id → 노트를 가지는 PDF 줄의 열쇠. 모르는(지워진) PDF 면 null 이라 그 노트는 이 구역에 남는다 */
   readonly docOwner?: (docId: string) => string | null
   /** PDF 줄의 「+」·우클릭: 그 PDF 에 노트를 만든다 */
@@ -122,6 +124,7 @@ function FolderGlyph({ color }: { readonly color?: FolderColor }) {
  */
 export function MemoNotesSection({
   entries,
+  loading = false,
   openPath,
   onOpen,
   onOpenInTab,
@@ -500,7 +503,7 @@ export function MemoNotesSection({
           <FilePlus size={16} aria-hidden="true" />
         </button>
       </div>
-      {rows.length === 0 && draftFolder === null ? <p className="side-section-empty">{t('노트가 없습니다')}</p> : (
+      {rows.length === 0 && draftFolder === null ? (loading ? null : <p className="side-section-empty">{t('노트가 없습니다')}</p>) : (
         <ul
           ref={listRef}
           className={`side-tree side-memo-note-list${drag !== null ? ' side-memo-note-list-dragging' : ''}`}

@@ -324,11 +324,18 @@ describe('vault library', () => {
     await expect(readDocumentText(vault, 'big.log')).rejects.toThrow('너무 커서')
   })
 
+  /** 네이티브 read_vault_texts 를 흉내 낸다: 한도를 넘거나 글이 없는 파일은 null */
+  const fakeVaultTexts = (texts: Record<string, string>, sizes: Record<string, number> = {}, perCall = Number.POSITIVE_INFINITY) => {
+    invoke.mockImplementation(async (command: string, args: { root: string; files: { path: string; maxBytes: number }[] }) => {
+      if (command !== 'read_vault_texts') return undefined
+      return args.files.slice(0, perCall).map(({ path, maxBytes }) => ((sizes[path] ?? 10) > maxBytes ? null : texts[path] ?? null))
+    })
+  }
+  const batchCalls = () => invoke.mock.calls.filter(([command]) => command === 'read_vault_texts')
+
   it('Vault 를 열 때 미리 읽는 검색 글: Markdown 은 모두, 그 밖은 1MB 이하 500개까지', async () => {
-    fsMocks.exists.mockResolvedValue(true)
-    const sizes: Record<string, number> = { 'big.log': 5 * 1024 * 1024 }
-    fsMocks.stat.mockImplementation(async (path: string) => ({ size: sizes[path.split('/').at(-1)!] ?? 10 }))
-    fsMocks.readFile.mockImplementation(async () => new TextEncoder().encode('글'))
+    const texts = { 'a.md': '글', 'big.log': '글', 'a.txt': '글', 'b.txt': '글', 'c.html': '글' }
+    fakeVaultTexts(texts, { 'big.log': 5 * 1024 * 1024 })
     const entries = [
       { id: 'm', path: 'a.md' },
       { id: 'big', path: 'big.log' },
@@ -336,49 +343,41 @@ describe('vault library', () => {
       { id: 't2', path: 'b.txt' },
       { id: 't3', path: 'c.html' },
     ]
-    const small = await readEagerSearchTexts(vault, entries)
-    expect(small.map(([id]) => id).sort()).toEqual(['m', 't1', 't2', 't3'])
-    const limited = await readEagerSearchTexts(vault, entries, { maxBytes: 1024 * 1024, maxFiles: 2 })
-    expect(limited.map(([id]) => id).sort()).toEqual(['m', 't1', 't2'])
-    // 크기를 알 수 없거나(stat 실패) 한도를 넘으면 미리 읽기는 readFile 을 부르지 않는다
-    fsMocks.readFile.mockClear()
-    fsMocks.stat.mockRejectedValue(new Error('no stat'))
-    // stat 이 실패하면 Markdown 만 읽는다(읽은 뒤 크기 검사). 그 밖의 형식은 읽지 않는다
-    expect((await readEagerSearchTexts(vault, entries)).map(([id]) => id)).toEqual(['m'])
-    expect(fsMocks.readFile).toHaveBeenCalledTimes(1)
-    fsMocks.readFile.mockClear()
-    fsMocks.stat.mockImplementation(async () => ({ size: 21 * 1024 * 1024 }))
-    expect(await readEagerSearchTexts(vault, entries)).toEqual([])
-    expect(fsMocks.readFile).not.toHaveBeenCalled()
-    fsMocks.stat.mockImplementation(async (path: string) => ({ size: sizes[path.split('/').at(-1)!] ?? 10 }))
-    // 큰 Markdown 도 20MB 까지는 예전처럼 읽는다
-    sizes['a.md'] = 5 * 1024 * 1024
+    expect((await readEagerSearchTexts(vault, entries)).map(([id]) => id)).toEqual(['m', 't1', 't2', 't3'])
+    expect((await readEagerSearchTexts(vault, entries, { maxBytes: 1024 * 1024, maxFiles: 2 })).map(([id]) => id)).toEqual(['m', 't1', 't2'])
+    // 큰 Markdown 도 20MB 까지는 읽고, 넘으면 건너뛴다
+    fakeVaultTexts(texts, { 'a.md': 5 * 1024 * 1024 })
     expect((await readEagerSearchTexts(vault, entries)).map(([id]) => id)).toContain('m')
+    fakeVaultTexts(texts, { 'a.md': 21 * 1024 * 1024 })
+    expect((await readEagerSearchTexts(vault, entries)).map(([id]) => id)).not.toContain('m')
+  })
+
+  it('미리 읽기는 파일마다 부르지 않고 100개씩 묶는다. 답이 짧게 오면 나머지를 이어서 읽는다', async () => {
+    const entries = Array.from({ length: 250 }, (_, index) => ({ id: String(index), path: `n/${index}.md` }))
+    const texts = Object.fromEntries(entries.map((entry) => [entry.path, entry.id]))
+    invoke.mockClear()
+    fakeVaultTexts(texts)
+    expect((await readEagerSearchTexts(vault, entries)).map(([id]) => id)).toEqual(entries.map((entry) => entry.id))
+    expect(batchCalls()).toHaveLength(3)
+    fakeVaultTexts(texts, {}, 40)
+    expect(await readEagerSearchTexts(vault, entries)).toHaveLength(250)
+    // 올바르지 않은 경로는 네이티브로 보내지 않고, 부르기에 실패하면 읽은 데까지만 돌려준다
+    invoke.mockClear()
+    fakeVaultTexts(texts)
+    expect(await readEagerSearchTexts(vault, [{ id: 'x', path: '../밖.md' }])).toEqual([])
+    expect(batchCalls()).toHaveLength(0)
+    invoke.mockRejectedValue(new Error('no command'))
+    expect(await readEagerSearchTexts(vault, entries)).toEqual([])
   })
 
   it('미리 읽는 검색 글은 HTML·XML 의 태그를 빼고 보이는 글만 담는다', async () => {
-    fsMocks.exists.mockResolvedValue(true)
-    fsMocks.stat.mockResolvedValue({ size: 10 })
-    fsMocks.readFile.mockImplementation(async (path: string) => new TextEncoder().encode(
-      path.endsWith('.html') ? '<p>보이는 글</p><script>숨은코드()</script>' : '<a k="속성값"><b>마디</b></a>',
-    ))
+    fakeVaultTexts({ 'a.html': '<p>보이는 글</p><script>숨은코드()</script>', 'b.xml': '<a k="속성값"><b>마디</b></a>' })
     const records = await readEagerSearchTexts(vault, [{ id: 'h', path: 'a.html' }, { id: 'x', path: 'b.xml' }])
     const byId = Object.fromEntries(records)
     expect(byId.h).toContain('보이는 글')
     expect(byId.h).not.toContain('숨은코드')
     expect(byId.h).not.toContain('<p>')
     expect(byId.x).toBe('속성값\n마디')
-  })
-
-  it('stat 이 실패해도 Markdown 은 읽고(읽은 뒤 20MB 검사) 그 밖의 형식은 읽지 않는다', async () => {
-    fsMocks.exists.mockResolvedValue(true)
-    fsMocks.stat.mockRejectedValue(new Error('no stat'))
-    fsMocks.readFile.mockImplementation(async (path: string) => (
-      path.endsWith('huge.md') ? new Uint8Array(21 * 1024 * 1024) : new TextEncoder().encode('글')
-    ))
-    const records = await readEagerSearchTexts(vault, [{ id: 'm', path: 'a.md' }, { id: 't', path: 'a.txt' }, { id: 'h', path: 'huge.md' }])
-    expect(records.map(([id]) => id)).toEqual(['m'])
-    expect(fsMocks.readFile).not.toHaveBeenCalledWith('C:/Vault/a.txt')
   })
 
   it('데스크톱에서는 index.json을 저널 원자 쓰기로 저장한다', async () => {

@@ -37,6 +37,10 @@
 @media (prefers-reduced-motion: reduce) { .side-search-scope-option { transition: none; } }
 
 .doc-search-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
   padding: 2px 4px 8px;
   color: var(--text-strong);
   font-size: 12px;

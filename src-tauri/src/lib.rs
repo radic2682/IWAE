@@ -6,6 +6,7 @@ pub mod bibliography;
 pub mod clipboard_files;
 pub mod document_format;
 pub mod document_text;
+pub mod text_batch;
 pub mod fs_move;
 pub mod fs_scope;
 pub mod nav_guard;
@@ -97,6 +98,7 @@ pub fn run() {
             screen_capture::capture_window_png,
             screen_capture::copy_capture_to_clipboard,
             usage::app_usage,
+            text_batch::read_vault_texts,
             pdf::pdf_open,
             pdf::pdf_file_hash,
             pdf::pdf_register_known,

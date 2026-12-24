@@ -75,14 +75,6 @@ export function matchingCachedSearchPages(
   }))
 }
 
-export function matchingCachedSearchText(
-  entries: readonly SearchCacheIndexEntry[],
-  cache: VaultSearchTextCache,
-): Record<string, string> {
-  return Object.fromEntries(Object.entries(matchingCachedSearchPages(entries, cache))
-    .map(([id, pages]) => [id, pages.map(({ text }) => text).filter(Boolean).join('\n\n')]))
-}
-
 export function updateVaultSearchTextCache(
   cache: VaultSearchTextCache,
   id: string,

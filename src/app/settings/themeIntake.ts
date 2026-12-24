@@ -47,10 +47,6 @@ export function isOverThemeSection(point: { readonly x: number; readonly y: numb
   return root.elementFromPoint(point.x, point.y)?.closest('[data-theme-drop]') != null
 }
 
-export function hasThemeFile(paths: readonly string[]): boolean {
-  return paths.some((path) => isThemeFileName(path))
-}
-
 /** 경로의 파일을 읽는다(데스크톱). 못 읽으면 readError 로 */
 export async function readThemePaths(paths: readonly string[]): Promise<IncomingThemeFile[]> {
   const out: IncomingThemeFile[] = []

@@ -1,4 +1,5 @@
 import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { afterHoverScroll, dropPendingHover, watchHoverScroll } from './hoverGate'
 import { fitMenuInViewport } from '../ui/fitMenu'
 import { createPortal } from 'react-dom'
 import { CaretDown, CaretRight, CaretUp, Crosshair, DotsThree, Hash, LinkSimple, MagnifyingGlassPlus, MinusCircle, PencilSimple, Plus, Star, TextAlignLeft, TextHOne, Translate, Trash, X, XCircle } from '@phosphor-icons/react'
@@ -56,7 +57,6 @@ export type NoteFlowItem =
  * - 블록 사이에 마우스를 올리면 + (그 자리에 글 넣기), 맨 아래 빈 곳을 누르면 끝에 새 글.
  * - 글 블록 끝에서 Enter 두 번(또는 Ctrl+Enter)이면 그 아래 새 글 블록.
  * - 블록 어디든(또는 손잡이를) 잡고 끌어 차례를 바꾼다(소제목은 묶인 블록과 함께).
- * 카드마다의 자리를 onCardLayout 으로 알린다(형광펜 → 카드 선은 바깥에서 그린다).
  */
 
 /** 메뉴 항목: 같은 크기의 아이콘 칸 + 글자 */
@@ -91,7 +91,6 @@ function NoteFlowImpl({
   onRate,
   onMove,
   onJump,
-  onCardLayout,
   onRenameSection,
   onToggleSection,
   onRemoveSection,
@@ -135,7 +134,6 @@ function NoteFlowImpl({
   /** 블록(들)을 beforeKey 앞으로. 여럿이면 그 차례대로 한 번에 */
   readonly onMove: (key: string | readonly string[], beforeKey: string | null) => void
   readonly onJump: (highlight: PersistentPdfHighlight) => void
-  readonly onCardLayout: (layout: ReadonlyMap<string, { top: number; height: number }>) => void
   readonly onRenameSection?: (key: string, title: string) => void
   readonly onToggleSection?: (key: string, collapsed: boolean) => void
   /** 소제목만 지운다(묶였던 블록은 앞 묶음으로 간다) */
@@ -162,8 +160,6 @@ function NoteFlowImpl({
   readonly embedded?: boolean
 }) {
   const cardRefs = useRef(new Map<string, HTMLDivElement>())
-  const reportedRef = useRef('')
-  const reportLayoutRef = useRef<() => void>(() => undefined)
   const needle = query.trim().toLowerCase()
 
   // 블록이 생기고·지워지고·순서가 바뀌면 이웃이 새 자리로 스프링으로 미끄러지고(FLIP), 새 블록은 떠오른다.
@@ -187,17 +183,6 @@ function NoteFlowImpl({
     const draftSaved = previous.has('draft') && !tops.has('draft')
     if (!draftSaved && added.length > 0 && added.length <= 2) for (const key of added) { const element = cardRefs.current.get(key); if (element !== undefined) fadeIn(element) }
   })
-  const reportLayout = () => {
-    const layout = new Map<string, { top: number; height: number }>()
-    for (const [key, element] of cardRefs.current) layout.set(key, { top: element.offsetTop, height: element.offsetHeight })
-    const signature = [...layout].map(([key, box]) => `${key}:${box.top}:${box.height}`).join('|')
-    if (signature !== reportedRef.current) {
-      reportedRef.current = signature
-      onCardLayout(layout)
-    }
-  }
-  reportLayoutRef.current = reportLayout
-  useLayoutEffect(reportLayout)
 
   // ---------- 끌어 차례 바꾸기 ----------
   const [dragging, setDragging] = useState<{ key: string; drop: number } | null>(null)
@@ -532,31 +517,14 @@ function NoteFlowImpl({
   const live = { startBlockDrag, pickBlock, openMenu, saveHead, toggleTranslation, setMenu, setGapMenu, setHeadEdit, onEdit, onActivate, onSaveMemo, onCancelDraft, onSaveText, onToggleCollapse, onJump, onAddRef, onRemoveRef, onSetTicket, onInsertText, onToggleSection, onRenameSection }
   const liveRef = useRef(live)
   useLayoutEffect(() => { liveRef.current = live })
-  // 카드 크기가 바뀌면(글을 쓰다 줄이 늘 때 등) 다음 프레임에 카드 자리를 다시 알린다
-  const cardObserver = useRef<ResizeObserver | null>(null)
+  useEffect(watchHoverScroll, [])
   const embeddedRef = useRef(embedded)
   embeddedRef.current = embedded
   const api = useMemo<NoteFlowApi>(() => {
-    let frame = 0
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (frame !== 0) return
-      frame = requestAnimationFrame(() => {
-        frame = 0
-        reportLayoutRef.current()
-      })
-    })
-    cardObserver.current = observer
     return {
       register: (key, element) => {
-        const previous = cardRefs.current.get(key)
-        if (element === null) {
-          if (previous !== undefined) observer?.unobserve(previous)
-          cardRefs.current.delete(key)
-        } else {
-          if (previous !== undefined && previous !== element) observer?.unobserve(previous)
-          cardRefs.current.set(key, element)
-          observer?.observe(element)
-        }
+        if (element === null) cardRefs.current.delete(key)
+        else cardRefs.current.set(key, element)
       },
       startDrag: (key, event) => { if (!embeddedRef.current) liveRef.current.startBlockDrag(key)(event) },
       pick: (key, event) => liveRef.current.pickBlock(key)(event),
@@ -569,7 +537,11 @@ function NoteFlowImpl({
       highlightOf: (highlightId) => noteApiRef.current?.highlightOf?.(highlightId),
       reveal: (path, blockId, highlightId) => placementRef.current(path, blockId, highlightId),
       onEdit: (key) => liveRef.current.onEdit(key),
-      onActivate: (key) => liveRef.current.onActivate(key),
+      onActivate: (key) => {
+        dropPendingHover()
+        liveRef.current.onActivate(key)
+      },
+      onHover: (key) => afterHoverScroll(() => liveRef.current.onActivate(key)),
       onSaveMemo: (highlightId, content, ticket) => liveRef.current.onSaveMemo(highlightId, content, ticket),
       onCancelDraft: () => liveRef.current.onCancelDraft(),
       onSaveText: (key, content) => liveRef.current.onSaveText(key, content),
@@ -583,7 +555,6 @@ function NoteFlowImpl({
       onRenameSection: (key, title) => liveRef.current.onRenameSection?.(key, title),
     }
   }, [noteApiRef])
-  useEffect(() => () => cardObserver.current?.disconnect(), [])
 
   return (
     <>
@@ -864,6 +835,8 @@ interface NoteFlowApi {
   readonly reveal: (path: string, blockId: string, highlightId: string) => void
   readonly onEdit: (key: string | null) => void
   readonly onActivate: (key: string | null) => void
+  /** 포인터가 카드에 들어오거나 나갔다. 스크롤 중이면 멈춘 뒤에 알린다 */
+  readonly onHover: (key: string | null) => void
   readonly onSaveMemo: (highlightId: string, content: MemoContent, ticket?: MemoTicket) => void
   readonly onCancelDraft: () => void
   readonly onSaveText: (key: string, content: MemoContent) => void
@@ -1398,9 +1371,9 @@ const NoteMemoRow = memo(function NoteMemoRow({
       onPointerDown={headEditField !== null ? undefined : (event) => api.startDrag(item.key, event)}
       onClickCapture={(event) => api.pick(item.key, event)}
       // 메뉴 항목을 막 고른 자리면 진입을 비켜 가되, 포인터가 진짜 움직이면 그때 켠다(menuGuard)
-      onPointerEnter={() => { if (menuGuardActive()) enterSwallowed.current = true; else api.onActivate(item.key) }}
-      onPointerMove={() => { if (enterSwallowed.current && !menuGuardActive()) { enterSwallowed.current = false; api.onActivate(item.key) } }}
-      onPointerLeave={() => { enterSwallowed.current = false; api.onActivate(null) }}
+      onPointerEnter={() => { if (menuGuardActive()) enterSwallowed.current = true; else api.onHover(item.key) }}
+      onPointerMove={() => { if (enterSwallowed.current && !menuGuardActive()) { enterSwallowed.current = false; api.onHover(item.key) } }}
+      onPointerLeave={() => { enterSwallowed.current = false; api.onHover(null) }}
       onContextMenu={(event) => api.contextMenu(item.key, event)}
     >
       {/* 늘 같은 차례: ID·제목 → 내 글 → 원문(출처) */}
