@@ -1,3 +1,5 @@
+import { isOpenableDocumentPath } from './documentFormat'
+
 /** 주소의 퍼센트 부호를 푼다. 깨진 부호(`50%`)가 있으면 던지지 않고 받은 그대로 */
 export function safeDecodeURI(text: string): string {
   try {
@@ -19,6 +21,22 @@ export function parseFileLink(url: string): { readonly path: string; readonly fr
   // 드라이브 글자가 없으면 맨 앞 슬래시는 절대 경로의 것이다(file:///Users/me/a.pdf)
   const path = safeDecodeURI(/^[a-z]:/iu.test(stripped) ? stripped : `/${stripped}`)
   return { path, fragment }
+}
+
+/**
+ * `file:` 주소가 열린 Vault 안의 문서를 가리키면 그 상대 경로. 아니면 null.
+ * 주소는 PDF 를 만든 사람이 적은 것이라, `..` 같은 조각이 하나라도 있으면 거절한다.
+ */
+export function vaultFileTarget(url: string, vaultRoot: string | undefined): { readonly relative: string; readonly fragment: string } | null {
+  if (vaultRoot === undefined || !/^file:/iu.test(url)) return null
+  const link = parseFileLink(url)
+  const absolute = link.path.replaceAll('\\', '/').normalize('NFC')
+  const prefix = `${vaultRoot.replaceAll('\\', '/').replace(/\/+$/u, '')}/`.normalize('NFC')
+  if (absolute.slice(0, prefix.length).toLocaleLowerCase() !== prefix.toLocaleLowerCase()) return null
+  const relative = absolute.slice(prefix.length)
+  // 빈 조각, 점이나 빈칸으로 끝나는 조각(`.`, `..`, Windows 가 잘라 읽는 이름), 드라이브·대체 스트림 표시
+  const unsafe = relative.split('/').some((part) => part === '' || /[. ]$/u.test(part) || part.includes(':') || /\p{Cc}/u.test(part))
+  return unsafe || !isOpenableDocumentPath(relative) ? null : { relative, fragment: link.fragment }
 }
 
 /** `#page=3` 의 조각에서 쪽(1 부터). 없으면 null */

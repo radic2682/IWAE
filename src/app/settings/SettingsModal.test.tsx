@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { ConfirmDialog } from '../ConfirmDialog'
+import { ContextMenu } from '../../ui/ContextMenu'
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
@@ -98,4 +100,33 @@ describe('SettingsModal', () => {
       document.removeEventListener('keydown', early)
     }
   })
+
+  it('설정 창을 닫은 Esc 는 받았다고 표시해 뒤의 그리기 도구까지 끄지 않는다', () => {
+    render(<SettingsModal open onClose={vi.fn()}><button type="button">안</button></SettingsModal>)
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false)
+  })
+
+  it('안에서 연 메뉴·확인 창의 Esc 는 그것만 닫고 설정 창은 남는다', () => {
+    const onClose = vi.fn()
+    function Host() {
+      const [layer, setLayer] = useState<'menu' | 'confirm' | null>('menu')
+      return <SettingsModal open onClose={onClose}>
+        <button type="button" onClick={() => setLayer('confirm')}>확인 창 열기</button>
+        {layer === 'menu' ? <ContextMenu x={0} y={0} label="테마 메뉴" entries={[]} onClose={() => setLayer(null)} /> : null}
+        {layer === 'confirm' ? <ConfirmDialog title="지울까요?" confirmLabel="지우기" onConfirm={() => undefined} onCancel={() => setLayer(null)} /> : null}
+      </SettingsModal>
+    }
+    render(<Host />)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '확인 창 열기' }))
+    // 초점이 창 밖에 있어도
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
 })

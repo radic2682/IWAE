@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_HIGHLIGHT_COLORS, MAX_HIGHLIGHT_COLORS } from '../../core/highlightColors'
 import { getAppPrefs, parseAppPrefs, setAppPref } from '../appPrefs'
 import { HighlightColorSettings } from './HighlightColorSettings'
@@ -118,4 +118,30 @@ describe('형광펜 색 → <style id="iwae-highlight-colors">', () => {
     expect(getAppPrefs().highlightColors.map(({ id }) => id)).toEqual(['c_remote'])
     expect(getRuntimeSheetCss(HIGHLIGHT_STYLE_ID)).toContain('[data-hl="c_remote"]')
   })
+
+  it('지우기 확인은 취소에 초점이 가고 Esc 로 확인만 닫는다', () => {
+    setHighlightColorUsage(new Map([['yellow', 2]]))
+    const behind = vi.fn()
+    document.addEventListener('keydown', behind)
+    render(<HighlightColorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: '노랑 지우기' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '취소' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    document.removeEventListener('keydown', behind)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(behind).not.toHaveBeenCalled()
+    expect(ids()).toContain('yellow')
+  })
+
+  it('화살표로 순서를 바꾼 뒤에도 같은 색 손잡이에 초점이 남는다', async () => {
+    render(<HighlightColorSettings />)
+    const grip = screen.getByRole('button', { name: /^노랑 순서 바꾸기/ })
+    grip.focus()
+    fireEvent.keyDown(grip, { key: 'ArrowDown' })
+    grip.blur()
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))))
+    expect(ids()[1]).toBe('yellow')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^노랑 순서 바꾸기/ }))
+  })
+
 })

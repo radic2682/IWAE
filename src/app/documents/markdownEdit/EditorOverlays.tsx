@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { createPortal } from 'react-dom'
 import { getMarkRange, type Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import type { Transaction } from '@tiptap/pm/state'
 import {
   ArrowSquareOut, CaretDown, Code, CodeBlock, Image as ImageIcon, Link as LinkIcon, LinkBreak, ListBullets, ListChecks, ListNumbers, Minus, PencilSimple, Plus, Quotes,
   Table as TableIcon, TextB, TextHOne, TextHThree, TextHTwo, TextItalic, TextStrikethrough, TextT, Trash,
@@ -9,7 +10,7 @@ import {
 import { t } from '../../../i18n'
 import { isOutside, useFloat, type Box } from './floating'
 import { externalUrlOf, openMarkdownLink } from './linkOpen'
-import { applySlashItem, filterSlashItems, slashQueryAt, type SlashId, type SlashItem } from './slash'
+import { applySlashItem, filterSlashItems, PLUS_SLASH_META, slashQueryAt, type PlusSlash, type SlashId, type SlashItem } from './slash'
 
 /**
  * 편집 칸 위에 뜨는 것들: 슬래시 메뉴 · 고른 글 위의 서식 줄 · 링크 안내 · 표 도구줄.
@@ -259,6 +260,21 @@ export function EditorOverlays({ editor, hostRef, path, keys, onLinkEdit, onPick
   const [active, setActive] = useState(0)
   const dismissed = useRef<{ slash: number | null; bubble: string | null; link: string | null }>({ slash: null, bubble: null, link: null })
 
+  // 「+」 가 친 / 의 자리(손으로 친 / 와 가른다)
+  const plusSlash = useRef<PlusSlash | null>(null)
+  useEffect(() => {
+    const follow = ({ transaction }: { transaction: Transaction }) => {
+      const typed = transaction.getMeta(PLUS_SLASH_META) as PlusSlash | undefined
+      if (typed !== undefined) { plusSlash.current = typed; return }
+      const current = plusSlash.current
+      if (current === null || !transaction.docChanged) return
+      const moved = transaction.mapping.mapResult(current.from, 1)
+      plusSlash.current = moved.deletedAfter ? null : { ...current, from: moved.pos }
+    }
+    editor.on('transaction', follow)
+    return () => { editor.off('transaction', follow) }
+  }, [editor])
+
   useEffect(() => {
     editor.on('transaction', bump)
     editor.on('focus', bump)
@@ -329,7 +345,18 @@ export function EditorOverlays({ editor, hostRef, path, keys, onLinkEdit, onPick
         if (item !== undefined) applySlashItem(editor, item, slash, onPickImage)
         return true
       }
-      if (event.key === 'Escape') { dismissed.current.slash = slash.from; bump(); return true }
+      if (event.key === 'Escape') {
+        dismissed.current.slash = slash.from
+        const typed = plusSlash.current
+        if (typed?.from === slash.from) {
+          // 「+」 가 친 것은 거둔다. 새로 넣은 문단이 비게 되면 문단째
+          const $from = editor.state.doc.resolve(slash.from)
+          const whole = typed.added && $from.parent.textContent === '/'
+          editor.commands.deleteRange(whole ? { from: $from.before(), to: $from.after() } : { from: slash.from, to: slash.from + 1 })
+        }
+        bump()
+        return true
+      }
       return false
     }
     if (event.key === 'Escape') {

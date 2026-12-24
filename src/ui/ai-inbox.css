@@ -1,8 +1,12 @@
 /* AI 가 보낸 위치 카드(오른쪽 아래 알림 줄기 안), AI 알약과 변경 목록 */
 .ai-inbox {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 8px;
   width: 100%;
+  /* 낮은 창: 알림 줄기 높이 안에서 줄어들어 카드를 스크롤한다(창 밖으로 넘치지 않게) */
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .ai-inbox-card {

@@ -173,3 +173,21 @@ describe('안내 글(placeholder)', () => {
     expect(placeholders(host).filter((text) => text !== '')).toEqual(['제목 2', '제목 3'])
   })
 })
+
+describe('HTML 블록 원문 칸', () => {
+  it('Esc 는 버린다(지우면서 오는 blur 가 반영하지 않는다)', () => {
+    const source = '<div>원래</div>\n'
+    const opened = openForEditing(source)
+    const element = document.body.appendChild(document.createElement('div'))
+    editor = new Editor({ element, extensions: markdownEditExtensions(), content: opened.doc })
+    element.querySelector('.md-html-block')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const area = element.querySelector('textarea')!
+    area.value = '<div>바뀜</div>'
+    // 브라우저는 초점이 있는 요소를 지울 때 blur 를 먼저 보낸다(jsdom 은 안 보낸다)
+    const remove = area.remove.bind(area)
+    area.remove = () => { area.dispatchEvent(new FocusEvent('blur')); remove() }
+    area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(composeMarkdown(opened.front, editor.getJSON() as DocNode, opened.eol)).toBe(source)
+    element.remove()
+  })
+})

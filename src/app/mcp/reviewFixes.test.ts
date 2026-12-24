@@ -52,6 +52,7 @@ describe('AI 변경 되돌리기', () => {
         return true
       },
       update: () => undefined,
+      restore: () => undefined,
       remove: (docId: string, id: string) => { live = { ...live, [docId]: live[docId]!.filter((item) => item.id !== id) } },
     }
     await env.call('source_add', { doc_id: 'd1', sources: [{ target: 'https://example.com/a' }] })

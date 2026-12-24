@@ -260,6 +260,56 @@ describe('VaultFileSync request order', () => {
   })
 })
 
+describe('쓰지 못한 저장', () => {
+  const failing = () => {
+    const base = world()
+    const fail = { count: 0 }
+    const sync = new VaultFileSync({
+      readText: async (path) => base.disk.get(path) ?? null,
+      atomicWrite: async (path, contents) => {
+        if (fail.count > 0) { fail.count -= 1; throw new Error('disk full') }
+        base.disk.set(path, contents)
+        return contents
+      },
+      sha256: async (text) => text,
+      broadcast: () => undefined,
+      isConflict: () => false,
+    }, 'main')
+    base.disk.set(PATH, codec.serialize([{ id: 'a' }]))
+    return { disk: base.disk, fail, main: replica(sync, [{ id: 'a' }]) }
+  }
+
+  it('다시 저장하면 못 쓴 변경까지 함께 쓴다(밖에서 지운 것으로 읽지 않는다)', async () => {
+    const { disk, fail, main } = failing()
+    fail.count = 1
+    await expect(main.save([{ id: 'a' }, { id: 'b' }])).rejects.toThrow('disk full')
+    await main.save([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    expect(onDisk(disk)).toEqual(['a', 'b', 'c'])
+    expect(ids(main.state.items)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('같은 내용을 그대로 다시 써도 남는다', async () => {
+    const { disk, fail, main } = failing()
+    fail.count = 1
+    await expect(main.save([{ id: 'a' }, { id: 'b' }])).rejects.toThrow('disk full')
+    await main.save([{ id: 'a' }, { id: 'b' }])
+    expect(onDisk(disk)).toEqual(['a', 'b'])
+  })
+
+  it('앞의 저장이 실패하기 전에 줄에 선 다음 저장도 잃지 않는다', async () => {
+    const { disk, fail, main } = failing()
+    fail.count = 2
+    const results = await Promise.allSettled([
+      main.save([{ id: 'a' }, { id: 'b' }]),
+      main.save([{ id: 'a' }, { id: 'b' }, { id: 'c' }]),
+      main.save([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]),
+    ])
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected', 'fulfilled'])
+    expect(onDisk(disk)).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(main.state.items)).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
 describe('isMergeableVaultPath', () => {
   it('merges vault metadata json and memo notes but not the session or journals', () => {
     expect(isMergeableVaultPath('C:\\vault', 'C:\\vault\\.iwae\\highlights.json')).toBe(true)

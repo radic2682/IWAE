@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { EMPTY_HISTORY, goBack, goForward, pushLocation, type NavHistory, type NavLocation } from '../../core/navigationHistory'
+import { EMPTY_HISTORY, goBack, goForward, pushLocation, recordLocation, type NavHistory, type NavLocation } from '../../core/navigationHistory'
 
 interface NavigationHistoryOptions {
   /** 지금 보고 있는 자리. 열린 PDF 가 없으면 null */
@@ -32,6 +32,9 @@ export function useNavigationHistory({ current, navigate, exists = () => true }:
     navigate(to)
   }, [commit, current, navigate])
 
+  /** 이동은 부르는 쪽이 한다: 떠나는 자리만 남긴다 */
+  const record = useCallback((from: NavLocation) => commit(recordLocation(historyRef.current, from)), [commit])
+
   const back = useCallback(() => {
     const here = current()
     if (here === null) return
@@ -50,6 +53,7 @@ export function useNavigationHistory({ current, navigate, exists = () => true }:
 
   return {
     jump,
+    record,
     back,
     forward,
     canBack: history.past.some(exists),

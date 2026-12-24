@@ -44,6 +44,18 @@ describe('PdfOverlayLayer', () => {
     expect(view.queryByRole('textbox', { name: '글 상자' })).toBeNull()
   })
 
+  it('쪽 오른쪽 끝 가까이에 만든 글 상자는 쪽 안으로 당긴다', () => {
+    const { view, layer, onAdd } = mount()
+    fireEvent.pointerDown(layer, { button: 0, clientX: 600, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 600, clientY: 200, pointerId: 1 })
+    const editor = view.getByRole('textbox', { name: '글 상자' })
+    editor.innerText = '긴 글'
+    fireEvent.input(editor)
+    fireEvent.pointerDown(layer, { button: 0, clientX: 300, clientY: 500, pointerId: 2 })
+    const box = onAdd.mock.calls[0]![0] as { x: number; w: number }
+    expect(box.x + box.w).toBe(612)
+  })
+
   it('글 상자 도구로 끌면 그 너비의 상자를 만든다', () => {
     const { view, layer, onAdd } = mount()
     fireEvent.pointerDown(layer, { button: 0, clientX: 100, clientY: 200, pointerId: 1 })

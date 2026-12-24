@@ -5,6 +5,9 @@
  * splitLayout.ts 와 같은 이유로 이 파일만 따로 둔다.
  */
 
+/** 쪽과 쪽 사이(px). 배율 셈(DocumentView)도 같이 쓴다 */
+export const PAGE_GAP = 6
+
 export interface PageBox {
   readonly top: number
   readonly height: number

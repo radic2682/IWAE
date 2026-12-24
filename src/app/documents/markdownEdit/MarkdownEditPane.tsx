@@ -7,6 +7,7 @@ import { type MarkdownThemeId } from '../../../core/markdownTheme'
 import { type EditSessionState, type MarkdownEditSession } from '../../../core/markdownEditSession'
 import { markdownAbsolutePath, readMarkdownDisk } from '../../../bridge/markdownFile'
 import { saveMarkdownImage } from '../../../bridge/markdownImages'
+import { PDF_IMAGE_DROP_EVENT, type PdfImageDropDetail } from '../../../pdf/pdfImageInput'
 import { FormatBar, FormatButton, FormatMenuButton, type FormatMenuItem } from '../../../ui/format/FormatBar'
 import type { SelectOption } from '../../../ui/Select'
 import { t } from '../../../i18n'
@@ -178,7 +179,6 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
   const onReady = useCallback((handle: EditorHandle | null) => { handleRef.current = handle }, [])
   const onState = useCallback((next: FormatState) => setFormat((current) => (sameState(current, next) ? current : next)), [])
   const onEdit = useCallback((getText: () => string) => session.edit(getText), [session])
-  const onSave = useCallback(() => { void session.saveNow() }, [session])
 
   const [linkPrompt, setLinkPrompt] = useState<string | null>(null)
   const linkInputRef = useRef<HTMLInputElement | null>(null)
@@ -205,6 +205,26 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
       }
     }
   }, [absolutePath])
+  // 탐색기에서 끌어 놓은 그림 파일(앱이 놓은 점 아래의 이 칸에 알려 준다): 놓은 자리에 붙여 넣기처럼 넣는다
+  useEffect(() => {
+    const element = paneRef.current
+    if (element === null) return undefined
+    const onDropPaths = (event: Event) => {
+      const detail = (event as CustomEvent<PdfImageDropDetail>).detail
+      void (async () => {
+        try {
+          const { readFile } = await import('@tauri-apps/plugin-fs')
+          const files = await Promise.all(detail.paths.map(async (dropped) => new File([await readFile(dropped) as BlobPart], dropped.split(/[\\/]/u).pop() ?? 'image')))
+          handleRef.current?.placeCaret(detail.point.x, detail.point.y)
+          await insertImageFiles(files)
+        } catch {
+          announceAction(t('그림을 저장하지 못했습니다'))
+        }
+      })()
+    }
+    element.addEventListener(PDF_IMAGE_DROP_EVENT, onDropPaths)
+    return () => element.removeEventListener(PDF_IMAGE_DROP_EVENT, onDropPaths)
+  }, [insertImageFiles])
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const pickImage = useCallback(() => { imageInputRef.current?.click() }, [])
   // 글자 수 · 단어 수(편집 화면에서만)
@@ -277,12 +297,17 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
     </div>
   )
 
-  const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  // 버블 단계에서 멈춘다: 캡처에서 멈추면 안쪽 편집기 · 글 칸까지 키가 가지 않는다
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
     // 저장(Ctrl+S)과 링크(Ctrl+K)는 이 칸이 받는다: 앱의 같은 단축키(명령 팔레트)로 넘어가지 않게
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (letterKeyOf(event) === 's' || letterKeyOf(event) === 'k')) event.stopPropagation()
+    const key = letterKeyOf(event)
+    if (key === 's' || key === 'k') event.stopPropagation()
+    // 저장은 여기서 한다: 웹뷰 단축키 막이(nativeKeyGuard)가 먼저 preventDefault 한 키를 ProseMirror 는 처리하지 않는다
+    if (key === 's') { event.preventDefault(); void session.saveNow() }
   }
 
-  const common = { autoFocus, onEdit, onState, onReady, onImageFiles: (files: readonly File[]) => { void insertImageFiles(files) }, onSave, onLinkKey: openLink, onPickImage: pickImage, onStats: setStats, onSectionsChange, sectionRequest }
+  const common = { autoFocus, onEdit, onState, onReady, onImageFiles: (files: readonly File[]) => { void insertImageFiles(files) }, onLinkKey: openLink, onPickImage: pickImage, onStats: setStats, onSectionsChange, sectionRequest }
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const key = `${mode}:${state.revision}`
   const body = mode === 'wysiwyg'
@@ -292,7 +317,7 @@ function ReadyPane({ session, absolutePath, path, vaultRoot, title, theme, zoom,
       : <MarkdownSplit key={key} source={{ seed, zoom, ...common }} preview={{ path, vaultRoot, theme, zoom, title, zoomPointerRef }} />
 
   return (
-    <div ref={paneRef} className="md-edit-pane" data-md-edit-pane={path} data-mode={mode} style={markdownThemeVars(theme, zoom)} onKeyDownCapture={onKeyDownCapture}>
+    <div ref={paneRef} className="md-edit-pane" data-md-edit-pane={path} data-mode={mode} style={markdownThemeVars(theme, zoom)} onKeyDown={onKeyDown}>
       {strip}
       {linkPrompt === null ? null : (
         <form

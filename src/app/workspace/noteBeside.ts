@@ -110,14 +110,22 @@ const isNoteTab = (tab: Tab | null): boolean => tab !== null && tab.kind === 'me
  * 열린 탭은 하나도 닫지 않는다.
  */
 export function placeNoteTab(input: PlaceNoteInput): PlaceNoteOutcome {
-  const { panes, layout, anchor, tab, preview = false } = input
+  const { layout, anchor, tab, preview = false } = input
+  let panes = input.panes
   const visible = leaves(layout)
   const withTab = (state: TabsState, target: Tab) => (preview ? openPreviewTab(state, target) : openTab(state, target))
 
   // 1. 이미 보이는 창에 탭으로 있다
   // 여러 칸이 같은 탭을 갖고 있으면 가장 최근에 만진 칸에서 활성화한다(두 칸을 한꺼번에 바꾸지 않는다)
   // 이미 그 탭을 보이는 칸이 있으면 그 칸이 먼저다(배경 탭으로만 가진 칸을 바꾸면 다른 칸에 보이는 노트를 이 칸에도 끌어오게 된다 — 노트 사이 옮기기 뒤 원래 칸이 받는 노트로 바뀌던 것)
-  const holders = byRecency(visible, input.mru).filter((pane) => tabsOf(panes, pane).tabs.some((candidate) => candidate.id === tab.id))
+  let holders = byRecency(visible, input.mru).filter((pane) => tabsOf(panes, pane).tabs.some((candidate) => candidate.id === tab.id))
+  // 문서를 보는 anchor 가 노트를 뒤 탭으로만 가졌으면 「옆에」 여는 것이다: 그 탭은 거기서 빼고 옆에 놓는다(활성화하면 문서가 가려진다)
+  const front = activeTab(tabsOf(panes, anchor))
+  if (input.inCurrentPane !== true && holders.length === 1 && holders[0] === anchor && front !== null && front.id !== tab.id && front.kind !== tab.kind) {
+    const state = tabsOf(panes, anchor)
+    panes = { ...panes, [anchor]: { tabs: state.tabs.filter((candidate) => candidate.id !== tab.id), activeId: state.activeId } }
+    holders = []
+  }
   const holder = holders.find((pane) => tabsOf(panes, pane).activeId === tab.id) ?? holders[0]
   if (holder !== undefined) {
     const held = tabsOf(panes, holder)

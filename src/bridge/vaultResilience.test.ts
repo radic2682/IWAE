@@ -20,7 +20,7 @@ import {
   listVaultTree,
   readLibrary,
   readPdfBookmarks,
-  readPdfHighlights,
+  readPdfHighlights, readTranslationCache, writeTranslationCache,
   readPdfOverlays,
   readVaultIndex,
   readVaultMetadata,
@@ -166,6 +166,17 @@ describe('vault files: unknown data in highlights, bookmarks and overlays is not
     await expect(readPdfHighlights(vault)).resolves.toHaveLength(1)
     await writePdfHighlights(vault, [])
     expect(writtenTo('highlights.json')).toEqual([])
+  })
+
+  it('translations.json: a newer version is not overwritten', async () => {
+    const seen: VaultFileNotice[] = []
+    setVaultFileNoticeHandler((notice) => seen.push(notice))
+    disk({ 'translations.json': JSON.stringify({ version: 99, entries: [], mine: 1 }) })
+    await readTranslationCache(vault)
+    await writeTranslationCache(vault, [])
+    setVaultFileNoticeHandler(() => undefined)
+    expect(seen).toEqual([{ kind: 'newer', name: 'translations.json' }])
+    expect(writtenTo('translations.json')).toEqual([])
   })
 
   it('bookmarks: one bad bookmark does not hide the rest and is written back; unknown fields survive', async () => {

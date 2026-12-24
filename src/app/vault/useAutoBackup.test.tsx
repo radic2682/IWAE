@@ -11,6 +11,7 @@ vi.mock('../../bridge/vaultBackup', () => ({
 }))
 vi.mock('../actionFeedback', () => ({ announceAction: vi.fn() }))
 
+import { backupAuto } from '../../bridge/vaultBackup'
 import { useAutoBackup } from './useAutoBackup'
 import { announceAction } from '../actionFeedback'
 
@@ -30,6 +31,14 @@ describe('useAutoBackup', () => {
     // A 의 기록은 A 에 남는다
     expect(readAutoBackup('C:/VaultA').lastAt).not.toBeNull()
     expect(readAutoBackup('C:/VaultB').lastAt).toBeNull()
+  })
+
+  it('다른 백업이 도는 중에 직접 누르면 그렇다고 알린다', async () => {
+    writeAutoBackup('C:/VaultA', { ...DEFAULT_AUTO_BACKUP, folder: 'D:/backupA' })
+    vi.mocked(backupAuto).mockRejectedValueOnce(new Error('다른 백업이 진행 중입니다'))
+    const { result } = renderHook(() => useAutoBackup('C:/VaultA'))
+    await act(async () => { await result.current.runNow() })
+    expect(announceAction).toHaveBeenLastCalledWith(expect.stringContaining('다른 백업이나 복원이 진행 중'))
   })
 
   it('빠진 파일이 있으면 알린다', async () => {

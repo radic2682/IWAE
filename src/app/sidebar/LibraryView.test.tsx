@@ -209,3 +209,11 @@ describe('LibraryView — 열 감추기와 카드 보기', () => {
     expect(screen.getByRole('grid')).toBeTruthy()
   })
 })
+
+describe('LibraryView 저자 칸', () => {
+  it('고칠 때는 줄인 표시가 아니라 저자 전체가 들어 있다', () => {
+    setup({ bibliography: { d1: { authors: ['홍길동', '이몽룡', '성춘향'], source: 'manual', updatedAt: 'x' } }, onUpdateBibliography: vi.fn() })
+    fireEvent.doubleClick(screen.getByText('홍길동 외 2명'))
+    expect(screen.getByDisplayValue('홍길동; 이몽룡; 성춘향')).toBeTruthy()
+  })
+})

@@ -49,7 +49,8 @@ pub struct RecoveryRecord {
     pub backup_path: Option<String>,
     pub stage: String,
     pub created_at: u64,
-    #[serde(skip)]
+    // 저널 파일에서 읽지는 않지만(파일 경로로 채운다) 화면에는 보낸다: 복구 단추가 이 값으로 저널을 가리킨다
+    #[serde(skip_deserializing)]
     pub journal_path: String,
 }
 

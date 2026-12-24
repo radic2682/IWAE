@@ -7,6 +7,7 @@ import { MARKDOWN_EXCERPT_DRAG_MIME, parseMarkdownExcerptDrag } from '../../core
 import { createPersistentMarkdownHighlight } from '../../core/markdownHighlight'
 import { markdownSourceHash } from '../../core/markdownCapture'
 import { imageExtensionOf, MarkdownPane } from './MarkdownPane'
+import { MARKDOWN_JUMP_EVENT, markdownScrollTop } from '../../core/markdownNavigation'
 
 // 「노트로 끌기」는 캔버스가 켜졌을 때만 있다: 그 길의 시험은 켠 채로 본다
 vi.mock('../../core/features', async (original) => ({ ...await original<typeof import('../../core/features')>(), CANVAS_ENABLED: true }))
@@ -537,5 +538,79 @@ describe('MarkdownPane: 바깥을 눌렀을 때의 선택', () => {
     fireEvent.pointerDown(document.body)
     expect(window.getSelection()?.toString()).toBe('')
     editor.remove()
+  })
+})
+
+describe('MarkdownPane: 뒤로·앞으로 자리', () => {
+  it('#제목 링크를 누르면 떠나는 자리를 알리고, 되돌리기 요청의 자리로 굴린다', () => {
+    const jumps = vi.fn()
+    const listener = (event: Event) => jumps((event as CustomEvent).detail)
+    window.addEventListener(MARKDOWN_JUMP_EVENT, listener)
+    vi.stubGlobal('CSS', { escape: (value: string) => value })
+    try {
+      const source = '[가기](#end)\n\n# End'
+      const { container, rerender } = render(<MarkdownPane title="a" path="a.md" source={source} />)
+      const article = container.querySelector('article')!
+      Object.assign(article.querySelector('h1')!, { id: 'end', scrollIntoView: vi.fn() })
+      article.scrollTop = 120
+      expect(markdownScrollTop('a.md')).toBe(120)
+      fireEvent.click(screen.getByRole('link', { name: '가기' }))
+      expect(jumps).toHaveBeenCalledWith({ path: 'a.md', top: 120 })
+      rerender(<MarkdownPane title="a" path="a.md" source={source} jumpRequest={{ kind: 'markdown', path: 'a.md', startOffset: 0, endOffset: 0, quote: '', top: 40 }} />)
+      expect(article.scrollTop).toBe(40)
+    } finally {
+      window.removeEventListener(MARKDOWN_JUMP_EVENT, listener)
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('MarkdownPane: 그림이 늦게 실려도 읽던 자리', () => {
+  it('그림이 실리면 저장한 비율로 다시 맞추고, 손대면 그만둔다', () => {
+    window.localStorage.setItem('iwae:md-position:v1', JSON.stringify({ 'img.md': 0.5 }))
+    let height = 1100
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 100 })
+    try {
+      const { container } = render(<MarkdownPane title="img" path="img.md" source={'![a](a.png)\n\n글'} />)
+      const article = container.querySelector('article')!
+      expect(article.scrollTop).toBe(500)
+      height = 2100
+      fireEvent.load(article.querySelector('p')!)
+      expect(article.scrollTop).toBe(1000)
+      fireEvent.wheel(article)
+      height = 3100
+      fireEvent.load(article.querySelector('p')!)
+      expect(article.scrollTop).toBe(1000)
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight')
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight')
+      window.localStorage.removeItem('iwae:md-position:v1')
+    }
+  })
+})
+
+describe('MarkdownPane: 그림이 늦게 실려도 읽던 자리', () => {
+  it('그림이 실리면 저장한 비율로 다시 맞추고, 손대면 그만둔다', () => {
+    window.localStorage.setItem('iwae:md-position:v1', JSON.stringify({ 'img.md': 0.5 }))
+    let height = 1100
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 100 })
+    try {
+      const { container } = render(<MarkdownPane title="img" path="img.md" source={'![a](a.png)\n\n글'} />)
+      const article = container.querySelector('article')!
+      expect(article.scrollTop).toBe(500)
+      height = 2100
+      fireEvent.load(article.querySelector('p')!)
+      expect(article.scrollTop).toBe(1000)
+      fireEvent.wheel(article)
+      height = 3100
+      fireEvent.load(article.querySelector('p')!)
+      expect(article.scrollTop).toBe(1000)
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight')
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight')
+      window.localStorage.removeItem('iwae:md-position:v1')
+    }
   })
 })

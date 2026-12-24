@@ -284,12 +284,14 @@ export interface DeleteFolderDialogProps {
   readonly folderCount: number
   /** 함께 옮겨지는 문서 이름들(많으면 앞쪽만 보인다) */
   readonly documentNames?: readonly string[]
+  /** 목록에 문서로 보이지 않지만 함께 옮겨지는 파일 수 */
+  readonly otherFileCount?: number
   readonly onConfirm: () => Promise<void>
   readonly onClose: () => void
 }
 
 /** 폴더 삭제 확인. 지우지 않고 Vault 휴지통으로 옮긴다는 것을 분명히 말한다 */
-export function DeleteFolderDialog({ name, path, documentCount, folderCount, documentNames = [], onConfirm, onClose }: DeleteFolderDialogProps) {
+export function DeleteFolderDialog({ name, path, documentCount, folderCount, documentNames = [], otherFileCount = 0, onConfirm, onClose }: DeleteFolderDialogProps) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -310,6 +312,7 @@ export function DeleteFolderDialog({ name, path, documentCount, folderCount, doc
   const contents = [
     documentCount > 0 ? t('문서 {count}개', { count: documentCount }) : null,
     folderCount > 0 ? t('하위 폴더 {count}개', { count: folderCount }) : null,
+    otherFileCount > 0 ? t('그 밖의 파일 {count}개', { count: otherFileCount }) : null,
   ].filter(Boolean).join(', ')
   return (
     <DialogFrame

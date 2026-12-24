@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { restoreDocumentStyles } from '../../runtimeStyle'
 import { blockedImagePlaceholder, placeholderImages } from '../../../core/flowRender'
 import { renderMarkdownWithLines } from '../../../core/markdown'
 import { type MarkdownThemeId } from '../../../core/markdownTheme'
@@ -37,6 +38,7 @@ export function MarkdownPreview({ text, path, vaultRoot, theme, zoom, title, art
   }, [text])
   const html = useMemo(() => placeholderImages(renderMarkdownWithLines(shown)), [shown])
   const headings = useDomHeadings(articleRef, zoom)
+  useLayoutEffect(() => { if (articleRef.current !== null) restoreDocumentStyles(articleRef.current) }, [html, articleRef])
   const resolve = useMemo(() => makeImageResolver(path, vaultRoot), [path, vaultRoot])
   useEffect(() => {
     const article = articleRef.current

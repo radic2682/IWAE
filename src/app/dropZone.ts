@@ -26,7 +26,8 @@ export type DropZone =
 export function dropZoneAt(point: DropPoint | undefined, root: Document = document): DropZone {
   const element = point === undefined ? null : root.elementFromPoint(point.x, point.y)
   if (element === null) return { kind: 'vault', folderPath: null }
-  if (element.closest('.sidebar, .sidebar-inner') !== null) {
+  // 펼친 라이브러리의 표(.library-host)는 왼쪽 바 밖에 있다
+  if (element.closest('.sidebar, .sidebar-inner, .library-host') !== null) {
     // 펼친 라이브러리: 폴더 줄, 또는 폴더를 보고 있는 표
     const library = element.closest<HTMLElement>('[data-library-folder], [data-drop-folder]')
     if (library !== null) return { kind: 'vault', folderPath: library.dataset.libraryFolder ?? library.dataset.dropFolder ?? '' }

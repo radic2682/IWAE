@@ -472,7 +472,7 @@ export function LibraryView({
     setStatus(t('연도를 고쳤습니다.'))
   }
   /** 고칠 수 있는 칸이면 편집기를, 아니면 값을 그린다. 두 번 누르면 편집을 시작한다 */
-  const editableCell = (item: LibraryItem, column: EditableColumn, text: string, className: string | undefined, extra?: ReactNode) => {
+  const editableCell = (item: LibraryItem, column: EditableColumn, text: string, className: string | undefined, extra?: ReactNode, editText = text) => {
     const active = editing?.id === item.id && editing.column === column
     const editable = canEdit(item, column)
     const label = column === 'name' ? '이름' : column === 'author' ? '저자' : '연도'
@@ -488,7 +488,7 @@ export function LibraryView({
       >
         {active ? (
           <CellEditor
-            initial={text}
+            initial={editText}
             label={`${item.name} ${label}`}
             inputMode={column === 'year' ? 'numeric' : undefined}
             onCommit={(value) => commitEdit(item, column, value)}
@@ -659,7 +659,7 @@ export function LibraryView({
           </span>
           {editableCell(item, 'name', item.name, 'library-cell-name',
             item.favorite ? <Star size={11} weight="fill" className="library-favorite" aria-label={t('즐겨찾기')} /> : null)}
-          {shows('author') ? editableCell(item, 'author', item.authors, 'library-cell-author') : null}
+          {shows('author') ? editableCell(item, 'author', item.authors, 'library-cell-author', undefined, item.authorList?.join('; ')) : null}
           {shows('year') ? editableCell(item, 'year', item.year === null ? '' : String(item.year), 'library-cell-num') : null}
           <span role="gridcell">{kindLabel(item)}</span>
           {shows('folder') ? <span role="gridcell" className="library-cell-folder">{item.folder}</span> : null}

@@ -289,3 +289,12 @@ describe('CommandPalette: 단축키 칸', () => {
     expect([...document.querySelectorAll('.command-palette-kbd')].map((cap) => cap.textContent)).toEqual(['Ctrl+B', 'w', 'Ctrl+,'])
   })
 })
+
+describe('CommandPalette: 바깥 누르기', () => {
+  it('기본 동작(초점이 body 로)을 막고 닫는다', () => {
+    const onClose = vi.fn()
+    render(<CommandPalette commands={[]} onClose={onClose} />)
+    expect(fireEvent.pointerDown(document.querySelector('.command-palette-backdrop')!)).toBe(false)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+})

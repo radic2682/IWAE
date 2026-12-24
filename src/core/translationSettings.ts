@@ -92,14 +92,22 @@ function nonEmptyString(value: unknown, fallback: string): string {
   return trimmed.length > 0 ? trimmed : fallback
 }
 
-/** Ollama 주소로 저장해도 되는가 */
-export function isValidOllamaEndpoint(value: string): boolean {
+function isHttpUrl(value: string): boolean {
   try {
     const parsed = new URL(value.trim())
     return parsed.protocol === 'http:' || parsed.protocol === 'https:'
   } catch {
     return false
   }
+}
+
+/** Ollama 주소로 저장해도 되는가: 이 컴퓨터의 서버 주소와 포트만(Rust validate_endpoint 와 같다) */
+export function isValidOllamaEndpoint(value: string): boolean {
+  if (!isHttpUrl(value)) return false
+  const parsed = new URL(value.trim())
+  if (parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '' || parsed.pathname !== '/') return false
+  const host = parsed.hostname
+  return host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host)
 }
 
 /** 외부 API 주소로 저장해도 되는가: HTTPS, 또는 이 컴퓨터의 HTTP */
@@ -116,7 +124,7 @@ export function isValidExternalEndpoint(value: string): boolean {
 }
 
 function validEndpoint(value: unknown): string {
-  return typeof value === 'string' && isValidOllamaEndpoint(value) ? value.trim() : DEFAULT_TRANSLATION_SETTINGS.endpoint
+  return typeof value === 'string' && isHttpUrl(value) ? value.trim() : DEFAULT_TRANSLATION_SETTINGS.endpoint
 }
 
 export function parseTranslationSettings(raw: unknown): TranslationSettings {

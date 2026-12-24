@@ -146,6 +146,8 @@ export class ClientEngine {
   private pumping = false
   private runSeq = 0
   private readonly pendingRuns = new Map<string, (result: RunResult) => void>()
+  /** 답을 기다리는 detach 명령 → 닫힐 창 id */
+  private readonly pendingDetaches = new Map<string, string>()
   private stopped = false
   /** start() · stop() 마다 오른다. 개발 모드(StrictMode)처럼 시작-끝-시작이 겹쳐도 옛 시작이 건 구독이 남지 않게 한다 */
   private generation = 0
@@ -316,6 +318,13 @@ export class ClientEngine {
 
   private dropClient(id: string): void {
     if (id === this.self.id) return
+    for (const [runId, targetId] of this.pendingDetaches) {
+      if (targetId !== id) continue
+      this.pendingDetaches.delete(runId)
+      const done = this.pendingRuns.get(runId)
+      this.pendingRuns.delete(runId)
+      done?.({ ok: true, message: '', state: null })
+    }
     const next = removeClient(this.registry, id)
     if (next === this.registry) return
     this.registry = next
@@ -406,6 +415,8 @@ export class ClientEngine {
         reject(new Error(`client ${target.letter} did not answer`))
       }, this.runTimeoutMs)
       this.pendingRuns.set(id, (result) => { clearTimeout(timer); resolve(result) })
+      // detach 는 그 창을 닫아 답이 오지 않는다: 창이 떠났다는 알림이 성공 답이다
+      if (/(?:^|;)\s*detach(?:-client)?\b/u.test(line)) this.pendingDetaches.set(id, target.id)
       this.send(CLIENT_EVENTS.run, { to: target.id, id, from: this.self.id, line })
     })
   }

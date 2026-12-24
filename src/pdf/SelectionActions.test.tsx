@@ -114,7 +114,7 @@ describe('SelectionActions', () => {
     expect(onTranslate).not.toHaveBeenCalled()
   })
 
-  it('번역 핸들러가 없으면 텍스트 선택에서도 번역 버튼을 비활성화한다', () => {
+  it('번역 핸들러가 없으면(번역 사용 끔) 번역 버튼을 보이지 않는다', () => {
     render(
       <SelectionActions
         selection={selection('text', 'selected text')}
@@ -123,7 +123,7 @@ describe('SelectionActions', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: '번역' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.queryByRole('button', { name: '번역' })).toBeNull()
   })
 
   it('노트 전송 핸들러가 없으면 노트로 보내기를 보이지 않는다', () => {
@@ -257,4 +257,5 @@ ${translated.text}`)
     expect((screen.getByLabelText('원문 언어') as HTMLSelectElement).value).toBe('auto')
     expect((screen.getByLabelText('번역할 언어') as HTMLSelectElement).value).toBe('en')
   })
+
 })

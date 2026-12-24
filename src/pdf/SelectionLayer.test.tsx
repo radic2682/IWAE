@@ -187,6 +187,19 @@ describe('SelectionLayer', () => {
     })
   })
 
+  it('번역기 창을 눌러도 선택은 남는다(「선택한 글 넣기」)', () => {
+    const view = mount()
+    const layer = view.getByTestId('selection-layer')
+    fireEvent.pointerDown(layer, { clientX: 22, clientY: 22, pointerId: 1 })
+    fireEvent.pointerMove(layer, { clientX: 58, clientY: 22, pointerId: 1 })
+    fireEvent.pointerUp(layer, { clientX: 58, clientY: 22, pointerId: 1 })
+    const translator = document.body.appendChild(document.createElement('div'))
+    translator.className = 'translator-window'
+    fireEvent.pointerDown(translator)
+    translator.remove()
+    expect(view.queryByRole('toolbar', { name: 'PDF 선택 작업' })).not.toBeNull()
+  })
+
   it('선택 영역 밖을 누르면 임시 선택과 작업 패널을 해제한다', () => {
     const onSelectionChange = vi.fn()
     const view = mount({ onSelectionChange })

@@ -39,6 +39,7 @@ async function renderSidebar(
     onDuplicateEntry?: (id: string, destinationFolder?: string) => Promise<void>
     onTrashEntry?: (id: string) => Promise<void>
     onTrashFolder?: (path: string) => Promise<void>
+    vaultFiles?: ComponentProps<typeof Sidebar>['vaultFiles']
     onRenameFolder?: (path: string, name: string) => Promise<void>
     onConvertEntryToCopy?: (id: string, destinationFolder?: string) => Promise<void>
     onCopyEntryPath?: (id: string) => Promise<string>
@@ -97,6 +98,7 @@ async function renderSidebar(
       onDuplicateEntry={overrides.onDuplicateEntry}
       onTrashEntry={overrides.onTrashEntry}
       onTrashFolder={overrides.onTrashFolder}
+      vaultFiles={overrides.vaultFiles}
       onRenameFolder={overrides.onRenameFolder}
       onConvertEntryToCopy={overrides.onConvertEntryToCopy}
       onCopyEntryPath={overrides.onCopyEntryPath}
@@ -874,6 +876,14 @@ describe('Sidebar — 폴더 작업', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '폴더 삭제' })).toBeNull())
   })
 
+  it('폴더 삭제 창은 목록에 안 보이는 파일도 알린다', async () => {
+    const vaultFiles = [{ path: 'Specs', isDirectory: true }, { path: 'Specs/sheet.xlsx', isDirectory: false }, { path: 'Specs/memo.iwnote', isDirectory: false }, { path: 'Specs/a.pdf', isDirectory: false }, { path: 'Other/b.xlsx', isDirectory: false }]
+    await renderSidebar({ tree: folderTree, onTrashFolder: vi.fn(), vaultFiles })
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Specs 접기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '휴지통으로 이동…' }))
+    expect(screen.getByRole('dialog', { name: '폴더 삭제' }).textContent).toContain('그 밖의 파일 2개')
+  })
+
   it('폴더 삭제 확인을 취소하면 아무것도 지우지 않는다', async () => {
     const onTrashFolder = vi.fn()
     await renderSidebar({ tree: folderTree, onTrashFolder })
@@ -1097,5 +1107,33 @@ describe('SidebarFooter — Vault 메뉴', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '시작 화면으로' }))
     expect(onSwitchVault).toHaveBeenCalledOnce()
     expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+describe('Sidebar — 창 · 폴더 따라가기', () => {
+  const tree: readonly VaultTreeNode[] = [{ id: 'folder:Specs', kind: 'folder', name: 'Specs', path: 'Specs', children: [] }]
+
+  it('우클릭 메뉴는 창이 초점을 잃으면 닫힌다', async () => {
+    await renderSidebar({ tree, onRenameFolder: vi.fn().mockResolvedValue(undefined) })
+    fireEvent.contextMenu(screen.getAllByRole('button', { name: /^Specs (펼치기|접기)$/u })[0]!)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    fireEvent.blur(window)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('폴더 경로가 바뀌면 펼쳐 둔 기억도 새 경로를 따라간다', async () => {
+    await renderSidebar({ tree })
+    act(() => { window.dispatchEvent(new CustomEvent('iwae:folder-moved', { detail: { from: 'Specs', to: 'Renamed' } })) })
+    expect(JSON.parse(window.localStorage.getItem('iwae.sidebar.expanded:') ?? '[]')).toEqual(['documents:folder:Renamed', 'notes:folder:Renamed'])
+    window.localStorage.removeItem('iwae.sidebar.expanded:')
+  })
+})
+
+describe('Sidebar — Tab 순서', () => {
+  it('줄의 「+」 단추는 Tab 에 멈추지 않는다', async () => {
+    await renderSidebar({ tree: [{ id: 'folder:Specs', kind: 'folder', name: 'Specs', path: 'Specs', children: [] }], onCreateFolder: vi.fn().mockResolvedValue(undefined) } as never)
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.side-tree-add, .side-doc-note-add')]
+    expect(buttons.length).toBeGreaterThan(0)
+    expect(buttons.map((button) => button.tabIndex)).toEqual(buttons.map(() => -1))
   })
 })

@@ -104,6 +104,8 @@ fn scan_recovery_reports_unfinished_journals() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].transaction_id, "tx-1");
     assert_eq!(records[0].stage, "temporary-written");
+    let sent = serde_json::to_value(&records[0]).unwrap();
+    assert!(sent["journalPath"].as_str().unwrap().ends_with("tx-1.json"));
 }
 
 fn interrupted_transaction(root: &std::path::Path, stage: &str) -> PathBuf {

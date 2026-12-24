@@ -43,6 +43,10 @@ fn writes_an_invisible_text_layer_that_pdfium_can_read_back() {
     assert_eq!(report.written, if unicode { 2 } else { 1 });
     assert_eq!(std::fs::read(&source).unwrap(), original, "원본은 그대로");
 
+    // 글꼴은 쓴 글자만 싣는다(통째로 실으면 맑은 고딕 하나에 몇 MB 가 붙는다)
+    let size = std::fs::metadata(&target).unwrap().len();
+    assert!(size < 200_000, "사본이 {size} 바이트");
+
     let copy = pdf.open_blocking(target).expect("사본 열기");
     let text = pdf
         .page_text_blocking(copy.doc_id, 0)

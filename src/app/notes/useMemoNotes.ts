@@ -23,6 +23,7 @@ import {
 } from '../../bridge/memoNotes'
 import {
   EMPTY_MEMO_NOTE,
+  keepEmptyTextBlocks,
   memoNotesFolder,
   insertBlock,
   isInsideMemoFolder,
@@ -101,7 +102,8 @@ export function useMemoNotes(
   /** MCP note_*: 제목으로 노트 찾기·고치기·목록 */
   readonly findNoteTitled: (title: string) => { path: string; note: MemoNote } | null
   readonly editNoteTitled: (title: string, change: (note: MemoNote) => MemoNote, create: boolean) => string
-  readonly listNotes: () => { path: string; title: string; blocks: number }[]
+  readonly syncNote: (path: string) => Promise<void>
+  readonly listNotes: () => { path: string; title: string; blocks: number; docId?: string }[]
   /** 다른 프로그램이 바꾼 파일과 저장하지 않은 내 변경이 부딪친 노트(없으면 null). 정할 때까지 그 노트는 파일에 저장하지 않는다 */
   readonly conflict: { readonly path: string; readonly title: string } | null
   /** 충돌을 푼다: mine 내 것으로 덮어쓰기, file 파일의 것으로 되돌리기(내 변경 버림), copy 내 것을 「(충돌 사본)」 노트로 따로 두고 파일의 것으로 */
@@ -273,7 +275,8 @@ export function useMemoNotes(
     // 읽을 수 없는 내용(쓰는 도중일 수 있다)은 다음 변경 알림을 기다린다
     if (result.note === null) return
     adoptMemoNoteText(vault, path, result.text)
-    const note = result.note
+    const local = notesRef.current.get(path)
+    const note = local === undefined ? result.note : keepEmptyTextBlocks(local, result.note)
     applyNotes((current) => new Map(current).set(path, note))
     if (openPathRef.current === path) onErrorRef.current(t('다른 프로그램이 노트를 바꿔 다시 불러왔습니다'))
   }, [vault])
@@ -329,8 +332,9 @@ export function useMemoNotes(
         }).catch(() => undefined)
         return
       }
-      const merged = change.rebase(known, memoNoteCodec)
-      if (merged === known) return
+      const rebased = change.rebase(known, memoNoteCodec)
+      if (rebased === known) return
+      const merged = keepEmptyTextBlocks(known, rebased)
       const next = new Map(notesRef.current).set(relativePath, merged)
       notesRef.current = next
       applyNotes(() => next)
@@ -707,6 +711,8 @@ export function useMemoNotes(
       if (to !== undefined) writeNote(path, { ...note, docId: to })
     }
   }, [writeNote])
+  /** 다른 프로그램이 방금 바꾼 파일을 먼저 받아들인다(감시 알림보다 빠른 MCP 쓰기가 옛 내용에 얹히지 않게) */
+  const syncNote = useCallback((path: string) => syncFromDiskRef.current([path], false), [])
   const isNoteHeld = useCallback((path: string): boolean => heldRef.current.has(path), [])
   /** 이 노트의 쓰기 대기를 지금 끝낸다. 충돌로 붙들려 있거나 저장이 안 되면 false(블록을 옮길 때 받는 노트가 디스크에 닿았는지 확인하는 데 쓴다) */
   const flushNote = useCallback(async (path: string): Promise<boolean> => {
@@ -770,7 +776,7 @@ export function useMemoNotes(
   }, [findNoteTitled, putNote])
 
   const listNotes = useCallback(() => [...notesRef.current.entries()]
-    .map(([path, note]) => ({ path, title: memoNoteTitleOf(path), blocks: note.blocks.length }))
+    .map(([path, note]) => ({ path, title: memoNoteTitleOf(path), blocks: note.blocks.length, ...(note.docId === undefined ? {} : { docId: note.docId }) }))
     .sort((a, b) => a.title.localeCompare(b.title, 'ko-KR')), [])
 
   /**
@@ -827,6 +833,7 @@ export function useMemoNotes(
     addToNoteTitled,
     findNoteTitled,
     editNoteTitled,
+    syncNote,
     listNotes,
     folders,
     createIn,

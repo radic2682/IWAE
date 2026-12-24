@@ -21,7 +21,7 @@ import { getAppPrefs, setAppPref } from '../appPrefs'
 import { MarkdownSearchPanel, type MarkdownSearchHit } from './MarkdownSearchPanel'
 import { PdfPane, pageFitZoom, pageHeightFitZoom } from '../../pdf/PdfPane'
 import { publishPdfViewport } from '../../pdf/pdfViewportStore'
-import type { VisibleRegion } from '../../pdf/pageLayout'
+import { PAGE_GAP, type VisibleRegion } from '../../pdf/pageLayout'
 import type { AiPointer } from '../../pdf/AiPointerLayer'
 import type { PdfSelectionTranslation } from '../../pdf/SelectionActions'
 import type { PaneId, Tab, TabsState } from '../workspace/tabs'
@@ -274,12 +274,15 @@ export function DocumentView(props: DocumentViewProps) {
     [meta],
   )
   const zoomFor = (target: SplitView) => {
-    const fittedWidth = target.viewport.width - 24
+    // PdfPane 이 폭 맞춤에 쓰는 폭(칸 폭 그대로)과 같아야 100% 가 실제 크기가 된다
+    const fittedWidth = target.viewport.width
     // PdfPane 의 배율(폭 맞춤 = 100) 1 이 실제 크기 배율로 얼마인가
     // 여백 필기: 폭 맞춤(100)은 쪽 + 좌우 여백이 창 폭에 들어가게 맞춘 것이라 쪽 폭은 그만큼 줄어든다
     const marginFraction = marginFractionOf(props.pdfViewPrefs.marginWriting === true && (props.rotations[docId ?? ''] ?? 0) === 0)
-    const marginSpan = 1 + 2 * marginFraction / spreadColumns(props.pdfViewPrefs.spread)
-    const zoomScale = fittedWidth > 0 && meta !== null ? fittedWidth / (referenceWidthPx * marginSpan) : 0
+    const columns = spreadColumns(props.pdfViewPrefs.spread)
+    // 100% 일 때 한 줄의 폭: 두·세 장은 쪽마다 실제 크기이고 쪽 사이 간격이 더해진다
+    const rowWidthAtActual = referenceWidthPx * (columns + 2 * marginFraction) + PAGE_GAP * (columns - 1)
+    const zoomScale = fittedWidth > 0 && meta !== null ? fittedWidth / rowWidthAtActual : 0
     const paneZoom = (() => {
       if (zoomScale <= 0 || target.zoom.fit === 'width') return 100
       if (target.zoom.fit === 'page' || target.zoom.fit === 'height') {
@@ -393,7 +396,7 @@ export function DocumentView(props: DocumentViewProps) {
   const setToolMode = useCallback((mode: PdfToolMode) => {
     setToolModeState(mode)
     const { prefs, onChange } = viewPrefsRef.current
-    if (prefs.clean !== true || !(mode === 'edit' || mode === 'highlight' || mode === 'box')) return
+    if (prefs.clean !== true || !(mode === 'edit' || mode === 'highlight' || mode === 'box' || mode === 'lasso')) return
     onChange({ ...prefs, clean: false })
     announceAction(t('숨긴 표시를 다시 보입니다'))
   }, [])
@@ -820,6 +823,7 @@ export function DocumentView(props: DocumentViewProps) {
       onActualSize={() => setFocusedZoom({ fit: null, actual: 100 })}
       onZoomChange={setZoom}
       onPageChange={requestPage}
+      pageStep={spreadColumns(props.pdfViewPrefs.spread)}
       canGoBack={props.canGoBack}
       canGoForward={props.canGoForward}
       onBack={props.onBack}

@@ -2,7 +2,7 @@ import { t } from '../../i18n'
 import { fitMenuInViewport } from '../../ui/fitMenu'
 import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowSquareIn, ArrowSquareOut, ArrowsInLineVertical, Browsers, ArrowsOutLineVertical, CaretDown, CaretRight, ClipboardText, Eraser, Export, FilePlus, Folder, FolderPlus, Notebook, NotePencil, Palette, PencilSimple, Plus, Smiley, Trash } from '@phosphor-icons/react'
+import { ArrowSquareIn, ArrowSquareOut, ArrowsInLineVertical, ArrowsOutLineVertical, CaretDown, CaretRight, ClipboardText, Eraser, Export, FilePlus, Folder, FolderPlus, Notebook, NotePencil, Palette, PencilSimple, Plus, Smiley, Trash } from '@phosphor-icons/react'
 import { memoNotesFolder, isInsideMemoFolder, memoParentOf, type MemoNoteEntry } from '../../core/memoNote'
 import { FOLDER_COLORS, folderColorHex, folderColorLabel, type FolderColor } from '../../core/folderColors'
 import { ItemEmoji } from '../sidebar/ItemEmoji'
@@ -35,7 +35,6 @@ export interface MemoNotesSectionProps {
   readonly openPath: string | null
   readonly onOpen: (path: string) => void
   /** 노트를 창의 탭으로 연다(문서 옆에, 이미 노트를 보이는 창이 있으면 그 창의 탭으로). 없으면 메뉴에 보이지 않는다 */
-  readonly onOpenInTab?: (path: string) => void
   readonly onCreate: () => void
   /** 그 폴더에 새 노트(폴더 우클릭·폴더 줄의 +) */
   readonly onCreateIn?: (folder: string) => void
@@ -127,7 +126,6 @@ export function MemoNotesSection({
   loading = false,
   openPath,
   onOpen,
-  onOpenInTab,
   onCreate,
   onCreateIn,
   onRename,
@@ -687,12 +685,6 @@ export function MemoNotesSection({
                 ) : null}
               </>
             )}
-            {menu.kind === 'note' && onOpenInTab !== undefined ? (
-              <button type="button" role="menuitem" onClick={() => {
-                onOpenInTab(menu.path)
-                setMenu(null)
-              }}><span className="side-context-icon" aria-hidden="true"><Browsers size={15} /></span><span className="side-context-label">{t('탭으로 열기')}</span></button>
-            ) : null}
             {menu.kind === 'note' ? (
               <button type="button" role="menuitem" onClick={() => {
                 window.dispatchEvent(new CustomEvent(APP_COMMAND_EVENT, { detail: { name: 'exportMarkdown', scope: { kind: 'note', path: menu.path } } }))

@@ -11,6 +11,7 @@ import { HighlighterStrip } from './HighlighterTool'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent, type UIEvent, type WheelEvent as ReactWheelEvent } from 'react'
 import { PdfPins, PinHead, type PlacedPin, type PdfPinPatchInput } from './PdfPins'
 import type { PdfBookmark } from '../core/pdfBookmarks'
+import { vaultFileTarget } from '../core/vaultFileLink'
 import type { Anchor } from '../core/anchor'
 import type { PageTextIndex } from '../core/textIndex'
 
@@ -21,7 +22,8 @@ import type { PdfExcerptSelection } from '../core/pdfExcerpt'
 import { prewarmPdfTextDetector } from './ocrTextDetector'
 import { ScanBadge } from './ScanBadge'
 import { getAppPrefs } from '../app/appPrefs'
-import { dominantPage, layoutPages, layoutSpread, pageUnitAt, spreadHeight, totalHeight, visibleRange, visibleRegions, type SpreadBox, type VisibleRegion } from './pageLayout'
+import { PAGE_GAP, dominantPage, layoutPages, layoutSpread, pageUnitAt, spreadHeight, totalHeight, visibleRange, visibleRegions, type SpreadBox, type VisibleRegion } from './pageLayout'
+import { rotateRect } from '../core/pdfPageEdit'
 import { spreadColumns, type PdfRotation, type PdfSpread } from '../core/pdfViewPrefs'
 import { renderWidthFor } from './renderWidth'
 import { marginFractionOf, pageWidthInRow } from '../core/marginWriting'
@@ -68,7 +70,6 @@ import { shortcutText } from '../core/shortcutRegistry'
  * 못한다. 그래서 상수를 하나만 두고 둘 다 여기서 받아 간다.
  */
 /** 쪽 사이 · 위아래 틈(칸 사이 틈 --pane-gap 과 같은 6px) */
-const PAGE_GAP = 6
 const PAGE_GUTTER = 6
 /** 마지막 쪽 아래 「쪽 추가」 단추 자리의 높이와, 쪽과의 간격·단추 높이 */
 const ADD_PAGE_BAR = 62
@@ -305,6 +306,8 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
   const selectedHighlightColor = highlightColor ?? highlightTool.color
   // 왼쪽 끌기로 고르면 생기는 새 메모(글을 써야 저장된다). 그동안 형광펜처럼 칠해 보인다
   const [draftMemo, setDraftMemo] = useState<PersistentPdfHighlight | null>(null)
+  // 노트를 열지 않고 넣은 마지막 영역 캡처: 뒤늦게 온 OCR 글자를 채울 곳
+  const silentCaptureRef = useRef<{ anchor: PersistentPdfHighlight['anchor']; id: string | null } | null>(null)
   // 박스 메모(PDF 쪽 위에 떠 있는 메모): 아직 저장 전인 새 박스, 글을 고치는 중인 박스
   // PDF 위 편집: 지금 도구·색·크기(이 창에서만 기억)
   const [overlayTool, setOverlayTool] = useOverlayTool()
@@ -645,6 +648,14 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
       return
     }
     const region = selection.mode === 'region'
+    // 조용히 넣은 영역 캡처의 OCR 글자가 뒤늦게 왔다: 새로 넣지 않고 그 형광펜의 원문에 채운다
+    const silent = silentCaptureRef.current
+    if (region && silent !== null && silent.anchor.quote.trim() === '' && selection.anchor.quote.trim() !== ''
+      && selection.anchor.page === silent.anchor.page && JSON.stringify(selection.anchor.rects) === JSON.stringify(silent.anchor.rects)) {
+      silent.anchor = { ...silent.anchor, quote: selection.anchor.quote }
+      if (silent.id !== null) onPersistentHighlightUpdated?.(silent.id, { anchor: silent.anchor })
+      return
+    }
     if (!memoAvailable) return
     // 손 도구는 글을 골라 복사만 한다(노트로 보내지 않는다)
     if (interactionMode !== 'text' && !(interactionMode === 'lasso' && region)) return
@@ -694,14 +705,19 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
   /** 영역 캡처를 노트를 열지 않고 넣고 알린다(보이는 같은 색 노트가 없을 때): 노트 끝에 캡션 없는 메모 블록. 노트를 못 구하면 아무것도 남기지 않는다 */
   const captureSilently = async (highlight: PersistentPdfHighlight, page: number) => {
     clearPageSelection(page)
+    const capture = { anchor: highlight.anchor, id: null as string | null }
+    silentCaptureRef.current = capture
     const notePath = noteApi === null ? null : await workspace.resolveNoteFor(paneId)
     if (noteApi === null || notePath === null) {
       announceAction(t('캡처를 넣을 노트가 없습니다'))
       return
     }
-    markFreshHighlight(highlight.id)
-    reportCreated(updatePersistentPdfHighlight(highlight, { note: '', noteHtml: '' }))
-    noteApi.updateNoteAt(notePath, (note) => insertBlock(note, memoBlock(highlight.id), note.blocks.length))
+    // 노트를 구하는 사이 OCR 글자가 왔으면 함께 넣는다
+    const made = withUniqueHighlightId(persistentHighlights, updatePersistentPdfHighlight(highlight, { note: '', noteHtml: '', anchor: capture.anchor }))
+    capture.id = made.id
+    markFreshHighlight(made.id)
+    reportCreated(made)
+    noteApi.updateNoteAt(notePath, (note) => insertBlock(note, memoBlock(made.id), note.blocks.length))
     notifyMemoArrival(workspace, paneId, notePath, 'region', page + 1)
     const shortcut = shortcutText('toggleNoteBeside')
     const name = workspace.memoNoteTitleOf?.(notePath) ?? memoNoteTitleOf(notePath)
@@ -910,9 +926,9 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
   // ---------- 연결선: 보이는 형광펜의 사각형을 작업 공간 층에 내놓는다(workspaceLinks) ----------
   // 읽기만 하는 measure 를 등록해 두고, 그릴 때마다 층을 깨운다. 층은 프레임마다 한 번 모두 읽고 짝을 맞춘다.
   // 이웃한 같은 색 메모 노트 창이 없으면 층이 재지 않는다(등록만 있고 비용은 없다)
-  const linkSourceRef = useRef({ boxes, pageSizes, contentLeft, scrollTop, scrollLeft, paneInsetTop, start, end, byPage: persistentHighlightsByPage, activeIds: [] as readonly string[] })
+  const linkSourceRef = useRef({ rotation, boxes, pageSizes, contentLeft, scrollTop, scrollLeft, paneInsetTop, start, end, byPage: persistentHighlightsByPage, activeIds: [] as readonly string[] })
   linkSourceRef.current = {
-    boxes, pageSizes, contentLeft, scrollTop, scrollLeft, paneInsetTop, start, end, byPage: persistentHighlightsByPage,
+    rotation, boxes, pageSizes, contentLeft, scrollTop, scrollLeft, paneInsetTop, start, end, byPage: persistentHighlightsByPage,
     activeIds: [activeMemoId, localFlashId, flashHighlightId, draftMemo?.id ?? null].filter((id): id is string => id !== null),
   }
   useLayoutEffect(() => {
@@ -932,9 +948,10 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
         const box = source.boxes[page]
         const pageSize = source.pageSizes[page]
         if (marks === undefined || box === undefined || pageSize === undefined || pageSize[0] <= 0) continue
-        const scale = box.width / pageSize[0]
+        // 돌려 보는 중이면 사각형도 돌린 쪽 기준으로
+        const scale = box.width / (source.rotation === 90 || source.rotation === 270 ? pageSize[1] : pageSize[0])
         for (const highlight of marks) {
-          const rects = highlight.anchor.rects
+          const rects = highlight.anchor.rects.map((rect) => rotateRect(rect, source.rotation, pageSize))
           if (rects.length === 0) continue
           const firstTop = Math.min(...rects.map((rect) => rect.y))
           const firstLine = rects.filter((rect) => rect.y < firstTop + 2)
@@ -1123,17 +1140,17 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
   // Ctrl+휠이면 마우스 밑, 아니면 화면 가운데의 문서 지점(그 쪽 안의 같은 비율 자리)이 같은 화면 위치에 남도록
   // 그리기 전에(useLayoutEffect) 스크롤을 옮긴다. 쪽 수만 바뀔 때는 폭이 그대로라 예전에는 건너뛰어 자리를 잃었다.
   const zoomAnchorRef = useRef<{ x: number; y: number } | null>(null)
-  const previousLayoutRef = useRef<{ boxes: readonly SpreadBox[]; contentWidth: number; contentLeft: number; spread: PdfSpread; marginFraction: number } | null>(null)
+  const previousLayoutRef = useRef<{ boxes: readonly SpreadBox[]; contentWidth: number; contentLeft: number; spread: PdfSpread; marginFraction: number; rotation: PdfRotation } | null>(null)
   useLayoutEffect(() => {
     const previous = previousLayoutRef.current
-    previousLayoutRef.current = { boxes, contentWidth, contentLeft, spread, marginFraction }
+    previousLayoutRef.current = { boxes, contentWidth, contentLeft, spread, marginFraction, rotation }
     const element = scrollerRef.current
     const anchor = zoomAnchorRef.current ?? { x: measured.width / 2, y: measured.height / 2 }
     zoomAnchorRef.current = null
     if (
       previous === null || element === null || previous.contentWidth <= 0 || contentWidth <= 0
       // 여백 필기를 켜고 끄면 칸 폭은 그대로인데 쪽 폭이 바뀐다 — 그때도 보던 자리를 지킨다
-      || (previous.contentWidth === contentWidth && previous.spread === spread && previous.marginFraction === marginFraction)
+      || (previous.contentWidth === contentWidth && previous.spread === spread && previous.marginFraction === marginFraction && previous.rotation === rotation)
       || previous.boxes.length !== boxes.length || boxes.length === 0
     ) return
     // 바뀌기 전 자리는 마지막으로 기억한 스크롤 값으로 잰다. element.scrollTop 은 이미 새(더 짧아진) 문서 높이에
@@ -1142,6 +1159,15 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     const framePending = frameRef.current !== null && pendingScrollRef.current !== null
     const oldY = (framePending ? pendingScrollRef.current! : scrollTop) + anchor.y
     const oldX = (framePending ? pendingLeftRef.current : scrollLeft) + anchor.x - previous.contentLeft
+    // 돌리면 쪽의 가로세로가 바뀐다: 읽던 쪽(화면에서 가장 넓은 쪽)의 맨 위로
+    if (previous.rotation !== rotation) {
+      const read = boxes[dominantPage(previous.boxes, oldY - anchor.y, measured.height)]
+      if (read === undefined) return
+      element.scrollTop = Math.max(0, read.top - PAGE_GUTTER)
+      setScrollTop(element.scrollTop)
+      setScrollLeft(element.scrollLeft)
+      return
+    }
     // 가운데 지점이 걸친 쪽. 여러 장이 한 줄이면 가로 자리까지 맞는 쪽, 없으면 그 줄(또는 그 아래)의 첫 쪽
     let index = previous.boxes.findIndex((box) => oldY >= box.top && oldY < box.top + box.height && oldX >= box.left && oldX < box.left + box.width)
     if (index < 0) index = previous.boxes.findIndex((box) => oldY < box.top + box.height)
@@ -1157,7 +1183,7 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
     element.scrollLeft = Math.max(0, newX - anchor.x)
     setScrollTop(element.scrollTop)
     setScrollLeft(element.scrollLeft)
-  }, [boxes, contentWidth, marginFraction, measured.height, measured.width])
+  }, [boxes, contentWidth, marginFraction, measured.height, measured.width, rotation])
   const scrollableHeight = Math.max(docHeight - measured.height, 0)
   const scrollbarHeight =
     docHeight > 0 ? Math.max((measured.height / docHeight) * measured.height, 48) : measured.height
@@ -1543,7 +1569,8 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
           {aiPointer !== null && aiPointer.page === page ? <AiPointerLayer pointer={aiPointer} renderScale={renderScale} /> : null}
           {(interactionMode === 'text' || interactionMode === 'hand') && linksEnabled && !rotated ? (
             <LinkLayer
-              links={pageLinks.get(page) ?? []}
+              // file: 링크는 Vault 안 문서를 가리키는 것만 눌린다
+              links={(pageLinks.get(page) ?? []).filter((link) => link.target.kind !== 'uri' || !/^file:/iu.test(link.target.uri) || vaultFileTarget(link.target.uri, vaultRoot) !== null)}
               renderScale={renderScale}
               onInternal={(target) => onLinkNavigate?.(target.page + 1)}
               onExternal={(uri) => onExternalLink?.(uri)}
@@ -1610,6 +1637,11 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
         onPointerUp={finishPan}
         onPointerCancel={finishPan}
         onPointerDownCapture={(event) => {
+          // 쪽 누르기는 preventDefault 라 밖의 입력 칸(쪽·배율·이름 바꾸기 …)이 초점을 놓지 않는다: 여기서 뺀다.
+          // 오른쪽 단추는 그대로 두고, 노트·쪽의 메모 칸(contenteditable)은 건드리지 않는다
+          const field = document.activeElement
+          if (event.button === 0 && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+            && event.target instanceof Node && event.currentTarget.contains(event.target) && !event.currentTarget.contains(field)) field.blur()
           // 메모를 쓰던 중에 페이지를 누르면 쓰기를 끝낸다(글이 있으면 저장, 없으면 새 메모는 사라진다).
           // 페이지 쪽 누르기는 포커스를 옮기지 않아서 저절로는 끝나지 않는다
           if (draftMemo === null && editingBoxId === null && draftBox === null) return
@@ -1701,7 +1733,8 @@ export function PdfPane({ docId, pageSizes, hasText, blank = false, title = 'PDF
               onErasePoint={onPersistentHighlightRemoved === undefined ? undefined : (page, point, erased) => {
                 const near = (rect: { x: number; y: number; w: number; h: number }) => point.x >= rect.x - 2 && point.x <= rect.x + rect.w + 2 && point.y >= rect.y - 2 && point.y <= rect.y + rect.h + 2
                 for (const highlight of shownHighlights) {
-                  if (highlight.anchor.page !== page || erased.has(highlight.id)) continue
+                  // 이 목록은 모든 문서의 형광펜이다: 지우는 문서의 것만 본다
+                  if (highlight.anchor.docId !== docId || highlight.anchor.page !== page || erased.has(highlight.id)) continue
                   // 「다른 노트의 형광펜: 숨기기」로 감춘 것은 지우지 못한다(SelectionLayer 와 같은 조건)
                   if (otherNote?.mode === 'hide' && otherNote.labels.has(highlight.id) && !isFreshHighlight(highlight.id) && highlight.id !== flashHighlightId) continue
                   const box = highlight.box

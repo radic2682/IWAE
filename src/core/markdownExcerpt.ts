@@ -40,6 +40,8 @@ export interface MarkdownSourceJumpRequest {
   readonly heading?: string
   /** 글자 범위 대신 찾을 글. 그려진 글에서 처음 나오는 자리로 간다(대소문자를 가리지 않는다) */
   readonly find?: string
+  /** 글자 범위 대신 갈 굴린 자리(px). 뒤로·앞으로 */
+  readonly top?: number
 }
 
 const FORMATS = new Set<MarkdownExcerptFormat>([

@@ -51,6 +51,10 @@ const bookmarkAdd = async (args: Record<string, unknown>, ctx: OpContext) => {
   // 그 자리에 사용자의 책갈피가 이미 있으면 되돌릴 때 지우지 않는다(바꾼 이모지만 돌려놓는다)
   const key = createPdfBookmark(docId, page, title, new Date(), y).id
   const before = app.bookmarks.find((item) => item.id === key)
+  // 이미 있는 책갈피는 제목을 덮어쓰지 않는다. 바뀌는 것이 없으면 바꿨다고 하지 않는다
+  if (before !== undefined && (emoji === undefined || emoji === before.emoji)) {
+    return { id: before.id, added: false, title: before.title, note: 'A bookmark already exists at this place; it was left as is (use bookmark_update to rename it).' }
+  }
   let id = app.addBookmark(docId, page, title, options)
   if (before === undefined) {
     recordUndo({
@@ -58,12 +62,16 @@ const bookmarkAdd = async (args: Record<string, unknown>, ctx: OpContext) => {
       undo: () => app.removeBookmark(id),
       redo: () => { id = app.addBookmark(docId, page, title, options) },
     })
-  } else if (emoji !== undefined && emoji !== before.emoji) {
+  } else {
     recordUndo({
       key: `bookmark:${id}`,
       undo: () => { app.updateBookmark(id, { emoji: before.emoji ?? '' }) },
-      redo: () => { app.updateBookmark(id, { emoji }) },
+      redo: () => { app.updateBookmark(id, { emoji: emoji! }) },
     })
+    ctx.change.target = before.title
+    ctx.change.count += 1
+    ctx.change.summary = t('책갈피 「{title}」 고침', { title: before.title })
+    return { id, added: false, title: before.title, note: 'A bookmark already exists here: only its emoji changed, the title was kept (use bookmark_update to rename it).' }
   }
   ctx.change.target = title
   ctx.change.count += 1

@@ -15,6 +15,10 @@ export interface NoteStoreDeps {
   readonly list: () => { path: string; title: string; blocks: number }[]
   readonly find: (title: string) => { path: string; note: MemoNote } | null
   readonly edit: (title: string, change: (note: MemoNote) => MemoNote, create: boolean) => string | Promise<string>
+  /** 다른 프로그램이 바꾼 파일을 먼저 읽어 들인다 */
+  readonly sync?: (path: string) => Promise<void>
+  /** 미뤄 둔 저장을 지금 끝낸다. 파일에 쓰지 못했으면 false */
+  readonly flush?: (path: string) => Promise<boolean>
   /** 노트를 통째로 휴지통으로 */
   readonly trash: (path: string) => Promise<void>
   /** 폴더에 새 노트를 만든다(docId 가 있으면 그 PDF 의 노트). 만든 경로, 실패하면 null */
@@ -149,6 +153,12 @@ export function noteAdapter(store: NoteStoreDeps | undefined): NoteAdapter {
         createdNow = made.created
       }
       const { path } = found
+      const deps = need()
+      if (deps.sync !== undefined) {
+        await deps.sync(path)
+        found = find(found.title)
+        if (found === null || found.path !== path) throw changedOnDiskError(wanted)
+      }
       guardConflict(path, found.title)
       const before = found.note
       try {
@@ -160,6 +170,11 @@ export function noteAdapter(store: NoteStoreDeps | undefined): NoteAdapter {
       guardConflict(path, found.title)
       const after = byPath(path)
       if (after === null) throw changedOnDiskError(found.title)
+      // 파일에 닿은 것을 보고 답한다. 못 썼으면 메모리의 변화도 걷는다(충돌 창에서 무엇을 골라도 반쯤 남지 않게)
+      if (after.note !== before && deps.flush !== undefined && !(await deps.flush(path))) {
+        await deps.edit(found.title, (note) => applySnapshotChange(after.note, before, note), false)
+        throw changedOnDiskError(found.title)
+      }
       const mine = madeHere.get(path)
       if (mine !== undefined) mine.note = after.note
       if (after.note !== before) {

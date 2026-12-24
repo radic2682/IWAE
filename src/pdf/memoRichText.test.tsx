@@ -47,6 +47,24 @@ describe('서식 거르기', () => {
   })
 })
 
+describe('배포판 CSP', () => {
+  it('HTML 의 style="" 이 막혀 element.style 이 비어 있어도 글자색과 표 정렬을 속성에서 읽는다', () => {
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style')
+    const real = own ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(HTMLElement.prototype), 'style')
+    const empty = document.createElement('i').style
+    // CSP 처럼: HTML 로 만든 요소의 style 은 비어 있고, 앱이 만든 요소(CSSOM)는 그대로 쓴다
+    const spy = vi.spyOn(HTMLElement.prototype, 'style', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.ownerDocument === document ? real!.get!.call(this) as CSSStyleDeclaration : empty
+    })
+    try {
+      expect(sanitizeMemoHtml('<span style="color: rgb(207, 34, 46)">빨강</span>')).toBe('<span style="color: rgb(207, 34, 46)">빨강</span>')
+      expect(sanitizeMemoHtml('<table><tbody><tr><td style="text-align: right">1</td></tr></tbody></table>')).toContain('<td align="right">1</td>')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
 describe('할 일 체크', () => {
   it('글만 있는 메모는 n 번째 - [ ] 를 뒤집는다', () => {
     expect(togglePlainCheck('- [ ] a\n글\n- [x] b', 1)).toBe('- [ ] a\n글\n- [ ] b')

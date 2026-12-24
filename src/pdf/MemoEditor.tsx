@@ -7,9 +7,9 @@ import { announceAction } from '../app/actionFeedback'
 import { isOpenableUrl, requestExternalLink } from '../bridge/external'
 import { useHasTopBarSlot } from '../app/topBarToolbar'
 import { hasMemoFormatting, literalHtmlIfNeeded, memoDisplayHtml, plainMemoTextToHtml, sanitizeMemoHtml, togglePlainCheck } from './memoRichText'
-import { addTableColumn, addTableRow, deleteTableColumn, deleteTableRow, insertTable, moveTableCell, tableCellAt } from './memoTableEditing'
+import { addTableColumn, addTableRow, deleteTableColumn, deleteTableRow, insertTable, moveTableCell, redoTableEdit, tableCellAt, undoTableEdit } from './memoTableEditing'
 import {
-  applyBlockMarkdown, applyInlineMarkdown, checkItemAt, checkItemIndex, currentBlockKind, handleMemoBackspace, handleMemoEnter, handleMemoTab,
+  applyBlockMarkdown, applyInlineMarkdown, checkItemAt, checkItemIndex, currentBlockKind, formatCommand, handleMemoBackspace, handleMemoEnter, handleMemoTab,
   insideCodeBlock, looksLikeMarkdown, memoPlainText, setBlockKind, toggleCheckItem, toggleChecklist, toggleInlineCode, type MemoBlockKind,
 } from './memoEditing'
 import { t } from '../i18n'
@@ -36,9 +36,7 @@ const BACK_COLORS: readonly FormatSwatch[] = [
 ]
 
 function run(command: string, value?: string) {
-  // 글자색·배경색은 <font> 대신 style 로 남긴다(저장할 때 걸러 내기 쉽게)
-  document.execCommand('styleWithCSS', false, 'true')
-  document.execCommand(command, false, value)
+  formatCommand(command, value)
 }
 
 /** execCommand 상태(굵게 · 목록 …). 고른 글이 없거나 브라우저가 모르면 false */
@@ -402,7 +400,11 @@ export function MemoEditor({ initialText, initialHtml, placeholder = t('메모�
         data-placeholder={placeholder}
         contentEditable
         suppressContentEditableWarning
-        onInput={(event) => setEmpty(isBlank(event.currentTarget))}
+        onInput={(event) => {
+          // 브라우저가 넣은 style(글자색 · 되돌리기로 돌아온 색)은 CSP 가 막으므로 바로 다시 입힌다
+          restoreInlineStyles(event.currentTarget)
+          setEmpty(isBlank(event.currentTarget))
+        }}
         onPointerDown={(event) => {
           // 할 일 칸의 네모를 누르면 체크만 바꾼다(커서는 옮기지 않는다)
           const item = checkItemAt(event.target, event.clientX)
@@ -463,6 +465,10 @@ export function MemoEditor({ initialText, initialHtml, placeholder = t('메모�
             event.preventDefault()
             finish(true)
             onNext?.()
+          } else if ((event.ctrlKey || event.metaKey) && !event.altKey && letterKeyOf(event) === 'z' && (event.shiftKey ? redoTableEdit(element) : undoTableEdit(element))) {
+            handled(true)
+          } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && letterKeyOf(event) === 'y' && redoTableEdit(element)) {
+            handled(true)
           } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && letterKeyOf(event) === 'e') {
             event.preventDefault()
             toggleInlineCode(element)

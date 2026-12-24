@@ -2591,7 +2591,8 @@
 /* 탭 우클릭 메뉴 */
 .pane-tab-context {
   position: fixed;
-  z-index: 400;
+  /* 편집 화면의 떠 있는 막대(.md-float 900) · 떠 있는 서식 줄(900)보다 위 */
+  z-index: 950;
   min-width: 210px;
   padding: 4px;
   border: 1px solid var(--divider);

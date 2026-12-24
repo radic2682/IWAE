@@ -95,7 +95,7 @@
 .popup-menu .session-menu-input[aria-invalid='true'] { border-color: var(--danger); }
 .popup-menu .session-menu-problem { padding: 2px 9px; color: var(--text-strong); font-size: 11.5px; opacity: 0.85; }
 .popup-menu .session-menu-name-actions { display: flex; justify-content: flex-end; gap: 4px; }
-.popup-menu .session-menu-name-actions button { flex: 0 0 auto; }
+.popup-menu .session-menu-name-actions button { flex: 0 0 auto; width: auto; }
 .popup-menu button[aria-current='true'] { font-weight: 700; }
 
 .topbar-screens { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; align-self: stretch; }

@@ -710,6 +710,8 @@ async function runOne(command: ParsedCommand, host: CommandHost): Promise<Comman
       host.setModel(created.model)
       await host.settle?.()
       const opened = await host.open(query, created.paneId)
+      // 연 탭이 상태에 반영된 뒤에 본다
+      await host.settle?.()
       // 열지 못했거나(못 찾음) 이미 다른 칸에 열려 있어 그리로 갔으면(탭은 한 곳에만 둔다) 빈 떠 있는 칸을 남기지 않는다
       const latest = host.getModel()
       if (!opened.ok || (isFloatPane(activeScreenOf(latest.screens), created.paneId) && tabsOf(activeScreenOf(latest.screens).panes, created.paneId).tabs.length === 0)) {

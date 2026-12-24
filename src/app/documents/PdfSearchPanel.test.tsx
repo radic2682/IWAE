@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { PdfSearchMatch, PdfSearchOptions } from '../../core/pdfSearch'
 import type { UsePdfSearchResult } from './usePdfSearch'
 import { PdfSearchPanel } from './PdfSearchPanel'
+import { requestDocumentSearch } from './searchRequest'
 
 const matches: readonly PdfSearchMatch[] = [
   {
@@ -338,5 +340,23 @@ describe('PdfSearchPanel', () => {
     expect(screen.getByRole('button', { name: '대소문자 구분' })).toBeDefined()
     rerender(<PdfSearchPanel {...props} query="needle" />)
     expect(screen.getByLabelText('검색 결과 위치').textContent).toBe('0/0')
+  })
+})
+
+describe('PdfSearchPanel: Ctrl+F 로 고른 글', () => {
+  it('새 검색어가 칸에 그려진 뒤에 전체를 고른다', () => {
+    vi.useFakeTimers()
+    function Host() {
+      const [query, setQuery] = useState('first')
+      return <PdfSearchPanel docked query={query} onQueryChange={setQuery} search={searchResult({ matches: [], activeIndex: -1 })} options={options} onOptionsChange={vi.fn()} onSelectMatch={vi.fn()} />
+    }
+    const view = render(<Host />)
+    const field = view.getByRole('searchbox', { name: 'PDF 검색' }) as HTMLInputElement
+    // 검색어가 화면에 반영되기 전에 타이머가 먼저 도는 경우
+    act(() => { requestDocumentSearch('second word'); vi.advanceTimersByTime(0) })
+    act(() => { vi.advanceTimersByTime(10) })
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['second word', 0, 11])
+    view.unmount()
+    vi.useRealTimers()
   })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { X } from '@phosphor-icons/react'
 import { errorText } from '../../core/errorText'
 import type { BibEntry } from '../../core/bibliography'
@@ -66,6 +67,9 @@ export function BibliographyDialog({ documentTitle, entry, onSave, onClose, onFe
     })
   }
 
+  // 초점이 창 밖(body)으로 빠져도 Esc 로 닫는다(불러오는 동안 누른 단추가 비활성이 되면 초점을 잃는다)
+  useEscapeToClose(true, onClose)
+
   const firstFieldRef = useRef<HTMLInputElement | null>(null)
   useEffect(() => { firstFieldRef.current?.focus() }, [])
 
@@ -77,12 +81,6 @@ export function BibliographyDialog({ documentTitle, entry, onSave, onClose, onFe
         aria-modal="true"
         aria-label={t('논문 정보: {title}', { title: documentTitle })}
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          event.stopPropagation()
-          onClose()
-        }}
       >
         <header className="bib-dialog-head">
           <h2 className="bib-dialog-title">{t('논문 정보')} <small>{documentTitle}</small></h2>

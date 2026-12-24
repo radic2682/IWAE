@@ -4,6 +4,7 @@ import { Keyboard, X } from '@phosphor-icons/react'
 import { t } from '../../i18n'
 import { GROUP_LABEL, GROUP_ORDER, SHORTCUT_DEFS, effectiveKeys } from '../../core/shortcutRegistry'
 import { useFocusTrap } from '../../ui/useFocusTrap'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { KeyCaps } from '../KeyCaps'
 import { matchesShortcutQuery } from './ShortcutSettings'
 import { useAppPrefs } from '../appPrefs'
@@ -18,6 +19,7 @@ export function ShortcutOverlay({ onClose, onOpenSettings }: { readonly onClose:
   const [query, setQuery] = useState('')
   const dialog = useRef<HTMLDivElement | null>(null)
   useFocusTrap(dialog)
+  useEscapeToClose(true, onClose)
   const visible = useMemo(() => SHORTCUT_DEFS.filter((def) => matchesShortcutQuery(def, query, shortcuts)), [query, shortcuts])
 
   return createPortal(
@@ -28,13 +30,6 @@ export function ShortcutOverlay({ onClose, onOpenSettings }: { readonly onClose:
         role="dialog"
         aria-modal="true"
         aria-labelledby="sko-title"
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          event.stopPropagation()
-          event.nativeEvent.stopImmediatePropagation()
-          onClose()
-        }}
       >
         <header className="sko-head">
           <Keyboard size={18} aria-hidden="true" />

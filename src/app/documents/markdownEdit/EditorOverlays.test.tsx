@@ -272,3 +272,34 @@ describe('블록 손잡이와 글자 수', () => {
     expect(popup('.md-slash')).not.toBeNull()
   })
 })
+
+describe('블록 「+」 뒤의 Esc', () => {
+  const plus = async () => {
+    await act(async () => { fireEvent.pointerMove(document.querySelector('.md-edit-host')!, { clientX: 300, clientY: 210 }) })
+    const button = await screen.findByRole('button', { name: '아래에 블록 넣기' })
+    await act(async () => { fireEvent.click(button) })
+    await screen.findByRole('listbox', { name: '블록 넣기' })
+  }
+
+  it('「+」 가 친 / 와 새 문단을 거둔다', async () => {
+    const editor = await open('첫 문단\n')
+    await plus()
+    expect(editor.state.doc.childCount).toBe(2)
+    key(editor, 'Escape')
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(editor.state.doc.textContent).toBe('첫 문단')
+  })
+
+  it('손으로 친 / 는 Esc 뒤에도 남는다', async () => {
+    const editor = await open('첫 문단\n')
+    await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content: [{ type: 'text', text: '/' }] }); editor.commands.focus('end') })
+    await screen.findByRole('listbox', { name: '블록 넣기' })
+    key(editor, 'Escape')
+    expect(editor.state.doc.textContent).toBe('첫 문단/')
+  })
+
+  it('Tiptap 이 head 에 스타일을 넣지 않는다', async () => {
+    await open('글\n')
+    expect(document.head.querySelector('style[data-tiptap-style]')).toBeNull()
+  })
+})

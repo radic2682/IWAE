@@ -22,6 +22,15 @@ const ZERO_WIDTH = /​/gu
 const NO_OP_STYLE = /^(?:inherit|initial|unset|revert|revert-layer)$/iu
 const NO_BACKGROUND = /^(?:transparent|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/iu
 
+/**
+ * 요소의 style 을 글(속성)에서 읽는다. 배포판 CSP 는 HTML 로 만든 요소의 style="" 를 적용하지 않아 element.style 이 비어 있다
+ */
+function styleOf(element: Element): CSSStyleDeclaration {
+  const scratch = document.createElement('span')
+  scratch.style.cssText = element.getAttribute('style') ?? ''
+  return scratch.style
+}
+
 /** keepBackground: 바깥에 글자 배경색이 남아 있으면 transparent 도 「배경 없음」이라는 뜻이 있다 */
 function cleanStyle(style: CSSStyleDeclaration, keepBackground: boolean): string {
   return ALLOWED_STYLES
@@ -56,7 +65,8 @@ function cleanNode(node: Node, into: Node, doc: Document, keepBackground = false
       continue
     }
     const element = doc.createElement(tag.toLowerCase())
-    const style = [child instanceof HTMLElement ? cleanStyle(child.style, keepBackground) : '', extraStyle].filter(Boolean).join('; ')
+    const written = styleOf(child)
+    const style = [cleanStyle(written, keepBackground), extraStyle].filter(Boolean).join('; ')
     // 꾸밈이 하나도 안 남은 span 은 벗긴다(서식 없는 글이 서식 있는 글로 저장되지 않게)
     if (tag === 'SPAN' && style === '') {
       cleanNode(child, into, doc, keepBackground)
@@ -90,10 +100,10 @@ function cleanNode(node: Node, into: Node, doc: Document, keepBackground = false
         const value = Number(child.getAttribute(name))
         if (Number.isInteger(value) && value > 1 && value <= 50) element.setAttribute(name, String(value))
       }
-      const align = child.getAttribute('align') ?? (child instanceof HTMLElement ? child.style.textAlign : '')
+      const align = child.getAttribute('align') ?? written.textAlign
       if (align === 'left' || align === 'center' || align === 'right') element.setAttribute('align', align)
     }
-    cleanNode(child, element, doc, keepBackground || element.style.backgroundColor !== '')
+    cleanNode(child, element, doc, keepBackground || style.includes('background-color:'))
     into.appendChild(element)
   }
 }

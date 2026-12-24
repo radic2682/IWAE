@@ -296,6 +296,22 @@ export function isEmptyTextBlock(block: MemoNoteBlock): boolean {
   return (block.html ?? '').replace(/<(?!hr\b|img\b)[^>]*>/gu, '').replace(/&nbsp;|[ ​]/gu, '').trim() === ''
 }
 
+/**
+ * 지금 쓰고 있을 수 있는 빈 글 블록을 밖에서 온 노트에도 남긴다. 빈 글 블록은 파일에 쓰지 않으므로 파일의 것으로 그대로 바꾸면
+ * 글 쓰는 칸이 사라지며 치던 글을 잃는다. 자리는 바로 앞 블록 뒤(그 블록이 없으면 그 앞 블록 … 맨 앞)다
+ */
+export function keepEmptyTextBlocks(local: MemoNote, incoming: MemoNote): MemoNote {
+  const known = new Set(incoming.blocks.map((block) => block.id))
+  let blocks = incoming.blocks
+  local.blocks.forEach((block, index) => {
+    if (known.has(block.id) || !isEmptyTextBlock(block)) return
+    let at = 0
+    for (let before = index - 1; before >= 0 && at === 0; before -= 1) at = blocks.findIndex((item) => item.id === local.blocks[before]!.id) + 1
+    blocks = [...blocks.slice(0, at), block, ...blocks.slice(at)]
+  })
+  return blocks === incoming.blocks ? incoming : { ...incoming, blocks }
+}
+
 export function serializeMemoNote(note: MemoNote): string {
   const known: unknown[] = note.blocks.filter((block) => !isEmptyTextBlock(block))
   const kept = note.preserved?.blocks ?? []

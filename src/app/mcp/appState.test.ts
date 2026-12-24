@@ -145,7 +145,7 @@ describe('app_state / settings_get / sources', () => {
   it('source_remove 는 소프트 삭제: ai_undo 가 같은 내용으로 다시 단다', async () => {
     const store: Record<string, { id: string; label: string; target: string; note: string }[]> = {}
     let counter = 0
-    const base = makeEnv()
+    const base = makeEnv({ pdfs: { d1: ['본문'] } })
     const deps: McpDeps = {
       ...base.deps,
       docSources: {
@@ -158,6 +158,7 @@ describe('app_state / settings_get / sources', () => {
         },
         update: (docId, id, patch) => { store[docId] = (store[docId] ?? []).map((item) => item.id === id ? { ...item, ...patch } : item) },
         remove: (docId, id) => { store[docId] = (store[docId] ?? []).filter((item) => item.id !== id) },
+        restore: (docId, source) => { store[docId] = [...(store[docId] ?? []), source as never] },
       },
     }
     const { handleMcpOp } = await import('./index')

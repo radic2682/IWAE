@@ -5,6 +5,7 @@ import type { ResolvedTheme } from '../../core/theme'
 import { findSameTheme, isThemeFileName } from '../../core/themeFile'
 import { t } from '../../i18n'
 import { announceAction } from '../actionFeedback'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import {
   checkIncomingThemeFile,
   getThemeDropHover,
@@ -28,6 +29,7 @@ import '../../ui/user-theme.css'
 export function ThemeIntakeHost({ resolvedTheme }: { readonly resolvedTheme: ResolvedTheme }) {
   const [queue, setQueue] = useState<readonly IncomingThemeCheck[]>([])
   const [withHighlights, setWithHighlights] = useState(false)
+  const [step, setStep] = useState(0)
   const { themes } = useUserThemes()
   const hovering = useSyncExternalStore(subscribeThemeDropHover, getThemeDropHover, getThemeDropHover)
 
@@ -57,10 +59,11 @@ export function ThemeIntakeHost({ resolvedTheme }: { readonly resolvedTheme: Res
   }, [offer])
 
   const current = queue[0] ?? null
-  const currentKey = current === null ? null : `${current.file}:${current.kind}`
   // 다음 파일로 넘어가면 형광펜 색 선택은 다시 「안 바꿈」
-  useEffect(() => { setWithHighlights(false) }, [currentKey])
-  const next = () => setQueue((items) => items.slice(1))
+  useEffect(() => { setWithHighlights(false) }, [step])
+  // step 으로 창을 새로 만들어, 다음 파일에서도 처음 단추에 초점이 간다
+  const next = () => { setStep((value) => value + 1); setQueue((items) => items.slice(1)) }
+  useEscapeToClose(current !== null, next)
 
   const finish = (apply: boolean) => {
     if (current === null || current.kind !== 'ok') return
@@ -81,19 +84,12 @@ export function ThemeIntakeHost({ resolvedTheme }: { readonly resolvedTheme: Res
         ? createPortal(<div className="ut-drop-hint" role="status"><span>{t('테마 파일을 놓아 추가할 수 있습니다')}</span></div>, document.body)
         : null}
       {current === null ? null : createPortal(
-        <div className="confirm-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) next() }}>
+        <div key={step} className="confirm-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) next() }}>
           <div
             className="confirm-dialog ut-intake"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="ut-intake-title"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return
-              event.preventDefault()
-              event.stopPropagation()
-              event.nativeEvent.stopImmediatePropagation()
-              next()
-            }}
           >
             {current.kind === 'error' ? (
               <>

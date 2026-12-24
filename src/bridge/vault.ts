@@ -7,7 +7,7 @@ import { EMPTY_VERSION_GROUPS, parseVersionGroups, type VersionGroupsFile } from
 import { EMPTY_DOC_SOURCES, parseDocSources, type DocSourcesFile } from '../core/docSources'
 import { EMPTY_BIBLIOGRAPHY, parseBibliographyFile, type BibliographyFile } from '../core/bibliography'
 import { errorText } from '../core/errorText'
-import { parseTranslationCache, serializeTranslationCache, type TranslationCacheEntry } from '../core/translationCache'
+import { TRANSLATION_CACHE_VERSION, parseTranslationCache, serializeTranslationCache, type TranslationCacheEntry } from '../core/translationCache'
 import { VaultFileSync, isMergeableVaultPath, normalizeSyncKey, type DiskInspection, type RemoteChange, type SyncCodec, type VaultWriteMessage, type WriteTicket } from '../core/vaultSync'
 import { emptyCanvasDoc, serializeCanvasDoc } from '../core/canvasSerialize'
 import { parseCanvasDocument, type CanvasDocument, type CanvasDocumentV2 } from '../core/canvasDocument'
@@ -22,6 +22,7 @@ import {
   migrateLibraryToIndex,
   parseVaultIndex,
   parseVaultIndexLenient,
+  reconcileLibraryPdfEntries,
   type VaultIndexEntry,
   type VaultIndexFile,
 } from '../core/vaultIndex'
@@ -281,14 +282,24 @@ function writeIwaeFile(vault: VaultHandle, name: string, contents: string, fileI
   const ticket = mergeable ? fileSync.beginWrite(key, contents) : undefined
   // 줄에 서는 것도 지금(동기)이다. 폴더·경로 준비(IPC)를 먼저 기다리면 요청이 줄에 서는 순서가 뒤바뀌어
   // 앞선 저장의 바탕과 디스크가 어긋난다(여러 번 잇달아 지울 때 지운 항목이 되살아나던 까닭)
-  return fileSync.enqueue(key, async () => {
+  return fileSync.enqueue(key, () => undoBaseOnFailure(key, contents, ticket, async () => {
     const { mkdir } = await import('@tauri-apps/plugin-fs')
     await mkdir(await iwaePath(vault, ''), { recursive: true })
     // 하위 폴더(.iwae/sessions/ 등)에 쓰는 파일은 그 폴더도 만든다
     const slash = name.lastIndexOf('/')
     if (slash > 0) await mkdir(await iwaePath(vault, name.slice(0, slash)), { recursive: true })
     await fileSync.writeNow(await iwaePath(vault, name), contents, fileId, { mergeable, root: vault.root, ...(ticket === undefined ? {} : { ticket }) })
-  })
+  }))
+}
+
+/** 저장이 어디서든 실패하면(폴더 만들기 · 저장 직전 확인 · 쓰기) 병합 바탕을 실패 전으로 되돌린다 */
+async function undoBaseOnFailure(key: string, contents: string, ticket: WriteTicket | undefined, task: () => Promise<void>): Promise<void> {
+  try {
+    await task()
+  } catch (error) {
+    if (ticket !== undefined) fileSync.writeFailed(key, contents, ticket)
+    throw error
+  }
 }
 
 /** 파일이 없다: 이 파일에 대해 기억하던 읽기 전용·건너뛴 항목을 지운다 */
@@ -369,7 +380,7 @@ export function writeVaultRelativeText(
   const mergeable = isDesktop() && isMergeableVaultPath(vault.root, key)
   const ticket = mergeable ? fileSync.beginWrite(key, contents) : undefined
   // writeIwaeFile 과 같다: 줄에 서는 순서를 요청 순서와 맞춘다
-  return fileSync.enqueue(key, async () => {
+  return fileSync.enqueue(key, () => undoBaseOnFailure(key, contents, ticket, async () => {
     const { join } = await import('@tauri-apps/api/path')
     const { mkdir } = await import('@tauri-apps/plugin-fs')
     const directory = await join(vault.root, ...parts.slice(0, -1))
@@ -378,7 +389,7 @@ export function writeVaultRelativeText(
     // 다른 프로그램(AI 에이전트·동기화 도구·git)이 파일을 먼저 고쳤으면 쓰지 않는다: 호출한 쪽이 되읽기·충돌 선택으로 이어 간다
     if (options.guardExternalChange === true && isDesktop()) await fileSync.guardWrite(target)
     await fileSync.writeNow(target, contents, historyFileId('vault', parts.join('/')), { mergeable, root: vault.root, ...(ticket === undefined ? {} : { ticket }) })
-  })
+  }))
 }
 
 /** 파일의 디스크 내용을 이 창이 마지막으로 읽거나 쓴 내용과 견준다 */
@@ -803,6 +814,13 @@ export async function attachPdfToLibrary(
     attachmentPolicy: payload.policy,
   }
   await writeLibrary(vault, [...entries, entry])
+  // 색인에도 바로 적는다: 새로 고침 전에 휴지통·옮기기가 색인에서 이 문서를 찾는다
+  try {
+    const index = await readVaultIndex(vault)
+    await writeVaultIndex(vault, reconcileLibraryPdfEntries(index, [entry], entry.addedAt))
+  } catch {
+    // 못 적어도 문서는 등록됐다: 다음 새로 고침이 색인을 맞춘다
+  }
   return entry
 }
 
@@ -1613,9 +1631,10 @@ async function relinkVaultCopy(
  */
 /**
  * 이번 실행에서 이미 살펴본(등록할 것이 없던) Vault PDF 경로 → 그 내용의 SHA-256. 새로고침마다 다시 해시를 재지 않게.
- * 같은 내용을 가진 등록 문서가 사라지면(원본을 지우거나 옮김) 다시 살펴야 하므로 해시를 같이 기억한다
+ * 같은 내용을 가진 등록 문서가 사라지면(원본을 지우거나 옮김) 다시 살펴야 하므로 해시를 같이 기억한다.
+ * 같은 경로에 다른 파일을 덮어 넣을 수 있으므로 크기·수정 시각(stamp)이 같을 때만 건너뛴다
  */
-const checkedUnlistedPaths = new Map<string, string>()
+const checkedUnlistedPaths = new Map<string, { sha256: string; stamp: string }>()
 
 /**
  * 등록할 것이 없었을 때 살펴본 Vault 의 모습(목록·문서 목록·색인). 부른 쪽이 이어서 같은 것을 다시 읽지 않고 쓴다.
@@ -1629,12 +1648,19 @@ export interface UnlistedPdfSnapshot {
 
 export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: UnlistedPdfSnapshot): Promise<string[]> {
   const { join } = await import('@tauri-apps/api/path')
+  const { stat } = await import('@tauri-apps/plugin-fs')
   const tree = await listVaultTree(vault)
   const library = await readLibrary(vault)
   const index = await readVaultIndex(vault)
   // 경로는 유니코드 정규화(NFC)를 맞춰 견준다: 맥에서 동기화된 한글 파일 이름(NFD)이 다른 파일로 보여 PDF 가 새 ID 로 또 등록되지 않게
   const pathKey = (path: string) => path.replaceAll('\\', '/').normalize('NFC').toLocaleLowerCase()
-  const known = new Set(index.entries.filter((entry) => entry.kind === 'pdf').map((entry) => pathKey(entry.path)))
+  // 색인에만 있고 문서 목록에 없는 PDF(목록 파일이 깨져 새로 시작한 경우)는 아직 등록되지 않은 것이다: 색인의 ID·이름으로 목록을 다시 만든다
+  const listedIds = new Set([...library.map((entry) => entry.docId), ...keptItems(vault, 'library.json').map((item) => (item as readonly [string, unknown])[0])])
+  const listedPaths = new Set(library.map((entry) => libraryEntryVaultPath(entry)).filter((path) => path !== null).map(pathKey))
+  const pdfEntries = index.entries.filter((entry) => entry.kind === 'pdf')
+  const orphans = pdfEntries.filter((entry) => !listedIds.has(entry.id) && !listedPaths.has(pathKey(entry.path)))
+  const orphanAt = new Map(orphans.filter((entry) => entry.storage === 'vault').map((entry) => [pathKey(entry.path), entry]))
+  const known = new Set(pdfEntries.map((entry) => pathKey(entry.path)).filter((path) => !orphanAt.has(path)))
   const nextLibrary = [...library]
   const presentPaths = new Set(tree.filter((entry) => !entry.isDirectory).map((entry) => pathKey(entry.path)))
   const ownerOf = (sha256: string) => nextLibrary.find((entry) => entry.sha256 === sha256)
@@ -1646,6 +1672,8 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: U
   const candidates = tree.filter((entry) => !entry.isDirectory
     && isPdfPath(entry.path)
     && !known.has(pathKey(entry.path)))
+    // 색인에 있던 자리를 먼저 본다: 같은 내용의 사본이 그 문서의 ID 를 가져가지 않게
+    .sort((left, right) => Number(orphanAt.has(pathKey(right.path))) - Number(orphanAt.has(pathKey(left.path))))
   const added: VaultLibraryEntry[] = []
   const relinked: string[] = []
   const indexEntries = [...index.entries]
@@ -1653,10 +1681,17 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: U
   for (const [order, candidate] of candidates.entries()) {
     const relative = candidate.path.replaceAll('\\', '/')
     const absolute = await join(vault.root, ...relative.split('/'))
-    // 이미 본 파일(같은 크기·같은 내용이라 등록할 것이 없던 것)은 다시 보지 않는다
-    const checkedHash = checkedUnlistedPaths.get(absolute)
-    if (checkedHash !== undefined) {
-      const checkedOwner = ownerOf(checkedHash)
+    // 이미 본 파일(같은 크기·같은 수정 시각이고 등록할 것이 없던 것)은 다시 보지 않는다
+    let stamp = ''
+    try {
+      const info = await stat(absolute)
+      if (info) stamp = `${info.size}:${info.mtime?.getTime() ?? ''}`
+    } catch {
+      // 시각을 못 읽으면 내용만 본다
+    }
+    const checked = checkedUnlistedPaths.get(absolute)
+    if (checked !== undefined && checked.stamp === stamp) {
+      const checkedOwner = ownerOf(checked.sha256)
       if (checkedOwner !== undefined && ownerFileExists(checkedOwner)) continue
     }
     // 먼저 해시만 잰다. 이미 등록된 PDF 와 내용이 같으면(다른 폴더의 사본 등) 열지 않는다.
@@ -1668,7 +1703,7 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: U
       const owner = ownerOf(identity.sha256)
       if (owner !== undefined) {
         if (ownerFileExists(owner)) {
-          checkedUnlistedPaths.set(absolute, identity.sha256)
+          checkedUnlistedPaths.set(absolute, { sha256: identity.sha256, stamp })
         } else {
           // 등록된 문서의 파일이 사라지고 같은 내용의 파일이 새로 보인다 = 탐색기에서 옮기거나 이름을 바꾼 것.
           // 새 문서로 올리면 같은 docId 가 겹치고 하이라이트·책갈피가 옛 항목에 남으므로, 그 문서를 새 자리로 잇는다
@@ -1689,16 +1724,17 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: U
       if (!(error instanceof Error) || error.name !== 'PdfPasswordError') continue
       meta = { docId: identity.docId, sha256: identity.sha256, size: identity.size, pageCount: 0 }
     }
-    if (ownerOf(meta.sha256) !== undefined) {
-      checkedUnlistedPaths.set(absolute, meta.sha256)
-      continue
-    }
-    checkedUnlistedPaths.set(absolute, meta.sha256)
+    checkedUnlistedPaths.set(absolute, { sha256: meta.sha256, stamp })
+    if (ownerOf(meta.sha256) !== undefined) continue
+    const stale = orphanAt.get(pathKey(relative)) ?? orphans.find((entry) => entry.id === meta.docId)
+    const docId = stale?.id ?? meta.docId
+    // 같은 ID 의 문서가 이미 있으면(앱에서 편집한 문서의 원래 내용 사본 등) 그 항목을 덮어쓰지 않는다
+    if (nextLibrary.some((entry) => entry.docId === docId)) continue
     const folderPath = relative.split('/').slice(0, -1).join('/')
-    const title = relative.split('/').at(-1)!.replace(/\.pdf$/iu, '')
-    const addedAt = new Date(now.getTime() + order).toISOString()
+    const title = stale?.displayName || relative.split('/').at(-1)!.replace(/\.pdf$/iu, '')
+    const addedAt = stale?.addedAt ?? new Date(now.getTime() + order).toISOString()
     const addedEntry: VaultLibraryEntry = {
-      docId: meta.docId,
+      docId,
       path: absolute,
       sha256: meta.sha256,
       size: meta.size,
@@ -1710,8 +1746,8 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: U
     }
     added.push(addedEntry)
     nextLibrary.push(addedEntry)
-    indexEntries.push(createVaultIndexEntry({
-      id: meta.docId,
+    const rebuilt = createVaultIndexEntry({
+      id: docId,
       kind: 'pdf',
       storage: 'vault',
       path: relative,
@@ -1719,9 +1755,29 @@ export async function registerUnlistedVaultPdfs(vault: VaultHandle, snapshot?: U
       contentHash: meta.sha256,
       size: meta.size,
       addedAt,
-    }))
+    })
+    const staleAt = indexEntries.findIndex((entry) => entry.id === docId)
+    if (staleAt >= 0) indexEntries[staleAt] = { ...indexEntries[staleAt]!, storage: 'vault', path: relative, contentHash: meta.sha256, size: meta.size, missing: false }
+    else indexEntries.push(rebuilt)
   }
-  if (added.length === 0 && relinked.length === 0) {
+  // Vault 밖을 참조하던 문서는 색인에 남은 경로로 다시 올린다
+  const restored: VaultLibraryEntry[] = []
+  for (const entry of orphans) {
+    if (entry.storage !== 'reference' || entry.contentHash === null || nextLibrary.some((other) => other.docId === entry.id)) continue
+    const restoredEntry: VaultLibraryEntry = {
+      docId: entry.id,
+      path: entry.path,
+      sha256: entry.contentHash,
+      size: entry.size ?? 0,
+      pages: 0,
+      title: entry.displayName,
+      addedAt: entry.addedAt,
+      attachmentPolicy: { kind: 'reference' },
+    }
+    restored.push(restoredEntry)
+    nextLibrary.push(restoredEntry)
+  }
+  if (added.length === 0 && relinked.length === 0 && restored.length === 0) {
     if (snapshot !== undefined) {
       snapshot.tree = tree
       snapshot.library = library
@@ -1804,7 +1860,10 @@ export async function readTranslationCache(vault: VaultHandle): Promise<Translat
   }
   try {
     const text = await readTextFile(path)
-    const parsed = parseTranslationCache(JSON.parse(text))
+    const raw = JSON.parse(text) as unknown
+    // 더 새 버전이 쓴 번역 기록은 읽기만 한다
+    noteNewerVersion(vault, 'translations.json', isRecord(raw) ? raw.version : undefined, TRANSLATION_CACHE_VERSION)
+    const parsed = parseTranslationCache(raw)
     trackRead(path, text)
     return parsed
   } catch {

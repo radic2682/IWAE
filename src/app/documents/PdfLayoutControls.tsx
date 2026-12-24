@@ -87,7 +87,8 @@ export function PdfSplitMenu({ place, value, onChange, onClose, anchor }: {
     return () => window.removeEventListener('pointerdown', onDown, true)
   }, [anchor, close])
   // 열리면 항목에 초점, ↑↓←→ · Home · End 로 옮기고, Esc 는 닫고 단추로 돌아간다
-  useMenuKeyboard({ open: true, menuRef, returnTo: anchor, onClose, grid: true })
+  // capture: 앱 전역 메뉴 키(treeKeyboard)보다 먼저 받아, ↑↓ 한 번에 두 칸 가지 않게
+  useMenuKeyboard({ open: true, menuRef, returnTo: anchor, onClose, grid: true, capture: true })
   return createPortal(
     <div ref={menuRef} className="pdf-split-menu" role="menu" aria-label={t('화면 나누기')} style={{ top: place.top, right: place.right }}>
       <div className="pdf-split-menu-head">{t('화면 나누기: 같은 PDF의 다른 쪽을 함께 봅니다')}</div>

@@ -109,6 +109,33 @@ function insertBlock(state: TextState, block: string, cursor: { from: number; to
   return { text: before + lead + block + trail + after, start: insertAt + cursor.from, end: insertAt + cursor.to }
 }
 
+/** 고른 자리가 코드 울타리 안(울타리 줄 포함)이면 울타리 두 줄을 뺀 글. 아니면 null */
+function removeFence(state: TextState): TextState | null {
+  const { text, start, end } = state
+  let open: { readonly from: number; readonly body: number; readonly mark: string } | null = null
+  let from = 0
+  for (const line of text.split('\n')) {
+    const next = from + line.length + 1
+    if (open === null) {
+      const mark = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1]
+      if (mark !== undefined) open = { from, body: next, mark }
+    } else {
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/u.exec(line)?.[1]
+      if (closing !== undefined && closing[0] === open.mark[0] && closing.length >= open.mark.length) {
+        if (start >= open.from && end <= from + line.length) {
+          // 안쪽 글(끝 줄바꿈은 닫는 울타리와 함께 뺀다)
+          const inner = text.slice(open.body, Math.max(open.body, from - 1))
+          const at = (index: number) => open!.from + Math.min(Math.max(index - open!.body, 0), inner.length)
+          return { text: text.slice(0, open.from) + inner + text.slice(from + line.length), start: at(start), end: at(end) }
+        }
+        open = null
+      }
+    }
+    from = next
+  }
+  return null
+}
+
 /** 서식 단추 · 단축키 하나를 글에 적용한다. link 는 주소를 모르면 `[글](주소)` 에서 주소 자리를 고른다 */
 export function applySourceFormat(state: TextState, format: SourceFormat, options: { readonly url?: string; readonly imagePath?: string; readonly alt?: string } = {}): TextState {
   switch (format) {
@@ -139,6 +166,8 @@ export function applySourceFormat(state: TextState, format: SourceFormat, option
     case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6':
       return heading(state, Number(format.slice(1)))
     case 'codeBlock': {
+      const unfenced = removeFence(state)
+      if (unfenced !== null) return unfenced
       const selected = state.text.slice(state.start, state.end)
       if (selected === '') return insertBlock(state, '```\n\n```', { from: 4, to: 4 })
       return insertBlock({ ...state }, `\`\`\`\n${selected}\n\`\`\``, { from: 4, to: 4 + selected.length })

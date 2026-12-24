@@ -72,6 +72,14 @@ export function useDocSources(vault: VaultHandle | null) {
     commit({ ...ref.current, [docId]: (ref.current[docId] ?? []).filter((item) => item.id !== sourceId) })
   }, [commit])
 
+  /** 되돌리기용: 뺀 출처를 id·더한 때까지 그대로 되살린다 */
+  const restore = useCallback((docId: string, source: DocSource) => {
+    const current = ref.current[docId] ?? []
+    if (current.some((item) => item.id === source.id)) return
+    const next = addSource(current, source)
+    if (next !== current) commit({ ...ref.current, [docId]: next })
+  }, [commit])
+
   /** 글 문서가 옮겨졌다(열쇠가 파일 경로) */
   const moveDocs = useCallback((moved: ReadonlyMap<string, string>) => {
     const next = renameKeys(ref.current, moved)
@@ -85,5 +93,5 @@ export function useDocSources(vault: VaultHandle | null) {
     commit(rest)
   }, [commit])
 
-  return { sources, add, update, remove, forget, moveDocs }
+  return { sources, add, update, remove, restore, forget, moveDocs }
 }

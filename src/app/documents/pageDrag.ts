@@ -183,9 +183,11 @@ function targetAt(x: number, y: number, ownDocId: string, crossAllowed: boolean)
 
 /** 탭이 쪽을 받을 수 있나. 받을 수 없으면 이유(없으면 null 은 받는다는 뜻) */
 type TabVerdict = { readonly ok: true } | { readonly ok: false; readonly silent: boolean; readonly reason: string }
-function tabVerdict(target: Extract<Target, { kind: 'tab' }>, ownDocId: string): TabVerdict {
+function tabVerdict(target: Extract<Target, { kind: 'tab' }>, ownDocId: string, crossAllowed: boolean): TabVerdict {
   if (!target.element.classList.contains('pane-top-tab-pdf')) return { ok: false, silent: true, reason: '' }
   if (target.docId === ownDocId) return { ok: false, silent: true, reason: '' }
+  // 새 빈 쪽은 파일에 없어 다른 PDF 로 갈 수 없다: 그 탭의 화면을 열지 않고 이유를 알린다
+  if (!crossAllowed) return { ok: false, silent: false, reason: t('빈 쪽은 다른 PDF로 끌어 넣을 수 없습니다') }
   const info = host?.docInfo(target.docId) ?? null
   if (info === null || !info.editable) return { ok: false, silent: false, reason: t('Vault에 없는 PDF에는 쪽을 끌어 넣을 수 없습니다') }
   return { ok: true }
@@ -306,7 +308,7 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
     }
     setHover(null)
     if (target.kind === 'tab') {
-      const verdict = tabVerdict(target, options.docId)
+      const verdict = tabVerdict(target, options.docId, crossAllowed)
       if (!verdict.ok) {
         clearDwell()
         setTabState(target.element, null)
@@ -384,7 +386,7 @@ export function startPageDrag(down: { readonly clientX: number; readonly clientY
         }
       }
     } else if (target.kind === 'tab') {
-      const verdict = tabVerdict(target, options.docId)
+      const verdict = tabVerdict(target, options.docId, crossAllowed)
       if (verdict.ok && options.pages !== null) {
         deliverPages(target.docId, { index: null, pages: options.pages })
         landed = true

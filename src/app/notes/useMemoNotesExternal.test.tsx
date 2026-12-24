@@ -116,6 +116,19 @@ describe('외부에서 바뀐 노트', () => {
     await waitFor(() => expect(result.current.entries.map((entry) => entry.title)).toEqual(['Fresh', 'Main']), { timeout: 3000 })
   })
 
+  it('파일이 밖에서 바뀌어도 지금 쓰고 있는 새 글 블록(아직 빈 칸)은 그 자리에 남는다', async () => {
+    disk.set(PATH, text(note('a')))
+    const { result } = await open()
+    act(() => result.current.updateNoteAt(PATH, (current) => ({ ...current, blocks: [...current.blocks, { id: 'typing', kind: 'text', text: '' }] })))
+    await waitFor(() => expect(bridge.writes).toEqual([PATH]))
+    // 빈 글 블록은 파일에 쓰지 않는다
+    disk.set(PATH, text(note('a')))
+    known.set(PATH, text(note('a')))
+    disk.set(PATH, text(note('a', 'outside')))
+    await act(async () => { watchers.callback!({ notePaths: [PATH], rescan: false }) })
+    await waitFor(() => expect(blockIds(result.current.noteAt(PATH))).toEqual(['a', 'typing', 'outside']))
+  })
+
   it('앱 자신의 저장은 다시 읽기도 충돌도 일으키지 않는다', async () => {
     const { result, messages } = await open()
     act(() => result.current.updateOpen((current) => ({ ...current, blocks: [...current.blocks, ...note('mine').blocks] })))

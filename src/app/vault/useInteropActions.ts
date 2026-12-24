@@ -38,8 +38,7 @@ interface InteropDeps {
   readonly highlights: readonly PersistentPdfHighlight[]
   readonly addManyHighlights: (highlights: readonly PersistentPdfHighlight[]) => number
   readonly memoNotes: {
-    readonly entries: readonly { readonly path: string; readonly title: string; readonly docId?: string }[]
-    readonly listNotes: () => { path: string; title: string; blocks: number }[]
+    readonly listNotes: () => { path: string; title: string; blocks: number; docId?: string }[]
     readonly editNoteTitled: (title: string, change: (note: MemoNote) => MemoNote, create: boolean) => string
   }
   readonly docOwner: (docId: string) => string | null
@@ -69,8 +68,10 @@ export function useInteropActions(deps: InteropDeps) {
   const addToDocNote = useCallback((docId: string, highlightIds: readonly string[], texts: readonly string[]) => {
     const { memoNotes, docOwner, docLabel } = ref.current
     const owner = docOwner(docId) ?? docId
-    const existing = memoNotes.entries.find((entry) => entry.docId === owner)
-    const title = existing?.title ?? docNoteTitle(docLabel(owner), memoNotes.listNotes().map((note) => note.title))
+    // entries 는 다음 그림에서야 바뀐다: 잇달아 부르면 방금 만든 노트를 모르므로 최신 목록에서 찾는다
+    const notes = memoNotes.listNotes()
+    const existing = notes.find((entry) => entry.docId === owner)
+    const title = existing?.title ?? docNoteTitle(docLabel(owner), notes.map((note) => note.title))
     const path = memoNotes.editNoteTitled(title, (note) => {
       const have = new Set(note.blocks.flatMap((block) => (block.kind === 'memo' ? memoHighlightIds(block) : [])))
       const haveText = new Set(note.blocks.flatMap((block) => (block.kind === 'text' ? [block.text.trim()] : [])))

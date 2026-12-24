@@ -111,3 +111,12 @@ describe('Markdown 앞머리 · 제목 id · 깨진 주소', () => {
     expect(resolveMarkdownLink('%ED%95%9C.md', 'a.md')).toEqual({ kind: 'document', path: '한.md', anchor: null })
   })
 })
+
+describe('표 칸 정렬', () => {
+  it('CSP 가 막는 style 속성 대신 align 속성으로 적는다', () => {
+    const html = renderMarkdown('| a | b | c |\n|:---|:---:|---:|\n| 1 | 2 | 3 |\n')
+    expect(html).not.toContain('style=')
+    expect(html).toContain('<th align="center">b</th>')
+    expect(html).toContain('<td align="right">3</td>')
+  })
+})

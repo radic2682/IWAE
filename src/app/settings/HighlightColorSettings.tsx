@@ -13,6 +13,7 @@ import {
   type HighlightColorDef,
 } from '../../core/highlightColors'
 import { t } from '../../i18n'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { setAppPref, type OtherNoteHighlights } from '../appPrefs'
 import { useHighlightColors, useOtherNoteHighlights } from '../documents/highlightColorStyle'
 import { useHighlightColorUsage } from '../documents/highlightColorUsage'
@@ -72,6 +73,14 @@ export function HighlightColorSettings() {
     try { input.showPicker() } catch { input.click() }
   }
 
+  // 지우기 확인을 그만두면 초점은 그 색의 지우기 단추로 돌아간다
+  const cancelRemove = () => {
+    const id = confirmId
+    setConfirmId(null)
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-hlc-row="${id}"] .hlc-remove`)?.focus())
+  }
+  useEscapeToClose(confirmId !== null, cancelRemove)
+
   const requestRemove = (id: string) => {
     if ((usage.get(id) ?? 0) > 0) setConfirmId(id)
     else save(removeHighlightColor(colors, id))
@@ -110,9 +119,9 @@ export function HighlightColorSettings() {
     if (delta === 0) return
     event.preventDefault()
     save(moveHighlightColor(colors, index, index + delta))
-    // 순서가 바뀐 뒤에도 같은 손잡이에 초점이 남게 한다
-    const grips = listRef.current?.querySelectorAll<HTMLButtonElement>('.hlc-grip')
-    requestAnimationFrame(() => grips?.[index + delta]?.focus())
+    // 순서가 바뀐 뒤에도 같은 색의 손잡이에 초점이 남게 한다(줄이 옮겨 가며 초점을 잃는다)
+    const grip = event.currentTarget
+    requestAnimationFrame(() => grip.focus())
   }
 
   return (
@@ -181,7 +190,7 @@ export function HighlightColorSettings() {
                 <span className="hlc-confirm" role="alertdialog" aria-label={t('색 지우기')}>
                   <span>{t('이 색으로 칠한 형광펜 {count}개는 「기타」 색으로 보입니다.', { count })}</span>
                   <button type="button" className="hlc-confirm-yes" onClick={() => { setConfirmId(null); save(removeHighlightColor(colors, color.id)) }}>{t('지우기')}</button>
-                  <button type="button" onClick={() => setConfirmId(null)}>{t('취소')}</button>
+                  <button type="button" autoFocus onClick={cancelRemove}>{t('취소')}</button>
                 </span>
               ) : (
                 <>

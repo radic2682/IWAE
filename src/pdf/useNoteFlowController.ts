@@ -131,7 +131,12 @@ export function useNoteFlowController(input: NoteFlowControllerInput) {
   const onEdit = useEvent((key: string | null) => setEditingKey(key))
   const onActivate = useEvent((key: string | null) => setActiveKey(key))
   const onSaveMemo = useEvent((highlightId: string, content: MemoContent) => onHighlightUpdated?.(highlightId, { note: content.text, noteHtml: content.html }))
-  const onSaveText = useEvent((key: string, content: MemoContent) => updateNote((current) => content.text.trim() === '' ? removeBlock(current, key) : updateTextBlock(current, key, content.text, content.html)))
+  const onSaveText = useEvent((key: string, content: MemoContent) => updateNote((current) => {
+    if (content.text.trim() === '') return removeBlock(current, key)
+    // 쓰는 사이 밖에서 이 블록을 지웠어도 쓴 글은 버리지 않고 끝에 남긴다
+    const target = current.blocks.some((block) => block.id === key) ? current : insertBlock(current, { id: key, kind: 'text', text: '' }, current.blocks.length)
+    return updateTextBlock(target, key, content.text, content.html)
+  }))
   const onRemoveText = useEvent((key: string) => updateNote((current) => removeBlock(current, key)))
   const onRecolor = useEvent((id: string, color: PdfHighlightColor) => onHighlightUpdated?.(id, { color }))
   const onDeleteMemo = useEvent((id: string) => {

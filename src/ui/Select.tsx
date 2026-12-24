@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CaretDown, Check } from '@phosphor-icons/react'
+import { useEscapeToClose } from './useEscapeToClose'
 import './select.css'
 
 export interface SelectOption {
@@ -61,7 +62,8 @@ export function Select({ value, options, onChange, ariaLabel, disabled = false, 
       if (buttonRef.current?.contains(target) || listRef.current?.contains(target)) return
       setOpen(false)
     }
-    const away = (event: Event) => { if (!listRef.current?.contains(event.target as Node)) setOpen(false) }
+    // resize 의 target 은 window 라 Node 가 아니다
+    const away = (event: Event) => { if (!(event.target instanceof Node && listRef.current?.contains(event.target))) setOpen(false) }
     window.addEventListener('pointerdown', close, true)
     window.addEventListener('scroll', away, true)
     window.addEventListener('resize', away)
@@ -71,6 +73,8 @@ export function Select({ value, options, onChange, ariaLabel, disabled = false, 
       window.removeEventListener('resize', away)
     }
   }, [open])
+
+  useEscapeToClose(open, () => setOpen(false))
 
   useEffect(() => {
     if (!open || active < 0) return
@@ -97,7 +101,6 @@ export function Select({ value, options, onChange, ariaLabel, disabled = false, 
       }
       return
     }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); return }
     if (event.key === 'Tab') { setOpen(false); return }
     const next = event.key === 'ArrowDown' ? Math.min(active + 1, options.length - 1)
       : event.key === 'ArrowUp' ? Math.max(active - 1, 0)

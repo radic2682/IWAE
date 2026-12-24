@@ -42,6 +42,7 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
   const [busy, setBusy] = useState<string | null>(null)
   const [pullProgress, setPullProgress] = useState<PullProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [indexing, setIndexing] = useState(false)
 
   const refreshIndex = useCallback(() => {
     void ragStatus().then(setIndex).catch(() => undefined)
@@ -68,6 +69,13 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
       stop()
     }
   }, [refreshIndex])
+
+  // 색인이 도는 동안은 상태를 다시 묻는다(「끝」 알림이 running 이 풀리기 전에 올 수 있다)
+  useEffect(() => {
+    if (index?.running !== true) return
+    const timer = setTimeout(refreshIndex, 500)
+    return () => clearTimeout(timer)
+  }, [index, refreshIndex])
 
   const embedding = settings?.embedding
   useEffect(() => {
@@ -188,8 +196,19 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
               ? ` ${t('의미 검색은 {percent}%까지 준비했습니다', { percent: Math.floor((index.embedded / index.chunks) * 100) })}` : null}
           </small>
         </div>
-        <button type="button" disabled={index?.running === true} onClick={() => void ragIndex().then(refreshIndex)}>
-          <ArrowClockwise size={14} aria-hidden="true" /> {index?.running ? t('색인 중…') : t('지금 색인')}
+        <button
+          type="button"
+          disabled={indexing || index?.running === true}
+          onClick={() => {
+            setIndexing(true)
+            void ragIndex()
+              .then(() => ragStatus())
+              .then(setIndex)
+              .catch((cause: unknown) => setError(errorText(cause)))
+              .finally(() => setIndexing(false))
+          }}
+        >
+          <ArrowClockwise size={14} aria-hidden="true" /> {indexing || index?.running ? t('색인 중…') : t('지금 색인')}
         </button>
       </div>
 
@@ -205,7 +224,7 @@ export function AiSettings({ listModels, pullModel }: AiSettingsProps) {
             className="ai-settings-switch"
             aria-label={t('의미 검색 사용')}
             aria-checked={settings.embedding.enabled}
-            disabled={busy === 'embedding' || modelInstalled === false}
+            disabled={busy === 'embedding' || (!settings.embedding.enabled && modelInstalled !== true)}
             onClick={() => void enableSemantic(!settings.embedding.enabled)}
           >
             <span />

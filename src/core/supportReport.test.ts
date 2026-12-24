@@ -61,3 +61,29 @@ describe('redactText file names with spaces', () => {
     expect(out).toBe('open <vault>/<file>.pdf failed')
   })
 })
+
+describe('공백이 든 경로', () => {
+  it('Windows 경로: 공백이 든 폴더·사용자·파일 이름까지 통째로 가린다', () => {
+    expect(redactText('path C:\\Users\\someone\\Secret Folder\\file.pdf')).toBe('path <path>') // release-scan-allow
+    expect(redactText('open C:\\Users\\Gil Dong\\My Stuff')).toBe('open <path>') // release-scan-allow
+    expect(redactText('saved C:/Users/Gil Dong/my secret notes.md ok')).toBe('saved <path> ok') // release-scan-allow
+    expect(redactText('C:\\Users\\a b -> D:\\c d')).not.toMatch(/a b|c d/) // release-scan-allow
+    expect(redactText('copy /Users/Gil Dong/a b.pdf done')).toBe('copy <path> done') // release-scan-allow
+  })
+
+  it('UNC 경로', () => {
+    expect(redactText('read \\\\nas\\Team Share\\Kim Lab\\final draft.docx now')).toBe('read <path> now') // release-scan-allow
+    expect(redactText('read \\\\nas\\Team Share\\Kim Lab')).toBe('read <path>') // release-scan-allow
+  })
+
+  it('가를 수 있는 뒤 문장은 남긴다', () => {
+    expect(redactText('C:\\Users\\Gil Dong\\My Stuff: access denied')).toBe('<path>: access denied') // release-scan-allow
+    expect(redactText('C:\\data\\x y failed to open')).toBe('<path> failed to open') // release-scan-allow
+    expect(redactText('Folder C:\\data\\x y. Try again.')).toBe('Folder <path>. Try again.') // release-scan-allow
+    expect(redactText('"C:\\data\\x y" was skipped')).toBe('"<path>" was skipped') // release-scan-allow
+  })
+
+  it('Vault 안의 폴더 이름도 가린다', () => {
+    expect(redactText('list D:\\v\\Secret Folder: denied', { vaultRoot: 'D:\\v' })).toBe('list <vault>/<path>: denied') // release-scan-allow
+  })
+})

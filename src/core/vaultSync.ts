@@ -64,6 +64,8 @@ interface FileState {
   synced?: string | null
   mirror?: string | null
   hash?: string
+  /** 쓰지 못한 저장: 이 내용(contents)은 디스크에 간 적이 없다. 줄에서 기다리던 다음 저장이 이것을 바탕으로 잡고 있으면 base 로 되돌린다 */
+  unsaved?: { readonly contents: string; readonly base: string | null | undefined }
   listeners: Set<RemoteListener>
 }
 
@@ -171,6 +173,21 @@ export class VaultFileSync {
     return ticket
   }
 
+  /**
+   * beginWrite 로 시작한 저장이 실패했다. 바탕을 실패 전으로 되돌려야 다음 저장이 이 변경까지 함께 쓴다 —
+   * 그대로 두면 「바탕에 있는데 디스크에 없는 것 = 밖에서 지운 것」으로 읽혀, 화면과 파일에서 조용히 사라진다
+   */
+  writeFailed(path: string, contents: string, ticket: WriteTicket): void {
+    const state = this.state(path)
+    const base = this.baseOf(state, ticket.base)
+    state.unsaved = { contents, base }
+    if (state.mirror === contents) state.mirror = base
+  }
+
+  private baseOf(state: FileState, base: string | null | undefined): string | null | undefined {
+    return state.unsaved !== undefined && base === state.unsaved.contents ? state.unsaved.base : base
+  }
+
   subscribe(path: string, listener: RemoteListener): () => void {
     const state = this.state(path)
     state.listeners.add(listener)
@@ -211,7 +228,14 @@ export class VaultFileSync {
   /** enqueue + writeNow: 경로를 이미 아는 저장 */
   write(path: string, contents: string, fileId: string, options: { mergeable: boolean; ticket?: WriteTicket; root?: string }): Promise<void> {
     const ticket = options.ticket ?? (options.mergeable ? this.beginWrite(path, contents) : undefined)
-    return this.enqueue(path, () => this.writeNow(path, contents, fileId, { ...options, ...(ticket === undefined ? {} : { ticket }) }))
+    return this.enqueue(path, async () => {
+      try {
+        await this.writeNow(path, contents, fileId, { ...options, ...(ticket === undefined ? {} : { ticket }) })
+      } catch (error) {
+        if (ticket !== undefined) this.writeFailed(path, contents, ticket)
+        throw error
+      }
+    })
   }
 
   private async writePlain(path: string, contents: string, fileId: string, root: string): Promise<void> {
@@ -221,8 +245,9 @@ export class VaultFileSync {
     this.io.broadcast({ root, path, hash, source: this.label })
   }
 
-  private async writeMerged(path: string, contents: string, fileId: string, base: string | null | undefined, root: string): Promise<void> {
+  private async writeMerged(path: string, contents: string, fileId: string, requestedBase: string | null | undefined, root: string): Promise<void> {
     const state = this.state(path)
+    const base = this.baseOf(state, requestedBase)
     let lastError: unknown
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const current = await this.io.readText(path)
@@ -239,6 +264,7 @@ export class VaultFileSync {
             const hash = await this.io.atomicWrite(path, contents, state.hash ?? null, fileId, root, true)
             state.hash = hash
             state.synced = contents
+            delete state.unsaved
             this.io.broadcast({ root, path, hash, source: this.label })
             return
           }
@@ -248,6 +274,7 @@ export class VaultFileSync {
       }
       if (current !== null && toWrite === current) {
         state.synced = current
+        delete state.unsaved
         return
       }
       try {
@@ -255,6 +282,7 @@ export class VaultFileSync {
         const hash = await this.io.atomicWrite(path, toWrite, expected, fileId, root, attempt === MAX_ATTEMPTS - 1)
         state.hash = hash
         state.synced = toWrite
+        delete state.unsaved
         this.io.broadcast({ root, path, hash, source: this.label })
         if (toWrite !== contents) this.notify(path, contents, toWrite)
         return

@@ -34,6 +34,8 @@ export interface EditorHandle {
   /** 커서가 놓인 링크의 주소(없으면 null) */
   linkAt(): string | null
   insertImage(link: string, alt: string): void
+  /** 화면의 한 점(끌어 놓은 자리)에 커서를 놓는다. 자리를 못 구하면 커서를 그대로 둔다 */
+  placeCaret(x: number, y: number): void
   table(operation: TableOperation): void
   state(): FormatState
 }

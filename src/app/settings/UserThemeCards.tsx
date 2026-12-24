@@ -13,13 +13,14 @@ import {
 } from '../../core/userTheme'
 import { t } from '../../i18n'
 import { ContextMenu } from '../../ui/ContextMenu'
+import { announceAction } from '../actionFeedback'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { ThemeEditorDialog } from './ThemeEditorDialog'
 import { useAppPrefs } from '../appPrefs'
 import { saveThemeFile, templateFileName, themeFileName } from './themeFile'
 import { openThemeFolder, revealThemeFile } from './themeFolder'
 import { offerThemeFiles, readThemeBlobs } from './themeIntake'
-import { deleteUserTheme, findUserTheme, saveUserTheme, setActiveUserTheme, useUserThemes } from './userThemeStore'
+import { MAX_USER_THEMES, deleteUserTheme, findUserTheme, saveUserTheme, setActiveUserTheme, useUserThemes } from './userThemeStore'
 import '../../ui/user-theme.css'
 
 export function UserThemePreview({ theme, mode }: { readonly theme: UserTheme; readonly mode: ResolvedTheme }) {
@@ -65,14 +66,24 @@ export function UserThemeCards({ resolvedTheme, palette, onFallback, vaultRoot =
   const [status, setStatus] = useState<string | null>(null)
 
   const names = [...themes, ...folderThemes].map((theme) => theme.name)
+  const fullMessage = () => t('내 테마는 {max}개까지 둘 수 있습니다. 안 쓰는 테마를 지운 뒤 다시 해 주세요.', { max: MAX_USER_THEMES })
+  // 가득 찼으면 만들기·복제를 시작하지 않고 까닭을 알린다
+  const refuseWhenFull = () => {
+    if (themes.length < MAX_USER_THEMES) return false
+    setStatus(fullMessage())
+    announceAction(fullMessage())
+    return true
+  }
   const create = () => {
+    if (refuseWhenFull()) return
     const active = themes.find((theme) => theme.id === activeId)
     const base: BasePaletteId = active?.base ?? (palette === 'default' || palette === 'paper' || palette === 'navy' ? palette : 'whale')
     const fresh = themeFromPalette(base, uniqueThemeName(t('내 테마'), names))
     setEditing({ theme: active === undefined ? fresh : { ...fresh, light: { ...active.light }, dark: { ...active.dark } }, isNew: true })
   }
   const duplicate = (theme: UserTheme) => {
-    const copy: UserTheme = { ...theme, id: newThemeId(), name: uniqueThemeName(`${theme.name} ${t('복사')}`.slice(0, 30), names) }
+    if (refuseWhenFull()) return
+    const copy: UserTheme = { ...theme, id: newThemeId(), name: uniqueThemeName(t('{name} 복사', { name: theme.name }).slice(0, 30), names) }
     saveUserTheme(copy)
     setStatus(`${t('복제했습니다')}: ${copy.name}`)
   }
@@ -200,7 +211,7 @@ export function UserThemeCards({ resolvedTheme, palette, onFallback, vaultRoot =
           label={`${menu.theme.name} ${t('메뉴')}`}
           onClose={() => setMenu(null)}
           entries={menu.theme.file !== undefined ? [
-            { key: 'edit', icon: <PencilSimple size={15} />, label: t('복사해서 고치기'), onSelect: () => setEditing({ theme: { ...menu.theme, id: newThemeId(), file: undefined, name: uniqueThemeName(menu.theme.name, names) }, isNew: true }) },
+            { key: 'edit', icon: <PencilSimple size={15} />, label: t('복사해서 고치기'), onSelect: () => { if (!refuseWhenFull()) setEditing({ theme: { ...menu.theme, id: newThemeId(), file: undefined, name: uniqueThemeName(menu.theme.name, names) }, isNew: true }) } },
             { key: 'export', icon: <DownloadSimple size={15} />, label: t('내보내기'), onSelect: () => void exportTheme(menu.theme) },
             ...(vaultRoot === null ? [] : [{ key: 'reveal', icon: <FolderOpen size={15} />, label: t('폴더에서 보기'), onSelect: () => void revealThemeFile(vaultRoot, menu.theme.file ?? '').catch(() => setStatus(t('테마 폴더를 열지 못했습니다.'))) }]),
           ] : [
@@ -222,8 +233,9 @@ export function UserThemeCards({ resolvedTheme, palette, onFallback, vaultRoot =
           onCancel={() => setEditing(null)}
           onSave={(theme) => {
             const taken = themes.filter((item) => item.id !== theme.id).map((item) => item.name)
-            saveUserTheme({ ...theme, name: uniqueThemeName(theme.name, taken) }, { activate: true })
-            setEditing(null)
+            // 고치는 동안 파일로 들어와 가득 찼으면 창을 닫지 않는다(고친 색을 잃지 않게)
+            if (saveUserTheme({ ...theme, name: uniqueThemeName(theme.name, taken) }, { activate: true })) setEditing(null)
+            else announceAction(fullMessage())
           }}
         />
       ) : null}

@@ -306,7 +306,7 @@ pub struct LinkRect {
 pub enum PdfLinkTarget {
     /// 0-기반 페이지와, 알 수 있으면 그 페이지 위에서 잰 세로 위치(왼쪽 위 원점).
     Page { page: i32, y: Option<f32> },
-    /// `http`, `https`, `mailto` 만 통과한다. [`sanitize_uri`] 참고.
+    /// `http`, `https`, `mailto`([`sanitize_uri`])와 로컬 `file:`([`sanitize_file_uri`])만 통과한다.
     Uri { uri: String },
 }
 
@@ -407,6 +407,18 @@ pub fn sanitize_uri(raw: &str) -> Option<String> {
         || lower.starts_with("http://")
         || lower.starts_with("mailto:");
     if !allowed || uri.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    Some(uri.to_string())
+}
+
+/// PDF 링크의 `file:///` 주소. 시스템 브라우저로 넘기지 않는다: 화면이 열린 Vault 안의 문서를
+/// 가리키는 것만 눌리게 하고 앱 안에서 연다. 다른 컴퓨터(`file://서버/`, `file:////`)는 버린다.
+pub fn sanitize_file_uri(raw: &str) -> Option<String> {
+    let uri = raw.trim();
+    let lower = uri.to_ascii_lowercase();
+    let local = lower.starts_with("file:///") && !lower.starts_with("file:////");
+    if !local || uri.chars().any(|c| c.is_control()) {
         return None;
     }
     Some(uri.to_string())
@@ -904,7 +916,9 @@ impl OpenDocument {
                         return self.resolve_destination(&local.destination().ok()?);
                     }
                     let uri = action.as_uri_action()?.uri().ok()?;
-                    sanitize_uri(&uri).map(|uri| PdfLinkTarget::Uri { uri })
+                    sanitize_uri(&uri)
+                        .or_else(|| sanitize_file_uri(&uri))
+                        .map(|uri| PdfLinkTarget::Uri { uri })
                 });
             let Some(target) = target else { continue };
             let rect = link_rect_from(&rect, origin, quarter_turns, page_width, page_height);
@@ -1968,12 +1982,9 @@ impl PdfEngine {
             .pdfium
             .load_pdf_from_byte_vec(source, password)
             .map_err(|err| tr!("PDF 사본을 열지 못했습니다: {err}", "Could not open the PDF copy: {err}"))?;
-        let unicode_font = find_unicode_font().and_then(|font| {
-            document
-                .fonts_mut()
-                .load_true_type_from_file(&font, true)
-                .ok()
-        });
+        // ASCII 밖의 줄이 있을 때만 글꼴을 싣고, ASCII 줄은 기본 글꼴로 쓴다
+        let texts: Vec<&str> = pages.iter().flat_map(|page| page.lines.iter()).map(|line| line.text.as_str()).filter(|text| !text.is_ascii()).collect();
+        let unicode_font = if texts.is_empty() { None } else { find_unicode_font().and_then(|font| super::font_subset::embed_font(&mut document, &font, texts)) };
         let fallback = document.fonts_mut().helvetica();
         let page_count = document.pages().len();
         let mut report = SearchableReport::default();
@@ -1995,8 +2006,8 @@ impl PdfEngine {
                     continue;
                 }
                 let font = match (text.is_ascii(), unicode_font) {
-                    (_, Some(font)) => font,
-                    (true, None) => fallback,
+                    (true, _) => fallback,
+                    (false, Some(font)) => font,
                     (false, None) => {
                         report.skipped += 1;
                         continue;

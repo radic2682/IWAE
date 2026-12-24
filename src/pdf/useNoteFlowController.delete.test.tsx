@@ -46,6 +46,16 @@ describe('카드 지우기와 함께 쓰는 원문', () => {
   })
 })
 
+describe('쓰던 글 저장', () => {
+  it('쓰는 사이 블록이 밖에서 지워졌어도 쓴 글을 끝에 남긴다', () => {
+    const { hook, notes } = setup()
+    act(() => hook.result.current.flowProps.onSaveText('gone', { text: '쓰던 글', html: '' }))
+    expect(notes.get('N')!.blocks.at(-1)).toEqual({ id: 'gone', kind: 'text', text: '쓰던 글' })
+    act(() => hook.result.current.flowProps.onSaveText('empty', { text: ' ', html: '' }))
+    expect(notes.get('N')!.blocks.some((block) => block.id === 'empty')).toBe(false)
+  })
+})
+
 describe('블록 메뉴의 지우기', () => {
   it('여러 개 지우기처럼 카드를 통째로 지운다', () => {
     const onDeleteBlocks = vi.fn()

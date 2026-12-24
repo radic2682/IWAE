@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseFileLink, pdfPageFromFragment, safeDecodeURI } from './vaultFileLink'
+import { parseFileLink, pdfPageFromFragment, safeDecodeURI, vaultFileTarget } from './vaultFileLink'
 
 describe('parseFileLink', () => {
   it('경로의 %23 은 #, 진짜 # 는 조각을 연다', () => {
@@ -25,5 +25,29 @@ describe('pdfPageFromFragment', () => {
     expect(pdfPageFromFragment('page=0')).toBeNull()
     expect(pdfPageFromFragment('section')).toBeNull()
     expect(pdfPageFromFragment(null)).toBeNull()
+  })
+})
+
+describe('vaultFileTarget', () => {
+  const root = 'C:\\Users\\me\\Vault'
+
+  it('Vault 안 문서만 상대 경로로 돌려준다', () => {
+    expect(vaultFileTarget('file:///c:/users/me/vault/sub/a%20b.pdf#page=3', root)).toEqual({ relative: 'sub/a b.pdf', fragment: 'page=3' })
+    expect(vaultFileTarget('file:///Users/me/Vault/a.md', '/Users/me/Vault')).toEqual({ relative: 'a.md', fragment: '' })
+  })
+
+  it.each([
+    'file:///C:/Users/me/Vault/../secret.md',
+    'file:///C:/Users/me/Vault/%2E%2E/secret.md',
+    'file:///C:/Users/me/Vault/sub%5C..%5C..%5Csecret.md',
+    'file:///C:/Users/me/Vault/..%20/secret.md',
+    'file:///C:/Users/me/Vault2/a.md',
+    'file:///C:/Users/me/other.md',
+    'file:///C:/Users/me/Vault/run.exe',
+    'file:///C:/Users/me/Vault/a.exe:b.md',
+    'file://server/share/a.md',
+    'https://example.com/a.md',
+  ])('밖이거나 수상하면 거절한다: %s', (url) => {
+    expect(vaultFileTarget(url, root)).toBeNull()
   })
 })

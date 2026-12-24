@@ -58,7 +58,11 @@ const librarySetFavorite = (args: Record<string, unknown>, ctx: OpContext) => {
   if (!Array.isArray(args.doc_ids) || typeof args.favorite !== 'boolean') throw new Error('doc_ids 배열과 favorite이 필요합니다.')
   const favorite = args.favorite
   const updated: { doc_id: string; favorite: boolean }[] = []
-  for (const id of (args.doc_ids as unknown[]).filter((value): value is string => typeof value === 'string')) {
+  // 하나라도 모르는 id 가 있으면 아무것도 바꾸지 않는다
+  const ids = args.doc_ids as unknown[]
+  const unknown = ids.filter((id) => typeof id !== 'string' || !app.docs.some((doc) => doc.docId === id))
+  if (unknown.length > 0) throw new Error(`doc_id not found: ${unknown.map(String).join(', ')}. list_documents로 doc_id를 확인하세요.`)
+  for (const id of ids as string[]) {
     const doc = docOf(app, id)
     if (updated.some((item) => item.doc_id === id)) continue
     const before = doc.favorite
@@ -99,7 +103,11 @@ const docInfo = async (args: Record<string, unknown>, ctx: OpContext) => {
   if (typeof args.doc_id !== 'string') throw new Error('doc_id가 필요합니다.')
   const docId = args.doc_id
   const doc = docOf(app, docId)
-  const { meta, title } = await ctx.deps.loadPdfById(docId).catch(() => { throw new Error(`PDF를 열 수 없습니다(doc_id: ${docId}). Markdown 문서는 doc_info를 지원하지 않습니다.`) })
+  if (doc.kind !== 'pdf') throw new Error(`doc_info는 PDF만 지원합니다(doc_id: ${docId}는 ${doc.kind} 문서).`)
+  const { meta, title } = await ctx.deps.loadPdfById(docId).catch((cause: unknown) => {
+    if (cause instanceof Error && cause.name === 'PdfPasswordError') throw new Error(`암호가 걸린 PDF라 열지 못했습니다(password required, doc_id: ${docId}). 사용자가 앱에서 암호를 넣은 뒤 다시 시도하세요.`)
+    throw new Error(`PDF를 열 수 없습니다(doc_id: ${docId}): ${cause instanceof Error ? cause.message : String(cause)}`)
+  })
   const [metadata, outline] = await Promise.all([pdfMetadata(docId).catch(() => ({})), pdfOutline(docId).catch(() => [])])
   return {
     doc_id: docId,
@@ -128,6 +136,8 @@ const ocrStatus = async (args: Record<string, unknown>, ctx: OpContext) => {
   const app = needApp(ctx)
   if (typeof args.doc_id !== 'string') throw new Error('doc_id가 필요합니다.')
   const doc = docOf(app, args.doc_id)
+  // Markdown·글 문서는 스캔본일 수 없다
+  if (doc.kind !== 'pdf') return { doc_id: args.doc_id, scanned: false, ocr: 'none', pages_with_text: null }
   let scanned = doc.scanned
   if (scanned === null) scanned = !(await ctx.deps.loadPdfById(args.doc_id).catch(() => null))?.meta.hasText
   return { doc_id: args.doc_id, scanned: scanned === true, ocr: doc.ocr ?? 'none', pages_with_text: doc.pagesWithText }

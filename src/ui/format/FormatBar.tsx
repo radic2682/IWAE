@@ -8,6 +8,7 @@ import { Select, type SelectOption } from '../Select'
 import { PopupMenu } from '../../app/PopupMenu'
 import { FormatSizeField, type FormatSizeConfig } from './FormatSizeField'
 import { fitMenuInViewport } from '../fitMenu'
+import { useEscapeToClose } from '../useEscapeToClose'
 import { t } from '../../i18n'
 import type { FormatHostKind } from './formatBarPlace'
 import { useFormatBarPlace } from './useFormatBarPlace'
@@ -221,22 +222,17 @@ export function FormatColorButton({ label, icon, config, disabled = false, onCom
     const close = closeRef.current
     claimPopover(close)
     const away = (event: Event) => {
-      if (event instanceof KeyboardEvent) {
-        if (event.key === 'Escape') close()
-        return
-      }
       const target = event.target
       if (target instanceof Node && (triggerRef.current?.contains(target) || popoverRef.current?.contains(target))) return
       close()
     }
     window.addEventListener('pointerdown', away, true)
-    window.addEventListener('keydown', away)
     return () => {
       releasePopover(close)
       window.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('keydown', away)
     }
   }, [open])
+  useEscapeToClose(open, closeRef.current)
   const current = config.value === undefined ? undefined : config.colors.find((color) => color.value.toLowerCase() === config.value?.toLowerCase())
   const currentPaint = config.value === undefined ? undefined : current?.swatch ?? current?.value ?? config.value
   const pick = (value: string) => {
@@ -351,6 +347,7 @@ export function FormatMenuButton({ label, icon, items, disabled = false, onComma
     claimPopover(close)
     return () => releasePopover(close)
   }, [at])
+  useEscapeToClose(at !== null, closeRef.current)
   return (
     <>
       <FormatButton
@@ -616,22 +613,15 @@ export function FormatBar(props: FormatBarProps) {
   useEffect(() => {
     if (!moreOpen) return undefined
     const close = (event: Event) => {
-      if (event instanceof KeyboardEvent) {
-        if (event.key === 'Escape') setMoreOpen(false)
-        return
-      }
       const target = event.target
       if (target instanceof Node && (barRef.current?.contains(target) || panelRef.current?.contains(target))) return
       if (target instanceof Element && target.closest(FORMAT_FLOATING) !== null) return
       setMoreOpen(false)
     }
     window.addEventListener('pointerdown', close, true)
-    window.addEventListener('keydown', close)
-    return () => {
-      window.removeEventListener('pointerdown', close, true)
-      window.removeEventListener('keydown', close)
-    }
+    return () => window.removeEventListener('pointerdown', close, true)
   }, [moreOpen, setMoreOpen])
+  useEscapeToClose(moreOpen, () => setMoreOpen(false))
   useLayoutEffect(() => {
     if (moreOpen && panelRef.current !== null) fitMenuInViewport(panelRef.current)
   }, [moreOpen, panelAt, visible])

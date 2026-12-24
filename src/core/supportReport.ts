@@ -10,6 +10,18 @@ export const ISSUE_URL_LIMIT = 6000
 
 const FILE_EXTENSIONS = 'pdf|md|markdown|txt|png|jpe?g|gif|webp|svg|zip|json|docx?|pptx?|xlsx?|csv|html?|epub|bib|ris'
 
+// 공백이 든 폴더·파일 이름도 통째로 가린다: 뒤에 구분자가 오는 마디는 공백까지, 마지막 마디는 확장자까지,
+// 확장자가 없으면 문장 부호나 뒤 문장이 분명한 자리(PATH_END) 앞까지 가린다. 가를 수 없으면 더 가리는 쪽
+const PATH_CHAR = String.raw`[^\\/"'<>|*?:\n]`
+const PATH_END = String.raw`(?:[A-Za-z]:|->|=>|[-–—][ \t]|(?:failed|not found|does not|could not|cannot|can't|was not|is not)\b)`
+const LAST_CHAR = String.raw`[^\\/"'<>|*?:,;()\s.]|\.(?![ \t]|$)`
+const PATH_TAIL = String.raw`(?:${PATH_CHAR}*[\\/]+)*(?:${PATH_CHAR}*?\.(?:${FILE_EXTENSIONS})\b|(?:${LAST_CHAR}|[ \t]+(?!${PATH_END})(?=${LAST_CHAR}))*)`
+const ABSOLUTE_PATH_STARTS = [
+  String.raw`(?<![A-Za-z0-9])[A-Za-z]:[\\/]+`,
+  String.raw`\\\\(?=[^\\/\s"']+\\)`,
+  String.raw`(?<![\w.:\-])\/(?:Users|home|Volumes|mnt|tmp|var|private)\/`,
+]
+
 export interface RedactionOptions {
   readonly vaultRoot?: string | null
 }
@@ -30,6 +42,8 @@ export function redactText(input: string, options: RedactionOptions = {}): strin
     // Vault 안의 하위 폴더·파일 이름(공백이 있는 이름도)은 확장자까지 통째로 가린다
     const subpath = String.raw`<vault>(?:[\\/][^\\/"'<>|*?\n]+)*?[\\/][^\\/"'<>|*?\n]*?\.(?:${FILE_EXTENSIONS})\b`
     text = text.replace(new RegExp(subpath, 'giu'), (match) => `<vault>/<file>${match.slice(match.lastIndexOf('.')).toLowerCase()}`)
+    // 확장자 없이 끝나는 하위 폴더 이름도 가린다
+    text = text.replace(new RegExp(String.raw`<vault>[\\/]+(?=[^<\s\\/:"'|*?,;()])` + PATH_TAIL, 'giu'), '<vault>/<path>')
   }
   // 2) 주소는 질의·조각을 뗀다(토큰이 들어 있기 쉽다)
   text = text.replace(/(https?:\/\/[^\s?#"'<>)]+)[?#][^\s"'<>)]*/gu, '$1')
@@ -45,10 +59,7 @@ export function redactText(input: string, options: RedactionOptions = {}): strin
   // 4) 메일
   text = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/gu, '<email>')
   // 5) 남은 절대 경로: 드라이브·UNC·홈·흔한 루트
-  text = text
-    .replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|*?]*/gu, '<path>')
-    .replace(/\\\\[^\s"'<>|]+/gu, '<path>')
-    .replace(/(?<![\w.:-])\/(?:Users|home|Volumes|mnt|tmp|var|private)\/[^\s"'<>|]*/gu, '<path>')
+  for (const start of ABSOLUTE_PATH_STARTS) text = text.replace(new RegExp(start + PATH_TAIL, 'giu'), '<path>')
   // 6) 파일 이름(확장자 있는 낱말). 주소 안의 경로 조각은 남긴다
   text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_/.:-])[^\\s"'<>|/\\\\:*?]+\\.(?:${FILE_EXTENSIONS})\\b`, 'giu'), (match) => {
     const extension = match.slice(match.lastIndexOf('.'))

@@ -1226,8 +1226,12 @@ fn open_with_password(
     // 이 경계에서만 붙이므로, 캐시 적중이든 아니든 답은 같은 자리에서 나온다.
     let title = engine::title_for_file(&path);
 
+    // 밖에서 바뀐 파일은 같은 doc_id 로 다시 열어도 해시가 다르다: 그때는 옛 문서를 버리고 새로 읽는다
     if let Some(cached) = cache.get(&identity.doc_id) {
-        return Ok(cached.meta(title));
+        let meta = cached.meta(title.clone());
+        if meta.sha256 == identity.sha256 {
+            return Ok(meta);
+        }
     }
 
     let doc_id = identity.doc_id.clone();

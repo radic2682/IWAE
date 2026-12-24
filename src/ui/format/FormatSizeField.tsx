@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CaretDown } from '@phosphor-icons/react'
+import { useEscapeToClose } from '../useEscapeToClose'
 import { t } from '../../i18n'
 
 /** 글자 크기 칸의 설정. 단위와 범위는 주인마다 다르다(글 상자 pt 4~144 · 0.5 단위, 캔버스 px 8~96) */
@@ -62,7 +63,7 @@ export function FormatSizeField({ value, onChange, min, max, step, unit, presets
       commit(event.currentTarget.value)
       event.currentTarget.select()
     } else if (event.key === 'Escape') {
-      if (open) { event.preventDefault(); event.stopPropagation(); setOpen(false) } else setDraft(null)
+      setDraft(null)
     }
   }
   useLayoutEffect(() => {
@@ -77,7 +78,8 @@ export function FormatSizeField({ value, onChange, min, max, step, unit, presets
       if (wrapRef.current?.contains(target) || listRef.current?.contains(target)) return
       setOpen(false)
     }
-    const away = (event: Event) => { if (!listRef.current?.contains(event.target as Node)) setOpen(false) }
+    // resize 의 target 은 window 라 Node 가 아니다
+    const away = (event: Event) => { if (!(event.target instanceof Node && listRef.current?.contains(event.target))) setOpen(false) }
     window.addEventListener('pointerdown', close, true)
     window.addEventListener('scroll', away, true)
     window.addEventListener('resize', away)
@@ -88,6 +90,7 @@ export function FormatSizeField({ value, onChange, min, max, step, unit, presets
     }
   }, [open])
   useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+  useEscapeToClose(open, () => setOpen(false))
   return (
     <span ref={wrapRef} className={`format-bar-size${open ? ' format-bar-size-open' : ''}${disabled ? ' format-bar-size-disabled' : ''}`}>
       <input

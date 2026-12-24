@@ -93,6 +93,12 @@ function isRect(value: unknown): value is { x: number; y: number; w: number; h: 
   return [x, y, w, h].every((n) => typeof n === 'number' && Number.isFinite(n)) && (w as number) > 0 && (h as number) > 0
 }
 
+/** 별점 인자: 0–5 의 정수(글자 "3" 도 받는다). 아니면 null */
+function ratingArg(value: unknown): number | null {
+  const number = typeof value === 'string' && /^\d+$/u.test(value.trim()) ? Number(value) : value
+  return typeof number === 'number' && Number.isInteger(number) && number >= 0 && number <= 5 ? number : null
+}
+
 function noteTitleOf(input: MemoInput): string | undefined {
   const raw = typeof input.topic === 'string' ? input.topic : typeof input.note_title === 'string' ? input.note_title : ''
   const title = cleanTitle(raw)
@@ -151,13 +157,14 @@ async function buildHighlight(input: MemoInput, ctx: OpContext): Promise<BuiltMe
     const [start, end] = findTextRange(index, input.from_text, typeof input.to_text === 'string' ? input.to_text : undefined)
     highlight = createPersistentPdfHighlightAmong(currentHighlights(deps), buildAnchor(meta.docId, page, index, start, end), color, extras)
   }
-  const rating = typeof input.rating === 'number' && Number.isFinite(input.rating) ? Math.round(input.rating) : undefined
+  const rating = input.rating === undefined || input.rating === null ? undefined : ratingArg(input.rating) ?? undefined
+  if (rating === undefined && input.rating !== undefined && input.rating !== null) warnings.push(`rating must be 0-5: ignored "${String(input.rating)}"`)
   const topic = noteTitleOf(input)
   const patch: PersistentPdfHighlightPatch = {
     note: input.note,
     ...(typeof input.note_html === 'string' && input.note_html.trim() !== '' ? { noteHtml: sanitizeMemoHtml(input.note_html) } : {}),
     ...(topic === undefined ? {} : { topic }),
-    ...(rating === undefined || rating < 1 || rating > 5 ? {} : { rating }),
+    ...(rating === undefined || rating === 0 ? {} : { rating }),
   }
   let built = updatePersistentPdfHighlight(highlight, patch)
   if (style === 'box') {
@@ -360,14 +367,23 @@ const memoUpdate = async (args: Record<string, unknown>, ctx: OpContext) => {
       skipped.push({ id: String(item.id), reason: `없는 메모입니다: ${String(item.id)}` })
       continue
     }
+    // 틀린 값이 하나라도 있으면 그 메모는 손대지 않는다
     const color = highlightColorIdFromInput(colors, item.color)
-    const rating = typeof item.rating === 'number' ? Math.round(item.rating) : undefined
+    if (color === undefined && item.color !== undefined && item.color !== null && item.color !== '') {
+      skipped.push({ id: item.id, reason: `color: 없는 색입니다(unknown color "${String(item.color)}"). highlight_colors로 확인하세요.` })
+      continue
+    }
+    const rating = item.rating === undefined || item.rating === null ? undefined : ratingArg(item.rating)
+    if (rating === null) {
+      skipped.push({ id: item.id, reason: `rating: 0–5의 정수여야 합니다(0은 별점 지우기). 받은 값: ${String(item.rating)}` })
+      continue
+    }
     ctx.deps.update(item.id, {
       // note:"" 은 메모 글을 지운다(서식도 함께). note_html 이 오면 그 서식을 쓴다
       ...(typeof item.note === 'string' ? { note: item.note, noteHtml: typeof item.note_html === 'string' ? sanitizeMemoHtml(item.note_html) : '' } : {}),
       ...(typeof item.topic === 'string' ? { topic: item.topic } : {}),
       ...(color === undefined ? {} : { color }),
-      ...(rating === undefined ? {} : { rating: rating >= 1 && rating <= 5 ? rating : 0 }),
+      ...(rating === undefined ? {} : { rating }),
       ...(typeof item.collapsed === 'boolean' ? { collapsed: item.collapsed } : {}),
     })
     if (typeof item.ticket_id === 'string' || typeof item.ticket_title === 'string') {

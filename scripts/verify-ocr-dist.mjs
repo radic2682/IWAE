@@ -76,6 +76,13 @@ export async function verifyOcrDistribution(distRoot) {
   if (!files.includes(STABLE_MODULE)) {
     throw new Error(`OCR runtime module is missing: ${STABLE_MODULE}.`)
   }
+  // OpenCV(embind)는 불러오는 순간 eval 을 쓴다. 앱 화면 쪽 묶음에 섞이면 배포판 CSP 가 막아 OCR 이 통째로 죽는다
+  for (const path of files) {
+    if (!path.endsWith('.js') || /(?:^|\/)worker-entry[^/]*$/u.test(path)) continue
+    if ((await readFile(resolve(root, path), 'utf8')).includes('_embind_register')) {
+      throw new Error(`OpenCV must stay inside the OCR worker, but it is bundled in ${path}.`)
+    }
+  }
   const index = await readFile(resolve(root, 'index.html'), 'utf8')
   if (OCR_MODULE_PRELOAD.test(index)) {
     throw new Error('Initial HTML must not preload OCR vendor or runtime assets.')

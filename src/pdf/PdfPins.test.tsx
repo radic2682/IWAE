@@ -108,3 +108,15 @@ describe('PDF 스크롤 막대 책갈피 핀', () => {
     expect(screen.queryByRole('button', { name: /책갈피 빼 볼 핀/ })).toBeNull()
   })
 })
+
+describe('PDF 핀 우클릭', () => {
+  it('핀 메뉴만 뜨고 우클릭이 뒤의 화면으로 올라가지 않는다', () => {
+    setViewport(800, 600)
+    const behind = vi.fn()
+    const pin = createPdfBookmark('0123456789ab', 10, '3.2 리셋', new Date(), 0.5)
+    render(<div onContextMenu={behind}><Harness initial={[pin]} /></div>)
+    fireEvent.contextMenu(screen.getByText('3.2 리셋').closest('button')!)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(behind).not.toHaveBeenCalled()
+  })
+})

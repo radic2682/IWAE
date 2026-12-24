@@ -202,7 +202,7 @@ export const GROUP_2: Readonly<Record<string, string>> = {
   "설정 항목": "Settings sections",
   "{title} Markdown 출처 열기": "Open Markdown source {title}",
   "Markdown 발췌: {quote}": "Markdown excerpt: {quote}",
-  "{root} 폴더를 한 번 더 선택하세요. 「Vault 폴더 선택」이나 아래 최근 Vault를 누르면 그 폴더가 지정된 선택 창이 열립니다. 거기서 「폴더 선택」만 누르세요.": "Please choose the {root} folder once more. Click “Choose Vault folder” or a recent Vault below to open a picker on that folder, then just click “Select Folder”.",
+  "{root} 폴더를 한 번 더 선택하세요. 「내 폴더 열기」나 아래 최근 Vault를 누르면 그 폴더가 지정된 선택 창이 열립니다. 거기서 「폴더 선택」만 누르세요.": "Please choose the {root} folder once more. Click “Open my folder” or a recent Vault below to open a picker on that folder, then just click “Select Folder”.",
   "Crossref 응답 형식이 올바르지 않습니다.": "Invalid Crossref response format.",
   "브라우저 개발 fetch 모드를 사용할 수 없습니다. fetch 구현이 없습니다.": "Browser dev fetch mode is unavailable: no fetch implementation.",
   "지원하지 않는 Ollama 개발 명령입니다: {command}": "Unsupported Ollama dev command: {command}",

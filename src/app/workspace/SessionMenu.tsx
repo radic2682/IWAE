@@ -60,7 +60,7 @@ export function SessionMenu({ current, left, top, anchorRef, actions, onClose }:
 
   const begin = (action: 'new' | 'saveAs' | 'rename') => {
     setProblem('')
-    setValue(action === 'rename' ? current : action === 'saveAs' ? `${current} ${t('복사')}` : '')
+    setValue(action === 'rename' ? current : action === 'saveAs' ? t('{name} 복사', { name: current }) : '')
     setMode({ kind: 'name', action })
   }
   const submit = async () => {

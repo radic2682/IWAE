@@ -47,3 +47,13 @@ describe('useNavigationHistory', () => {
     expect(hook.result.current.canBack).toBe(false)
   })
 })
+
+describe('useNavigationHistory: 이동은 밖에서 하는 기록', () => {
+  it('떠나는 자리를 남기면 뒤로 돌아올 수 있다', () => {
+    const { hook, navigate } = setup({ docId: 'a.md', page: 0, top: 900 })
+    act(() => hook.result.current.record({ docId: 'a.md', page: 0, top: 10 }))
+    expect(hook.result.current.canBack).toBe(true)
+    act(() => hook.result.current.back())
+    expect(navigate).toHaveBeenLastCalledWith({ docId: 'a.md', page: 0, top: 10 })
+  })
+})

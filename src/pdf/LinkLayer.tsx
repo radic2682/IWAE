@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react'
 import type { PdfLink } from '../bridge/pdf'
 import { externalLinkHost } from '../bridge/external'
+import { parseFileLink } from '../core/vaultFileLink'
 import { t } from '../i18n'
 
 interface LinkLayerProps {
@@ -31,16 +32,18 @@ export function LinkLayer({ links, renderScale, onInternal, onExternal }: LinkLa
   return (
     <div className="pdf-link-layer">
       {links.map((link, index) => {
+        // Vault 안 문서를 여는 file: 링크는 파일 이름을 보인다. href 는 비워 웹뷰가 파일 주소로 가지 않게 한다
+        const file = link.target.kind === 'uri' && /^file:/iu.test(link.target.uri) ? parseFileLink(link.target.uri).path.split('/').at(-1) : undefined
         const label = link.target.kind === 'page'
           ? t('{page}쪽으로 이동', { page: link.target.page + 1 })
-          : t('외부 링크 {host}', { host: externalLinkHost(link.target.uri) })
+          : file ?? t('외부 링크 {host}', { host: externalLinkHost(link.target.uri) })
         return (
           <a
             key={index}
-            href={link.target.kind === 'uri' ? link.target.uri : `#page-${link.target.page + 1}`}
+            href={file !== undefined ? '#' : link.target.kind === 'uri' ? link.target.uri : `#page-${link.target.page + 1}`}
             className={`pdf-link pdf-link-${link.target.kind}`}
             aria-label={label}
-            title={link.target.kind === 'uri' ? link.target.uri : label}
+            title={link.target.kind === 'uri' && file === undefined ? link.target.uri : label}
             draggable={false}
             style={{
               left: `${link.rect.x * renderScale}px`,

@@ -20,6 +20,7 @@ import { THEME_PALETTES } from '../../core/theme'
 import { parseThemeFile, serializeThemeFile } from '../../core/themeFile'
 import { t } from '../../i18n'
 import { Select } from '../../ui/Select'
+import { useEscapeToClose } from '../../ui/useEscapeToClose'
 import { saveThemeFile, themeFileName } from './themeFile'
 import { setThemeDraft } from './userThemeStore'
 import '../../ui/user-theme.css'
@@ -129,22 +130,11 @@ export function ThemeEditorDialog({ initial, isNew, initialMode, takenNames, onS
     return () => document.documentElement.classList.remove('ut-editing')
   }, [])
   useEffect(() => { nameInput.current?.focus() }, [])
-  // 초점이 어디 있든 Esc 로 닫는다(목록 선택창이 열려 있으면 그것만 닫는다). 닫으면 열기 전 초점으로 돌아간다
-  const cancelRef = useRef(onCancel)
-  cancelRef.current = onCancel
+  // 초점이 어디 있든 Esc 로 닫는다(위에 뜬 목록 선택창·확인 창이 먼저). 닫으면 열기 전 초점으로 돌아간다
+  useEscapeToClose(true, onCancel)
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('.app-select-list') !== null) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      cancelRef.current()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      opener?.focus({ preventScroll: true })
-    }
+    return () => opener?.focus({ preventScroll: true })
   }, [])
 
   const seeds = draft[mode]
@@ -188,13 +178,6 @@ export function ThemeEditorDialog({ initial, isNew, initialMode, takenNames, onS
         role="dialog"
         aria-modal="true"
         aria-labelledby="ut-title"
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          event.stopPropagation()
-          event.nativeEvent.stopImmediatePropagation()
-          onCancel()
-        }}
       >
         <header className="ut-head">
           <h2 id="ut-title">{isNew ? t('새 테마 만들기') : t('내 테마 고치기')}{draft.name.trim() !== '' ? `: ${draft.name.trim()}` : ''}</h2>

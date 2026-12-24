@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MAX_USER_THEMES } from './userThemeStore'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ThemeStorage } from '../../core/theme'
@@ -144,5 +145,17 @@ describe('useTheme + 사용자 테마', () => {
     expect(getUserThemeState().activeId).toBe('vf-a-1')
     expect(findUserTheme(getUserThemeState(), 'vf-a-1')).toBeNull()
     setFolderThemes([], [])
+  })
+})
+
+describe('내 테마 상한', () => {
+  it('가득 차면 새 테마를 거절하고 옛 테마를 지우지 않는다(고치기는 된다)', () => {
+    window.localStorage.clear()
+    reloadUserThemesForTest()
+    for (let index = 0; index < MAX_USER_THEMES; index++) saveUserTheme({ ...themeFromPalette('whale', `t${index}`), id: `ut-${index}` })
+    expect(saveUserTheme({ ...themeFromPalette('whale', '하나 더'), id: 'ut-over' })).toBe(false)
+    expect(getUserThemeState().themes.map((theme) => theme.id)).toContain('ut-0')
+    expect(getUserThemeState().themes).toHaveLength(MAX_USER_THEMES)
+    expect(saveUserTheme({ ...themeFromPalette('whale', '고침'), id: 'ut-0' })).toBe(true)
   })
 })

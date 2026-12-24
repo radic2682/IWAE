@@ -17,6 +17,7 @@ import {
   type NotebookNote,
   type PdfAttachmentPolicy,
   type VaultMarkdownNode,
+  type VaultTreeEntry,
   type VaultTreeNode,
   type VaultTreePlaceRequest,
   type VaultTreeReorderRequest,
@@ -120,6 +121,8 @@ interface SidebarProps {
   onTrashEntry?: (id: string, source: TrashSource) => Promise<void>
   /** 폴더를 통째로 Vault 휴지통으로 옮긴다. 확인 창에서 사용자가 누른 뒤에만 불린다 */
   onTrashFolder?: (path: string, source: TrashSource) => Promise<void>
+  /** Vault 폴더의 모든 파일(목록에 안 보이는 것 포함): 폴더 삭제 창이 함께 옮겨질 파일을 알린다 */
+  vaultFiles?: readonly VaultTreeEntry[]
   onRenameFolder?: (path: string, name: string) => Promise<void>
   onConvertEntryToCopy?: (id: string, destinationFolder?: string) => Promise<void>
   onCopyEntryPath?: (id: string) => Promise<string>
@@ -215,6 +218,11 @@ function countFolderContents(nodes: readonly VaultTreeNode[]): { documents: numb
     }
   }
   return { documents, folders }
+}
+
+/** 폴더 안(하위 폴더 포함)에서 목록에 문서로 보이지 않는 파일 수(노트·표 계산 등) */
+function countOtherFiles(files: readonly VaultTreeEntry[], folderPath: string): number {
+  return files.filter((file) => !file.isDirectory && file.path.startsWith(`${folderPath}/`) && documentFormatOf(file.path) === null && !file.path.toLowerCase().endsWith('.canvas')).length
 }
 
 /** 폴더 안(하위 폴더 포함) 문서 이름들. 확인 창에 보인다 */
@@ -319,6 +327,7 @@ export function Sidebar({
   onDuplicateEntry,
   onTrashEntry,
   onTrashFolder,
+  vaultFiles,
   onRenameFolder,
   onConvertEntryToCopy,
   onCopyEntryPath,
@@ -502,6 +511,8 @@ export function Sidebar({
   const docNoteAdd = (docId: string, versionGroup: VersionGroup | undefined, name: string, hasCaret: boolean) => memoNotes?.onCreateForDoc === undefined ? null : (
     <button
       type="button"
+      // 트리는 Tab 한 번에 한 줄만 거친다(같은 일은 우클릭 메뉴에도 있다)
+      tabIndex={-1}
       className={`side-doc-note-add${hasCaret ? ' side-doc-note-add-with-caret' : ''}`}
       aria-label={t('{name}에 노트 만들기', { name })}
       title={t('이 PDF에 노트 만들기')}
@@ -581,7 +592,6 @@ export function Sidebar({
             openPath={memoNotes.openPath}
             depth={depth + 1}
             onOpen={memoNotes.onOpen}
-            onOpenInTab={memoNotes.onOpenInTab}
             onRename={memoNotes.onRename}
             onTrash={memoNotes.onTrash}
             icons={itemIcons}
@@ -612,6 +622,19 @@ export function Sidebar({
       // 저장소를 못 쓰면 이번 실행 동안만 기억한다
     }
   }, [expandedFolders, expandedStorageKey])
+  // 폴더의 이름을 바꾸거나 옮기면 펼쳐 둔 기억도 새 경로를 따라간다
+  useEffect(() => {
+    const follow = (event: Event) => {
+      const { from, to } = (event as CustomEvent<{ from: string; to: string }>).detail
+      setExpandedFolders((current) => new Set([...current].map((key) => {
+        const at = key.indexOf(':folder:') + ':folder:'.length
+        const path = key.slice(at)
+        return path === from || path.startsWith(`${from}/`) ? `${key.slice(0, at)}${to}${path.slice(from.length)}` : key
+      })))
+    }
+    window.addEventListener('iwae:folder-moved', follow)
+    return () => window.removeEventListener('iwae:folder-moved', follow)
+  }, [])
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false)
   /** 「빈 PDF 만들기」 창이 열려 있으면 만들 폴더 */
   const [blankPdfFolder, setBlankPdfFolder] = useState<string | null>(null)
@@ -954,8 +977,13 @@ export function Sidebar({
       const target = event.target as Element | null
       if (target?.closest?.('.side-context-menu') == null) setContextMenu(null)
     }
+    const closeOnBlur = () => setContextMenu(null)
     document.addEventListener('pointerdown', closeOutside, true)
-    return () => document.removeEventListener('pointerdown', closeOutside, true)
+    window.addEventListener('blur', closeOnBlur)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true)
+      window.removeEventListener('blur', closeOnBlur)
+    }
   }, [contextMenu])
 
   const runEntryAction = async (action: () => Promise<void> | void) => {
@@ -1671,6 +1699,7 @@ export function Sidebar({
                 <button
                   type="button"
                   className="side-tree-add"
+                  tabIndex={-1}
                   aria-label={section === 'notes' ? t('{name}에 새 캔버스', { name: node.name }) : t('{name}에 새 하위 폴더', { name: node.name })}
                   title={section === 'notes' ? t('새 캔버스') : t('새 하위 폴더')}
                   onClick={(event) => {
@@ -2181,7 +2210,7 @@ export function Sidebar({
           {...(() => {
             const children = findFolder(workspaceTree, deleteFolderTarget.path)?.children ?? []
             const counts = countFolderContents(children)
-            return { documentCount: counts.documents, folderCount: counts.folders, documentNames: folderDocumentNames(children) }
+            return { documentCount: counts.documents, folderCount: counts.folders, otherFileCount: countOtherFiles(vaultFiles ?? [], deleteFolderTarget.path), documentNames: folderDocumentNames(children) }
           })()}
           onConfirm={async () => {
             await onTrashFolder?.(deleteFolderTarget.path, 'folder-dialog-confirmed')

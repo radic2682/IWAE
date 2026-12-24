@@ -76,6 +76,8 @@ function pruneDesktopBuild(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localOcrWasm(), pruneDesktopBuild()],
+  // OCR 의 OpenCV 는 worker 파일 안에만 둔다(까닭은 opencvStub.ts)
+  resolve: { alias: { '@techstark/opencv-js': fileURLToPath(new URL('./src/pdf/opencvStub.ts', import.meta.url)) } },
   // Tauri 가 콘솔을 쓰므로 Vite 가 화면을 지우면 로그가 섞여 사라진다.
   clearScreen: false,
   // tauri.conf.json 의 devUrl 과 반드시 같아야 한다. 포트가 밀리면

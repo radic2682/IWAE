@@ -34,7 +34,6 @@ export interface MarkdownWysiwygProps {
   readonly onState: (state: FormatState) => void
   readonly onReady: (handle: EditorHandle | null) => void
   readonly onImageFiles: (files: readonly File[]) => void
-  readonly onSave: () => void
   readonly onLinkKey: () => void
   /** 슬래시 메뉴의 「그림」: 그림 파일 고르기를 연다 */
   readonly onPickImage?: () => void
@@ -159,6 +158,8 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
     const editor = new Editor({
       element,
       extensions,
+      // 배포 판 CSP 는 실행 중에 넣는 스타일을 막는다: 필요한 규칙은 markdown-edit.css 에 둔다
+      injectCSS: false,
       content: opened.doc,
       editorProps: {
         attributes: { class: 'markdown-pane md-edit-article', role: 'textbox', 'aria-multiline': 'true', 'aria-label': latest.current.title, spellcheck: 'false' },
@@ -208,7 +209,6 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
           if (keys.current?.(event) === true) { event.preventDefault(); return true }
           if (!(event.ctrlKey || event.metaKey) || event.altKey) return false
           const key = letterKeyOf(event) ?? event.key.toLowerCase()
-          if (key === 's' && !event.shiftKey) { event.preventDefault(); latest.current.onSave(); return true }
           if (key === 'k' && !event.shiftKey) { event.preventDefault(); latest.current.onLinkKey(); return true }
           return false
         },
@@ -243,6 +243,10 @@ export function MarkdownWysiwyg(props: MarkdownWysiwygProps) {
       },
       linkAt: () => (editor.isActive('link') ? String(editor.getAttributes('link').href ?? '') : null),
       insertImage: (link, alt) => { editor.chain().focus().insertContent({ type: 'image', attrs: { src: link, alt } }).run() },
+      placeCaret: (x, y) => {
+        const at = editor.view.posAtCoords({ left: x, top: y })
+        if (at !== null) editor.commands.setTextSelection(at.pos)
+      },
       table: (operation) => runTable(editor, operation),
       state: () => formatStateOf(editor),
     }

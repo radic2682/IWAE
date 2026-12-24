@@ -239,7 +239,11 @@ export function buildMcpAppDeps(input: McpAppInput): McpAppDeps {
     openNote: (path, pane) => {
       const explicit = pane !== undefined && pane !== 'active'
       const target = explicit ? resolvePane(pane) : undefined
-      return { pane: input.openMemoNote(path, target) }
+      const opened = input.openMemoNote(path, target)
+      // 다른 칸에 이미 열린 노트는 openMemoNote 가 그 탭을 둔 채라, 말한 칸으로 옮긴다
+      const placed = tabLocation(path)?.pane
+      if (target !== undefined && placed !== undefined && placed !== target) input.moveTab(path, target)
+      return { pane: opened }
     },
     setLayout: (count, focus) => {
       const after = input.setPaneCount(count)
@@ -284,14 +288,8 @@ export function buildMcpAppDeps(input: McpAppInput): McpAppDeps {
     },
 
     addBookmark: (docId, page, title, options) => {
-      const y = options.y
-      let id: string
-      if (y === undefined) {
-        if (!input.bookmarks.isBookmarked(docId, page)) input.bookmarks.toggle(docId, page, title)
-        id = `${docId}:${page}`
-      } else {
-        id = input.bookmarks.addPin(docId, page, y, title)
-      }
+      // y 가 없으면 쪽 맨 위 책갈피(<docId>:<쪽>). 같은 쪽의 핀과는 다른 자리라 따로 더하고, 있으면 그 id 를 돌려준다
+      const id = input.bookmarks.addPin(docId, page, options.y ?? 0, title)
       if (options.emoji !== undefined) input.bookmarks.updatePin(id, { emoji: options.emoji })
       return id
     },

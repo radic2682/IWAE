@@ -47,7 +47,7 @@ function input(overrides: Partial<McpAppInput> = {}, paneTotal = 1) {
       list: bookmarks,
       toggle: (docId, page, title) => { bookmarks.push({ id: `${docId}:${page}`, docId, page, title, createdAt: 'x' }); calls.push('toggle') },
       isBookmarked: (docId, page) => bookmarks.some((item) => item.docId === docId && item.page === page),
-      addPin: (docId, page, y, title) => { const id = y <= 0 ? `${docId}:${page}` : `${docId}:${page}:${Math.round(y * 1000)}`; bookmarks.push({ id, docId, page, title, createdAt: 'x', y }); return id },
+      addPin: (docId, page, y, title) => { const id = y <= 0 ? `${docId}:${page}` : `${docId}:${page}:${Math.round(y * 1000)}`; if (bookmarks.some((item) => item.id === id)) return id; bookmarks.push({ id, docId, page, title, createdAt: 'x', y }); return id },
       updatePin: () => calls.push('updatePin'),
       movePin: (id) => id,
       remove: (id) => calls.push(`remove ${id}`),
@@ -149,10 +149,26 @@ describe('buildMcpAppDeps', () => {
     const app = buildMcpAppDeps(base)
     expect(app.addBookmark('d1', 0, '처음', {})).toBe('d1:0')
     expect(app.addBookmark('d1', 0, '처음', {})).toBe('d1:0')
-    expect(calls.filter((call) => call === 'toggle')).toHaveLength(1)
-    expect(app.addBookmark('d1', 1, '핀', { y: 0.5, emoji: '⭐' })).toBe('d1:1:500')
-    app.restoreBookmarks([{ id: 'd1:2', docId: 'd1', page: 2, title: '복원', createdAt: 'x' }])
+    expect(base.bookmarks.list.filter((item) => item.id === 'd1:0')).toHaveLength(1)
+    // 같은 쪽에 핀만 있어도 쪽 책갈피를 새로 달고, 돌려주는 id 는 실제로 있는 것이다
+    app.addBookmark('d1', 2, '핀 먼저', { y: 0.3 })
+    expect(app.addBookmark('d1', 2, '쪽', {})).toBe('d1:2')
     expect(base.bookmarks.list.some((item) => item.id === 'd1:2')).toBe(true)
+    expect(app.addBookmark('d1', 1, '핀', { y: 0.5, emoji: '⭐' })).toBe('d1:1:500')
+    app.restoreBookmarks([{ id: 'd1:3', docId: 'd1', page: 3, title: '복원', createdAt: 'x' }])
+    expect(base.bookmarks.list.some((item) => item.id === 'd1:3')).toBe(true)
+  })
+
+  it('openNote: 다른 칸에 이미 열린 노트는 말한 칸으로 옮긴다', () => {
+    const { panes } = workspace(2)
+    const open = { ...panes, p0: { ...emptyTabs, tabs: [{ id: '노트/a.iwnote', title: 'a', kind: 'memoNote' as const }], activeId: '노트/a.iwnote' } }
+    const { base, calls } = input({ panes: open }, 2)
+    const app = buildMcpAppDeps(base)
+    app.openNote('노트/a.iwnote', '1')
+    expect(calls).toContain('moveTab 노트/a.iwnote p1')
+    calls.length = 0
+    app.openNote('노트/a.iwnote', '0')
+    expect(calls.some((call) => call.startsWith('moveTab'))).toBe(false)
   })
 
   it('goto: 칠한 형광펜이 있으면 그 자리에, 없으면 글을 찾아 AI 가리킴을 그린다(선택 표시는 건드리지 않는다)', async () => {

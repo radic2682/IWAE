@@ -45,9 +45,17 @@ interface PdfBottomBarProps {
   extraControls?: ReactNode
   /** 쪽 칸에 숫자가 아닌 것(5.1.9.3, Table 52)을 쳤을 때. 찾았으면 true */
   onGoto?: (text: string) => Promise<boolean>
+  /** 한 줄에 놓인 쪽 수(두·세 장 보기). 이전·다음 쪽은 한 줄씩 간다 */
+  pageStep?: number
 }
 
-export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut, onZoomChange, onPageChange, onFitWidth, onFitPage, fitWidthActive, onFitHeight, onActualSize, canGoBack = false, canGoForward = false, onBack, onForward, extraControls, onGoto }: PdfBottomBarProps) {
+export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut, onZoomChange, onPageChange, onFitWidth, onFitPage, fitWidthActive, onFitHeight, onActualSize, canGoBack = false, canGoForward = false, onBack, onForward, extraControls, onGoto, pageStep = 1 }: PdfBottomBarProps) {
+  // 지금 쪽이 놓인 줄의 첫 쪽
+  const rowStart = page - ((Math.max(page, 1) - 1) % pageStep)
+  const prevPage = Math.max(rowStart - pageStep, 1)
+  const nextPage = Math.min(rowStart + pageStep, pageCount)
+  const atFirstRow = rowStart <= 1
+  const atLastRow = pageCount === 0 || rowStart + pageStep > pageCount
   const [pageInput, setPageInput] = useState(String(page))
   const [zoomInput, setZoomInput] = useState(String(zoomPercent))
   // 오른쪽 끝의 CPU·메모리(설정에서 끌 수 있다). 잴 수 있는 데스크톱 앱에서만 자리를 둔다
@@ -132,13 +140,16 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
   const moreButtonRef = useRef<HTMLButtonElement | null>(null)
   const moreMenuRef = useRef<HTMLDivElement | null>(null)
   // 열리면 항목에 초점, ↑↓ · Home · End 로 옮기고, Esc 는 닫고 「더 보기」 단추로 돌아간다
-  useMenuKeyboard({ open: moreOpen !== null, menuRef: moreMenuRef, returnTo: moreButtonRef, onClose: () => setMoreOpen(null) })
+  useMenuKeyboard({ open: moreOpen !== null, menuRef: moreMenuRef, returnTo: moreButtonRef, onClose: () => setMoreOpen(null), capture: true })
   const runMore = (action: () => void) => () => {
     setMoreOpen(null)
     moreButtonRef.current?.focus({ preventScroll: true })
     action()
   }
 
+  // 절·표 찾기는 끝나기 전에 쪽이 바뀌므로, 끝난 뒤 칸을 맞출 때 지금 쪽을 읽는다
+  const pageRef = useRef(page)
+  pageRef.current = page
   useEffect(() => setPageInput(String(page)), [page])
   useEffect(() => setZoomInput(String(zoomPercent)), [zoomPercent])
 
@@ -147,12 +158,15 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
     const value = Number(text)
     // 정수만 쪽 번호다. 「13.7」 같은 점 번호는 절 번호로 찾는다(찾기가 없는 곳은 반올림)
     if (text !== '' && Number.isFinite(value) && pageCount > 0 && (Number.isInteger(value) || onGoto === undefined)) {
-      onPageChange(Math.min(Math.max(Math.round(value), 1), pageCount))
+      const target = Math.min(Math.max(Math.round(value), 1), pageCount)
+      // 범위 밖 숫자(0 …)가 지금 쪽으로 잘리면 쪽이 안 바뀌므로 칸을 여기서 맞춘다
+      setPageInput(String(target))
+      onPageChange(target)
       return
     }
     // 숫자가 아니면 절·표·그림 번호로 찾아 간다. 못 찾으면 원래 쪽 번호로 돌린다.
     if (text !== '' && text !== String(page) && onGoto !== undefined) {
-      void onGoto(text).then(() => setPageInput(String(page)))
+      void onGoto(text).then(() => setPageInput(String(pageRef.current)))
       return
     }
     setPageInput(String(page))
@@ -189,7 +203,7 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
           </button>
         ) : null}
         {shown('pageStep') ? (
-          <button type="button" data-collapse="pageStep" className="bottombar-btn" aria-label={t('이전 쪽')} title={t('이전 쪽')} disabled={page <= 1} onClick={() => onPageChange(Math.max(page - 1, 1))}>
+          <button type="button" data-collapse="pageStep" className="bottombar-btn" aria-label={t('이전 쪽')} title={t('이전 쪽')} disabled={atFirstRow} onClick={() => onPageChange(prevPage)}>
             <CaretLeft size={16} aria-hidden="true" />
           </button>
         ) : null}
@@ -218,7 +232,7 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
         />
         <span>/ {pageCount}</span>
         {shown('pageStep') ? (
-          <button type="button" data-collapse="pageStep" className="bottombar-btn" aria-label={t('다음 쪽')} title={t('다음 쪽')} disabled={pageCount === 0 || page >= pageCount} onClick={() => onPageChange(Math.min(page + 1, pageCount))}>
+          <button type="button" data-collapse="pageStep" className="bottombar-btn" aria-label={t('다음 쪽')} title={t('다음 쪽')} disabled={atLastRow} onClick={() => onPageChange(nextPage)}>
             <CaretRight size={16} aria-hidden="true" />
           </button>
         ) : null}
@@ -303,8 +317,8 @@ export function PdfBottomBar({ zoomPercent, page, pageCount, onZoomIn, onZoomOut
             ) : null}
             {collapsed.has('pageStep') ? (
               <>
-                <button type="button" role="menuitem" disabled={page <= 1} onClick={runMore(() => onPageChange(Math.max(page - 1, 1)))}><CaretLeft size={16} aria-hidden="true" />{t('이전 쪽')}</button>
-                <button type="button" role="menuitem" disabled={pageCount === 0 || page >= pageCount} onClick={runMore(() => onPageChange(Math.min(page + 1, pageCount)))}><CaretRight size={16} aria-hidden="true" />{t('다음 쪽')}</button>
+                <button type="button" role="menuitem" disabled={atFirstRow} onClick={runMore(() => onPageChange(prevPage))}><CaretLeft size={16} aria-hidden="true" />{t('이전 쪽')}</button>
+                <button type="button" role="menuitem" disabled={atLastRow} onClick={runMore(() => onPageChange(nextPage))}><CaretRight size={16} aria-hidden="true" />{t('다음 쪽')}</button>
               </>
             ) : null}
             {collapsed.has('zoomStep') ? (

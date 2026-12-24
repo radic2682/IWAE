@@ -158,7 +158,7 @@ export function MarkdownWriteLayer(props: MarkdownWriteLayerProps) {
   }, [highlights, draftBox, path, rectsOf, zoom, articleWidth, props.layoutKey])
 
   // 노트 메모의 형광펜(박스가 아닌 것): 글자 위치에서 다시 얻는다
-  const memoMarks = useMemo(() => [...highlights.filter((item) => item.anchor.docId === path && item.box === undefined && item.kind !== 'region'), ...(props.draftMemo == null ? [] : [props.draftMemo])]
+  const memoMarks = useMemo(() => [...highlights.filter((item) => item.anchor.docId === path && item.box === undefined && item.kind !== 'region'), ...(props.draftMemo == null || props.draftMemo.kind === 'region' ? [] : [props.draftMemo])]
     .map((item) => ({ id: item.id, color: item.color, rects: rectsOf(item.anchor.charRange) })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [highlights, props.draftMemo, path, rectsOf, zoom, articleWidth, props.layoutKey])

@@ -16,7 +16,7 @@ function move(x: number, y: number, type: 'pointermove' | 'pointerup' = 'pointer
   window.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y }))
 }
 
-function setup(editable: boolean) {
+function setup(editable: boolean, pages: readonly DraggedPage[] | null = [PAGE]) {
   document.body.innerHTML = `
     <div class="panes"><div class="pane-grid-cell">
       <div class="pane-card" data-card-pane="left"></div>
@@ -36,7 +36,7 @@ function setup(editable: boolean) {
     announce,
   }
   setPageDragHost(host)
-  startPageDrag({ clientX: 500, clientY: 500 }, document.getElementById('src')!, { docId: 'own', pages: [PAGE], onReorder: vi.fn() })
+  startPageDrag({ clientX: 500, clientY: 500 }, document.getElementById('src')!, { docId: 'own', pages, onReorder: vi.fn() })
 }
 
 describe('startPageDrag 탭 위에서', () => {
@@ -69,5 +69,25 @@ describe('startPageDrag 탭 위에서', () => {
     expect(announce).not.toHaveBeenCalled()
     expect(activateTab).toHaveBeenCalledWith('left', 'other')
     expect(openEditor).toHaveBeenCalledWith('other')
+  })
+})
+
+describe('startPageDrag 빈 쪽', () => {
+  beforeEach(() => { vi.useFakeTimers(); announce.mockClear(); activateTab.mockClear(); openEditor.mockClear() })
+  afterEach(() => {
+    move(500, 500, 'pointerup')
+    vi.useRealTimers()
+    setPageDragHost(null)
+    document.body.innerHTML = ''
+  })
+
+  it('다른 PDF 로 갈 수 없는 쪽은 탭에 머물러도 화면을 바꾸지 않고 이유를 알린다', () => {
+    setup(true, null)
+    move(500, 520)
+    move(150, 20)
+    vi.advanceTimersByTime(SPRING_LOAD_MS)
+    expect(activateTab).not.toHaveBeenCalled()
+    expect(openEditor).not.toHaveBeenCalled()
+    expect(announce).toHaveBeenCalledWith('빈 쪽은 다른 PDF로 끌어 넣을 수 없습니다')
   })
 })

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
+import { restoreDocumentStyles } from '../app/runtimeStyle'
 import type { PersistentPdfHighlight } from './persistentHighlight'
 import { cardCropMaxWidth, MARKDOWN_CROP_NATURAL_SCALE } from './regionCropSize'
 
@@ -26,8 +27,10 @@ export function MarkdownRegionCrop({ highlight }: { readonly highlight: Persiste
     return () => observer.disconnect()
   }, [])
   const html = useMemo(() => (snapshot === undefined ? '' : DOMPurify.sanitize(snapshot.html)), [snapshot])
+  const scale = width > 0 && rect !== undefined && rect.w > 0 ? width / rect.w : 0
+  const shown = scale > 0
+  useLayoutEffect(() => { if (boxRef.current !== null) restoreDocumentStyles(boxRef.current.querySelector('.markdown-region-crop-body') ?? boxRef.current) }, [html, shown])
   if (rect === undefined || snapshot === undefined || rect.w <= 0 || rect.h <= 0) return null
-  const scale = width > 0 ? width / rect.w : 0
   return (
     <div ref={boxRef} className="markdown-region-crop" style={{ maxWidth: cardCropMaxWidth(rect, MARKDOWN_CROP_NATURAL_SCALE), height: scale > 0 ? rect.h * scale : undefined }}>
       {scale > 0 ? (

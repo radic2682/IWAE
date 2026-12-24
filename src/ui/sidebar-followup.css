@@ -392,10 +392,18 @@
 
 .side-inline-rename-error {
   display: block;
+  word-break: keep-all;
   padding: 2px 8px 3px 29px;
   color: var(--danger);
   font-size: 10.5px;
 }
+
+/* 폴더 줄은 한 줄 상자라 안내를 아래 줄로 내린다(옆에 두면 이름 칸이 눌린다) */
+.side-tree-row:has(> .side-inline-rename-error) { flex-wrap: wrap; }
+.side-tree-row:has(> .side-inline-rename-error) > .side-inline-rename-row { flex: 1 1 0; }
+.side-tree-row > .side-inline-rename-error { order: 1; flex: 0 0 100%; }
+/* 이름을 고치는 줄에는 「+」를 두지 않는다(줄이 두 줄이 되면 어긋난다) */
+.side-tree-row:has(> .side-inline-rename-row) > .side-tree-add { display: none; }
 
 .side-markdown-item:disabled {
   color: var(--text-dim);
@@ -851,6 +859,8 @@
 .markdown-pane th,
 .markdown-pane td { padding: 6px 10px; border: 1px solid var(--md-border); text-align: left; vertical-align: top; }
 .markdown-pane th { background: var(--md-code-background); font-weight: 600; }
+.markdown-pane :is(th, td)[align='center'] { text-align: center; }
+.markdown-pane :is(th, td)[align='right'] { text-align: right; }
 .markdown-pane tr:nth-child(2n) td { background: color-mix(in srgb, var(--md-code-background) 45%, transparent); }
 .markdown-pane img { max-width: 100%; height: auto; }
 .markdown-pane img[data-md-src]:not([src]) { display: inline-block; min-width: 40px; min-height: 24px; background: var(--md-code-background); }

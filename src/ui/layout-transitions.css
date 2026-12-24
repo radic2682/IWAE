@@ -68,13 +68,15 @@ body.pane-resizing .pane { transition: none !important; }
   box-shadow: 0 2px 8px rgb(var(--rgb-black) / 28%);
   cursor: col-resize;
   opacity: 0;
-  visibility: hidden;
-  transition: opacity 120ms ease, visibility 0s linear 120ms;
+  /* visibility:hidden 은 Tab 초점을 못 받는다: 잘라 내어 안 보이고 안 눌리게만 한다 */
+  clip-path: inset(50%);
+  transition: opacity 120ms ease, clip-path 0s linear 120ms;
 }
 .pane-tree-divider:hover .pane-swap-btn {
   opacity: 1;
-  visibility: visible;
-  transition: opacity 120ms ease 250ms, visibility 0s linear 250ms;
+  clip-path: inset(-16px);
+  transition: opacity 120ms ease 250ms, clip-path 0s linear 250ms;
 }
+.pane-tree-divider .pane-swap-btn:focus-visible { opacity: 1; clip-path: inset(-16px); transition: none; }
 .pane-swap-btn:hover { border-color: var(--accent); color: var(--accent); cursor: pointer; }
-body.pane-resizing .pane-swap-btn { opacity: 0 !important; visibility: hidden !important; }
+body.pane-resizing .pane-swap-btn { opacity: 0 !important; clip-path: inset(50%) !important; }

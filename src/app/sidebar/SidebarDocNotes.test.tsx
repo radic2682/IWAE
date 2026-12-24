@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { APP_COMMAND_EVENT } from '../../ui/documentContextMenu'
 import { Sidebar } from './Sidebar'
 import type { VaultTreeNode } from '../../core/vaultTree'
 
@@ -21,7 +22,6 @@ function renderSidebar() {
     docOwner: (docId: string) => docs.some((doc) => doc.docId === docId) ? docId : null,
     openPath: null,
     onOpen: vi.fn(),
-    onOpenInTab: vi.fn(),
     onCreate: vi.fn(),
     onCreateForDoc: vi.fn(),
     onRename: vi.fn().mockResolvedValue(undefined),
@@ -67,15 +67,6 @@ describe('Sidebar — PDF 별 노트', () => {
     expect(memo.onOpen).toHaveBeenCalledWith('노트/Sleep 노트.iwnote')
   })
 
-  it('PDF 아래 노트 줄의 우클릭 메뉴에도 「탭으로 열기」가 있다', () => {
-    const memo = renderSidebar()
-    fireEvent.click(screen.getByRole('button', { name: 'Sleep Paper 펼치기' }))
-    fireEvent.contextMenu(within(screen.getByRole('group', { name: '이 PDF의 노트' })).getByRole('button', { name: /Sleep 노트/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '탭으로 열기' }))
-    expect(memo.onOpenInTab).toHaveBeenCalledWith('노트/Sleep 노트.iwnote')
-    expect(memo.onOpen).not.toHaveBeenCalled()
-  })
-
   it('PDF 줄 우클릭 메뉴에도 「이 PDF에 노트 만들기」가 있다', () => {
     const memo = renderSidebar()
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Garden Survey' }))
@@ -83,10 +74,17 @@ describe('Sidebar — PDF 별 노트', () => {
     expect(memo.onCreateForDoc).toHaveBeenCalledWith('bbbbbbbbbbbb')
   })
 
-  it('PDF 아래 노트도 이름 바꾸기·지우기를 한다', () => {
+  it('PDF 아래 노트도 내보내기·이름 바꾸기·지우기를 한다', () => {
     const memo = renderSidebar()
     fireEvent.click(screen.getByRole('button', { name: 'Sleep Paper 펼치기' }))
     const noteButton = () => within(screen.getByRole('group', { name: '이 PDF의 노트' })).getByRole('button', { name: /Sleep 노트/ })
+    const commands: unknown[] = []
+    const listen = (event: Event) => { commands.push((event as CustomEvent).detail) }
+    window.addEventListener(APP_COMMAND_EVENT, listen)
+    fireEvent.contextMenu(noteButton())
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Markdown으로 내보내기…' }))
+    window.removeEventListener(APP_COMMAND_EVENT, listen)
+    expect(commands).toEqual([{ name: 'exportMarkdown', scope: { kind: 'note', path: '노트/Sleep 노트.iwnote' } }])
     fireEvent.contextMenu(noteButton())
     fireEvent.click(screen.getByRole('menuitem', { name: '휴지통으로 이동' }))
     expect(memo.onTrash).toHaveBeenCalledWith('노트/Sleep 노트.iwnote')

@@ -61,6 +61,12 @@ describe('verifiedFlowHighlights', () => {
     expect(verifiedFlowHighlights(text, list)).toBe(list)
   })
 
+  it('영역 메모도 안의 글이 밀렸으면 새 자리를 찾고, 글이 사라졌으면 뺀다', () => {
+    const moved = make('Important body', 0, {}, { kind: 'region' })
+    expect(verifiedFlowHighlights(text, [moved])[0]?.anchor.charRange[0]).toBe(text.indexOf('Important body'))
+    expect(verifiedFlowHighlights(text, [make('사라진 표의 글', 0, {}, { kind: 'region' })])).toEqual([])
+  })
+
   it('그리는 방식이 바뀌어 자리가 밀렸으면 인용문으로 새 자리를 찾아 넣는다(원본 객체는 그대로)', () => {
     const stale = make('Important', 4)
     const [moved] = verifiedFlowHighlights(text, [stale])

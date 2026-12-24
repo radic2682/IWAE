@@ -158,14 +158,16 @@ export function SelectionActions({
           {t('노트로 보내기')}
         </button>
       )}
-      <button
-        type="button"
-        className="selection-action selection-action-translate"
-        disabled={!canTranslate || isTranslating}
-        onClick={() => void handleTranslate()}
-      >
-        {translateLabel}
-      </button>
+      {onTranslate === undefined ? null : (
+        <button
+          type="button"
+          className="selection-action selection-action-translate"
+          disabled={!canTranslate || isTranslating}
+          onClick={() => void handleTranslate()}
+        >
+          {translateLabel}
+        </button>
+      )}
       </div>
       {translationState.status === 'idle' ? null : (
         <TranslationCard

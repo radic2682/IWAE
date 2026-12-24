@@ -217,6 +217,17 @@ describe('쪽 편집·도구 — Vault 밖 PDF', () => {
     expect(result.current.openedDocs.find((doc) => doc.docId === OUTSIDE_ID)?.sha256).toBe(EDITED_SHA)
   })
 
+  it('연 뒤에 밖에서 바뀐 파일은 덮어쓰지 않고 다시 읽는다', async () => {
+    const { result } = await openOutside()
+    vi.mocked(pdfFileHash).mockResolvedValue({ docId: EDITED_SHA.slice(0, 12), sha256: EDITED_SHA, size: 300 })
+    vi.mocked(openPdf).mockResolvedValue(metaOf(OUTSIDE_ID, EDITED_SHA, 'Paper', 7))
+
+    await act(async () => { await expect(result.current.editDocumentPages(OUTSIDE_ID, [], () => null)).rejects.toThrow('밖에서 바뀌어') })
+
+    expect(editPdfPages).not.toHaveBeenCalled()
+    expect(result.current.openedDocs.find((doc) => doc.docId === OUTSIDE_ID)?.pageCount).toBe(7)
+  })
+
   it('고친 뒤 같은 파일을 다시 열면 같은 문서 id 가 나온다(형광펜이 이어진다)', async () => {
     vi.mocked(editPdfPages).mockResolvedValue(metaOf(OUTSIDE_ID, EDITED_SHA, 'Paper', 3))
     const first = await openOutside()

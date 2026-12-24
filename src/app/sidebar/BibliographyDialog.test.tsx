@@ -57,3 +57,11 @@ describe('BibliographyDialog', () => {
     expect(props.onClose).toHaveBeenCalled()
   })
 })
+
+describe('BibliographyDialog — 초점을 잃은 뒤', () => {
+  it('초점이 창 밖으로 빠져도 Esc 로 닫힌다', () => {
+    const props = setup()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(props.onClose).toHaveBeenCalledTimes(1)
+  })
+})

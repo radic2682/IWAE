@@ -88,6 +88,19 @@ parser.renderer.rules.table_open = (tokens, index) => {
 }
 parser.renderer.rules.table_close = () => '</table></div>'
 
+// 표 칸 정렬: markdown-it 이 쓰는 style="" 속성은 CSP 가 막는다. align 속성으로 적는다
+for (const rule of ['th_open', 'td_open'] as const) {
+  parser.renderer.rules[rule] = (tokens, index, options, _env, self) => {
+    const token = tokens[index]!
+    const align = /text-align:(left|right|center)/u.exec(String(token.attrGet('style') ?? ''))?.[1]
+    if (align !== undefined) {
+      token.attrs = token.attrs!.filter(([name]) => name !== 'style')
+      token.attrSet('align', align)
+    }
+    return self.renderToken(tokens, index, options)
+  }
+}
+
 /** 주소가 든 속성들(앱 자신의 주소 검사용) */
 const URL_ATTRIBUTES = ['src', 'href', 'cite', 'poster', 'background', 'action', 'formaction', 'data', 'longdesc', 'usemap'] as const
 /** 그림·링크 거르기를 피해 주소를 싣는 속성. 읽기 화면에는 필요 없어 통째로 지운다 */

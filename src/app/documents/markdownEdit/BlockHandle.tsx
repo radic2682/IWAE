@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/core'
 import { DotsSixVertical, Plus } from '@phosphor-icons/react'
 import { t } from '../../../i18n'
 import { moveTopBlock, topBlocks } from './blockMove'
+import { PLUS_SLASH_META } from './slash'
 
 /**
  * 블록 손잡이: 맨 위 블록에 마우스를 올리면 왼쪽 여백에 ⋮⋮(끌어서 옮기기)와 ＋(아래에 새 블록 + 슬래시 메뉴)가 뜬다.
@@ -130,8 +131,9 @@ export function BlockHandle({ editor, hostRef }: BlockHandleProps) {
     if (block === undefined) return
     const empty = block.node.type.name === 'paragraph' && block.node.content.size === 0
     const slash = { type: 'paragraph', content: [{ type: 'text', text: '/' }] }
-    if (empty) editor.chain().focus().insertContentAt({ from: block.from + 1, to: block.from + 1 }, '/').run()
-    else editor.chain().focus().insertContentAt(block.to, slash).setTextSelection(block.to + 2).run()
+    const typed = { from: (empty ? block.from : block.to) + 1, added: !empty }
+    if (empty) editor.chain().focus().setMeta(PLUS_SLASH_META, typed).insertContentAt({ from: block.from + 1, to: block.from + 1 }, '/').run()
+    else editor.chain().focus().setMeta(PLUS_SLASH_META, typed).insertContentAt(block.to, slash).setTextSelection(block.to + 2).run()
     setHover(null)
   }
 

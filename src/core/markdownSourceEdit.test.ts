@@ -131,3 +131,15 @@ describe('원문: Tab', () => {
     expect(indentOnTab(at('가', 1), true).text).toBe('가')
   })
 })
+
+describe('코드 블록 토글', () => {
+  it('한 번 더 누르면 울타리를 뺀다', () => {
+    const once = applySourceFormat(at('글자', 0, 2), 'codeBlock')
+    expect(once.text).toBe('```\n글자\n```')
+    expect(show(applySourceFormat(once, 'codeBlock'))).toBe('|글자|')
+  })
+  it('빈 블록 안 커서도 빼고, 울타리 밖에서는 새로 넣는다', () => {
+    expect(applySourceFormat(at('```\n\n```', 4), 'codeBlock').text).toBe('')
+    expect(applySourceFormat(at('```\na\n```\n\nb', 11, 12), 'codeBlock').text).toBe('```\na\n```\n\n```\nb\n```')
+  })
+})

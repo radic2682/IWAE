@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { Sidebar } from './Sidebar'
+import { VersionMenu } from './VersionMenu'
+import { StackVersionsDialog } from './StackVersionsDialog'
 import type { VaultTreeNode } from '../../core/vaultTree'
 import type { VersionGroup } from '../../core/versionGroups'
 
@@ -106,5 +108,50 @@ describe('Sidebar — 문서 판 묶음', () => {
     await Promise.resolve()
     expect(actions.onRenameGroup).toHaveBeenCalledWith('g1', 'Release Notes Archive')
     expect(onRenameEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('VersionMenu — 두 번 눌러 이름 바꾸기', () => {
+  it('한 번 눌러도 잠시 열려 있어 두 번 누르면 이름 입력 칸이 뜬다', () => {
+    vi.useFakeTimers()
+    try {
+      const onClose = vi.fn()
+      const onOpen = vi.fn()
+      render(<VersionMenu group={group} openDocIds={[]} anchor={new DOMRect()} onClose={onClose} onOpen={onOpen} onPin={vi.fn()} onRename={vi.fn()} onRemove={vi.fn()} onDissolve={vi.fn()} onAddVersion={vi.fn()} />)
+      const row = screen.getByRole('menuitem', { name: 'Jan 2025' })
+      fireEvent.click(row, { detail: 1 })
+      expect(onClose).not.toHaveBeenCalled()
+      fireEvent.click(row, { detail: 2 })
+      fireEvent.doubleClick(row)
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(screen.getByRole('textbox', { name: '버전 이름' })).toBeTruthy()
+      expect(onOpen).toHaveBeenCalledTimes(1)
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('한 번만 누르면 열고 잠시 뒤 닫힌다', () => {
+    vi.useFakeTimers()
+    try {
+      const onClose = vi.fn()
+      render(<VersionMenu group={group} openDocIds={[]} anchor={new DOMRect()} onClose={onClose} onOpen={vi.fn()} onPin={vi.fn()} onRename={vi.fn()} onRemove={vi.fn()} onDissolve={vi.fn()} onAddVersion={vi.fn()} />)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Jan 2025' }), { detail: 1 })
+      act(() => { vi.advanceTimersByTime(600) })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('StackVersionsDialog — 있는 묶음에 더하기', () => {
+  it('이미 있는 버전 이름은 묶지 못한다', () => {
+    const doc = (docId: string, title: string) => ({ docId, title, fileName: `${title}.pdf`, pages: 1 })
+    render(<StackVersionsDialog base={doc('a', 'Handbook')} added={doc('c', 'Other')} candidates={[]} groupTitle="Handbook" existingLabels={['Jan 2025', 'Jul 2026']} onConfirm={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox', { name: '묶을 버전 이름' }), { target: { value: 'jul 2026 ' } })
+    expect(screen.getByRole('alert').textContent).toContain('두 버전 이름이 같습니다')
+    expect((screen.getByRole('button', { name: '묶기' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

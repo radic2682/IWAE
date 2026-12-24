@@ -1,3 +1,4 @@
+import { isValidOllamaEndpoint } from './translationSettings'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_TRANSLATION_SETTINGS,
@@ -197,5 +198,12 @@ describe('translation settings persistence', () => {
 describe('못 쓰는 외부 주소', () => {
   it.each([['openai', 'https://api.openai.com/v1'], ['compatible', ''], ['google', 'https://translate.googleapis.com']] as const)('%s 의 주소가 잘못되면 다른 회사 주소가 아니라 그 제공자의 기본값이 된다', (externalProvider, endpoint) => {
     expect(parseTranslationSettings({ externalProvider, externalEndpoint: 'https:' }).externalEndpoint).toBe(endpoint)
+  })
+})
+
+describe('isValidOllamaEndpoint', () => {
+  it('이 컴퓨터의 서버 주소와 포트만 받는다', () => {
+    for (const ok of ['http://127.0.0.1:11434', 'http://localhost:11434/', 'https://[::1]:1', 'http://127.1.2.3']) expect(isValidOllamaEndpoint(ok)).toBe(true)
+    for (const bad of ['http://192.168.0.5:11434', 'http://127.0.0.1:11434/api', 'http://user@127.0.0.1', 'http://127.0.0.1:1/?a=1', 'http://127.evil.com', 'ftp://127.0.0.1']) expect(isValidOllamaEndpoint(bad)).toBe(false)
   })
 })

@@ -47,6 +47,8 @@
 /* 오른쪽 아래 모서리: 잡고 끌어 크기를 바꾼다 */
 .pane-float-resize {
   position: absolute;
+  /* 본문의 아래 막대(z 16) · 노트 목록(z 5)보다 위 */
+  z-index: 20;
   right: 0;
   bottom: 0;
   width: 16px;

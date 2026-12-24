@@ -12,10 +12,18 @@ const LINE_BREAKER = /^(BR|DIV|P|UL|OL|PRE|BLOCKQUOTE|H2|H3|H4|HR|TABLE|TD|TH|TR
 const SPECIAL_BLOCK = /^(H2|H3|H4|BLOCKQUOTE|PRE)$/u
 const ZERO_WIDTH = '​'
 
-function exec(command: string, value?: string) {
-  document.execCommand('styleWithCSS', false, 'true')
-  return document.execCommand(command, false, value)
+/**
+ * 서식 명령. 색은 style 로, 나머지(굵게 · 기울임 …)는 태그로 남긴다: 배포판 CSP 가 HTML 로 들어온 style="" 를 막아
+ * style 로 남긴 굵게는 보이지도 켜짐으로 읽히지도 않는다. 색의 style 은 칸의 onInput 이 다시 입힌다(restoreInlineStyles)
+ */
+export function formatCommand(command: string, value?: string): boolean {
+  document.execCommand('styleWithCSS', false, /color$/iu.test(command) ? 'true' : 'false')
+  const done = document.execCommand(command, false, value)
+  // 켜 둔 채 두면 브라우저가 맡는 Ctrl+B · Ctrl+I · Ctrl+U 도 style 로 남긴다
+  document.execCommand('styleWithCSS', false, 'false')
+  return done
 }
+const exec = formatCommand
 
 /** 글쓰기 칸 안의 커서(선택) */
 export function editorRange(editor: HTMLElement): Range | null {

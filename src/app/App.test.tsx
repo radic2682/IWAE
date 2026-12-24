@@ -417,6 +417,16 @@ describe('App — bridge 로부터의 읽기', () => {
     await waitFor(() => expect(document.activeElement).toBe(search))
   })
 
+  it('글자를 골라 둔 채 Ctrl+Shift+F 를 누르면 그 글자로 문서 검색을 한다', async () => {
+    render(<App developmentPreview />)
+    const picked = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '고른 말' } as Selection)
+
+    fireEvent.keyDown(document.body, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true })
+    picked.mockRestore()
+
+    expect(await screen.findByDisplayValue('고른 말')).toBeDefined()
+  })
+
   it.skipIf(!CANVAS_ENABLED)('노트를 전체 화면으로 펼쳤다가 분할 보기로 복원한다', async () => {
     const view = render(<App developmentPreview />)
     fireEvent.click(screen.getByRole('button', { name: '테스트 노트 전송' }))
@@ -1766,5 +1776,54 @@ describe('App — 떠 있는 칸', () => {
     await new Promise((resolve) => { window.setTimeout(resolve, 60) })
     expect(floats(container)).toHaveLength(0)
     expect(document.querySelector('.translator-window')).toBeNull()
+  })
+})
+
+describe('App — 쪽 편집과 문서 탭', () => {
+  it('다른 문서를 고르면 쪽 편집이 비켜서고, 돌아오면 하던 편집이 그대로다', async () => {
+    const meta = (docId: string, title: string): PdfDocMeta => ({ docId, sha256: 'a'.repeat(64), size: 1024, title, pageCount: 3, pageSizes: [[612, 792], [612, 792], [612, 792]], hasText: true })
+    renderApp()
+    const add = async (docId: string, title: string) => {
+      vi.mocked(pickDocumentFile).mockResolvedValue(`C:/specs/${docId}.pdf`)
+      vi.mocked(openPdf).mockResolvedValue(meta(docId, title))
+      fireEvent.click(screen.getByRole('button', { name: '문서 추가' }))
+      fireEvent.click(screen.getByRole('button', { name: /원본 위치를 참조/ }))
+      await screen.findByRole('tab', { name: title })
+    }
+    await add('5511aa99cc33', 'Alpha Manual')
+    await add('6622bb00dd44', 'Beta Manual')
+    fireEvent.click(screen.getByRole('tab', { name: 'Alpha Manual' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Alpha Manual$/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PDF 도구…' }))
+    fireEvent.click(await screen.findByRole('button', { name: '쪽 편집' }))
+    const editor = () => screen.queryByRole('region', { name: 'Alpha Manual 쪽 편집' })
+    await waitFor(() => expect(editor()).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '빈 쪽 넣기' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Beta Manual' }))
+    expect(editor()).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Alpha Manual' }))
+    await waitFor(() => expect(editor()).not.toBeNull())
+    expect(screen.getByText('새 쪽')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '취소' }))
+    vi.mocked(pickDocumentFile).mockReset()
+    vi.mocked(openPdf).mockReset()
+  })
+})
+
+describe('App — 분리한 PDF 창', () => {
+  it('마지막 탭을 닫으면 창도 닫는다', async () => {
+    const close = vi.spyOn(windowBridge, 'closeWindow').mockImplementation(() => undefined)
+    setWindowModeForTest({ role: 'detached', docId: library[0]!.docId, page: 1, zoom: null, vaultRoot: null })
+    try {
+      renderApp()
+      fireEvent.click(screen.getByRole('button', { name: library[0]!.title }))
+      const closeTab = await screen.findByRole('button', { name: `${library[0]!.title} 닫기` })
+      expect(close).not.toHaveBeenCalled()
+      fireEvent.click(closeTab)
+      await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    } finally {
+      setWindowModeForTest(null)
+      close.mockRestore()
+    }
   })
 })

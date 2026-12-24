@@ -501,6 +501,8 @@ describe('vault library', () => {
     })
 
     expect(result).toMatchObject({ path: expectedPath, folderPath, attachmentPolicy: policy })
+    // 새로 고침을 기다리지 않고 색인에도 바로 적는다
+    expect(fsMocks.writeTextFile.mock.calls.some((call) => String(call[1]).includes('"entries"') && String(call[1]).includes('newdocument1'))).toBe(true)
     if (policy.kind === 'reference') {
       expect(fsMocks.copyFile).not.toHaveBeenCalled()
     } else {
@@ -1194,6 +1196,33 @@ describe('registerUnlistedVaultPdfs with PDFs moved inside the Vault', () => {
     const snapshot: UnlistedPdfSnapshot = {}
     await registerUnlistedVaultPdfs(vault, snapshot)
     expect(snapshot).toEqual({})
+  })
+
+  it('문서 목록이 사라져도(깨져 따로 보관한 뒤) 색인의 ID·이름으로 목록을 다시 만든다', async () => {
+    files.delete(libraryJson)
+    files.set(indexJson, files.get(indexJson)!.replace('"displayName":"spec"', '"displayName":"내 이름"'))
+    specInFolder = true
+    vi.mocked(openPdf).mockResolvedValue({ docId: registered.docId, sha256: sha, size: 2048, pageCount: 5 } as never)
+
+    await expect(registerUnlistedVaultPdfs(vault)).resolves.toEqual(['01_Spec/내 이름.pdf'])
+
+    expect(libraryNow()[registered.docId]).toMatchObject({ docId: registered.docId, title: '내 이름', folderPath: '01_Spec', addedAt: registered.addedAt })
+    expect(indexNow()).toEqual([expect.objectContaining({ id: registered.docId, path: '01_Spec/spec.pdf', displayName: '내 이름' })])
+  })
+
+  it('살펴본 사본 자리에 다른 PDF 를 덮어 넣으면 다음 새로고침에서 등록한다', async () => {
+    const other = 'b'.repeat(64)
+    specInFolder = true
+    rootFiles = ['dup-overwritten.pdf']
+    let modified = 1000
+    fsMocks.stat.mockImplementation(async () => ({ size: 2048, mtime: new Date(modified) }))
+    await expect(registerUnlistedVaultPdfs(vault)).resolves.toEqual([])
+
+    modified = 2000
+    invoke.mockResolvedValue({ docId: 'bbbbbbbbbbbb', sha256: other, size: 2048 })
+    vi.mocked(openPdf).mockResolvedValue({ docId: 'bbbbbbbbbbbb', sha256: other, size: 2048, pageCount: 1 } as never)
+
+    await expect(registerUnlistedVaultPdfs(vault)).resolves.toEqual(['dup-overwritten.pdf'])
   })
 
   it('이전에 사본이라 건너뛴 파일도 원본이 사라지면 다음 새로고침에서 그 문서를 이어받는다', async () => {

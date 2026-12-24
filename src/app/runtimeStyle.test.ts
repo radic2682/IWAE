@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { addTransientSheet, getRuntimeSheetCss, removeRuntimeSheet, restoreInlineStyles, setRuntimeSheet } from './runtimeStyle'
+import { addTransientSheet, getRuntimeSheetCss, removeRuntimeSheet, restoreDocumentStyles, restoreInlineStyles, setRuntimeSheet } from './runtimeStyle'
 
 class FakeSheet {
   rules: string[] = []
@@ -46,5 +46,16 @@ describe('runtimeStyle', () => {
     box.innerHTML = '<span style="color: red">a</span>'
     restoreInlineStyles(box)
     expect(box.querySelector('span')!.style.color).toBe('red')
+  })
+})
+
+describe('restoreDocumentStyles', () => {
+  it('문서의 style 은 되살리되 화면에 붙는 자리는 뺀다', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<p style="color: red; position: fixed">a</p>'
+    restoreDocumentStyles(root)
+    const p = root.querySelector('p')!
+    expect(p.style.color).toBe('red')
+    expect(p.style.position).toBe('')
   })
 })

@@ -9,6 +9,7 @@ vi.mock('../../../bridge/markdownFile', async () => {
   const actual = await vi.importActual<typeof import('../../../bridge/markdownFile')>('../../../bridge/markdownFile')
   return { ...actual, markdownAbsolutePath: async (_root: string, path: string) => `C:/v/${path}`, readMarkdownDisk: bridge.read, writeMarkdownDisk: bridge.write }
 })
+vi.mock('@tauri-apps/plugin-fs', () => ({ readFile: async () => new Uint8Array([137, 80, 78, 71]) }))
 vi.mock('../../../bridge/markdownImages', () => ({ saveMarkdownImage: bridge.image }))
 
 import { MarkdownConflictError } from '../../../bridge/markdownFile'
@@ -191,5 +192,47 @@ describe('Markdown 고치기 칸', () => {
     const event = new Event('dragstart', { cancelable: true, bubbles: true })
     dom.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true)
+  })
+})
+
+describe('Markdown 고치기 칸: 단축키 · 끌어 놓기', () => {
+  it('Ctrl+S 는 바로 저장하고 Ctrl+K 는 링크 칸을 연다(원문). 앱 단축키로는 넘어가지 않는다', async () => {
+    pane('source')
+    await waitSource()
+    const seen = vi.fn()
+    window.addEventListener('keydown', seen)
+    fireEvent.input(area(), { target: { value: '# 고침\n' } })
+    fireEvent.keyDown(area(), { key: 's', code: 'KeyS', ctrlKey: true })
+    await waitFor(() => expect(bridge.write).toHaveBeenCalledTimes(1), { timeout: 400 })
+    fireEvent.keyDown(area(), { key: 'k', code: 'KeyK', ctrlKey: true })
+    expect(screen.getByRole('textbox', { name: '링크 주소' })).toBeDefined()
+    expect(seen).not.toHaveBeenCalled()
+    window.removeEventListener('keydown', seen)
+  })
+
+  it('편집 화면에서도 Ctrl+S 가 바로 저장한다(웹뷰 단축키 막이가 먼저 막은 키도)', async () => {
+    const guard = (event: Event) => event.preventDefault()
+    window.addEventListener('keydown', guard, { capture: true })
+    pane('wysiwyg')
+    await waitFor(() => expect(document.querySelector('.md-edit-article p')).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '구분선' }))
+    fireEvent.keyDown(document.querySelector('.md-edit-article')!, { key: 's', code: 'KeyS', ctrlKey: true })
+    await waitFor(() => expect(bridge.write).toHaveBeenCalledTimes(1), { timeout: 400 })
+    window.removeEventListener('keydown', guard, { capture: true })
+  })
+
+  it('편집 화면에서도 Ctrl+K 가 링크 칸을 연다', async () => {
+    pane('wysiwyg')
+    await waitFor(() => expect(document.querySelector('.md-edit-article')).not.toBeNull())
+    fireEvent.keyDown(document.querySelector('.md-edit-article')!, { key: 'k', code: 'KeyK', ctrlKey: true })
+    expect(screen.getByRole('textbox', { name: '링크 주소' })).toBeDefined()
+  })
+
+  it('탐색기에서 놓은 그림은 저장하고 링크를 넣는다', async () => {
+    bridge.image.mockResolvedValue({ link: 'images/a.png' })
+    pane('source')
+    await waitSource()
+    fireEvent(document.querySelector('[data-md-edit-pane]')!, new CustomEvent('iwae:pdf-image-drop', { detail: { paths: ['C:/x/a.png'], point: { x: 1, y: 1 } } }))
+    await waitFor(() => expect(area().value).toContain('![](images/a.png)'))
   })
 })

@@ -169,4 +169,17 @@ describe('ThemeIntakeHost', () => {
     await vi.waitFor(() => expect(screen.getByRole('alertdialog').textContent).toContain('「숲」'))
     expect(event.defaultPrevented).toBe(true)
   })
+
+  it('여러 파일: 다음 창에도 초점이 가고 Esc 를 누를 때마다 하나씩 넘긴다', () => {
+    render(<ThemeIntakeHost resolvedTheme="light" />)
+    act(() => offerThemeFiles([fileOf('bad.iwtheme', 'x'), fileOf('a.iwtheme', serializeThemeFile(forest)), fileOf('bad.iwtheme', 'x')]))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '추가하고 적용' }))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '확인' }))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(getUserThemeState().themes).toHaveLength(0)
+  })
+
 })

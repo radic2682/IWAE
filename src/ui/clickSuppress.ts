@@ -12,12 +12,20 @@ export interface ClickSuppressOptions {
   readonly onRelease?: () => void
 }
 
+let passing = false
+/** 끌기 중에 앱이 스스로 누른다(탭 위에 머물면 그 탭을 연다). 걸어 둔 막기가 이 click 은 삼키지 않는다 */
+export function clickDuringDrag(element: HTMLElement): void {
+  passing = true
+  try { element.click() } finally { passing = false }
+}
+
 /** 걸고, 푸는 함수를 돌려준다(여러 번 불러도 한 번만 풀린다) */
 export function armClickSuppress(options: ClickSuppressOptions = {}): () => void {
   const { released = false, swallow = true, onRelease } = options
   let done = false
   let timer: number | null = null
   const swallowClick = (event: Event) => {
+    if (passing) return
     event.stopPropagation()
     event.preventDefault()
   }

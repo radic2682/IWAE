@@ -199,3 +199,19 @@ describe('PaneTabsMenu — 말풍선(title)은 이름이 다 안 보이는 탭�
     rect.mockRestore()
   })
 })
+
+describe('PaneTabsMenu — 이름과 우클릭 메뉴 자리', () => {
+  it('이름이 「탭」인 칸의 목록 단추는 「열린 탭 목록」이다', () => {
+    render(<PaneTabsMenu state={state} label="탭" onActivate={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '열린 탭 목록 (2개)' }))
+    expect(screen.getByRole('button', { name: '탭 목록 닫기' })).toBeDefined()
+  })
+
+  it('우클릭 메뉴는 칸 밖(body)에 그린다', () => {
+    const { container } = render(<PaneTabsMenu state={state} label="PDF" onActivate={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Rust Handbook' }))
+    const menu = screen.getByRole('menu', { name: 'Rust Handbook 탭 메뉴' })
+    expect(container.contains(menu)).toBe(false)
+    expect(menu.parentElement).toBe(document.body)
+  })
+})

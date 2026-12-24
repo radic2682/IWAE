@@ -47,6 +47,8 @@ export function PdfSearchPanel({
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [resultsOpen, setResultsOpen] = useState(false)
+  /** Ctrl+F 로 검색 칸을 고르라는 요청 번호 */
+  const [selectRequest, setSelectRequest] = useState(0)
   const expanded = hovered || pinned
   const current = search.activeIndex >= 0 && search.activeIndex < search.matches.length
     ? search.activeIndex + 1
@@ -60,13 +62,18 @@ export function PdfSearchPanel({
       setPinned(true)
       setResultsOpen(true)
     }
-    if (docked) {
-      window.setTimeout(() => {
-        searchInputRef.current?.focus()
-        searchInputRef.current?.select()
-      }, 0)
-    }
+    if (docked) setSelectRequest((request) => request + 1)
   })
+
+  // 새 검색어가 칸에 그려진 뒤에 고른다(먼저 고르면 값이 바뀌면서 선택이 풀린다)
+  useEffect(() => {
+    if (selectRequest === 0) return
+    const timer = window.setTimeout(() => {
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [selectRequest])
 
   useEffect(() => {
     if (pinned) searchInputRef.current?.focus()

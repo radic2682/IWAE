@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { armClickSuppress } from './clickSuppress'
+import { armClickSuppress, clickDuringDrag } from './clickSuppress'
 
 const click = () => {
   const seen = vi.fn()
@@ -38,6 +38,18 @@ describe('armClickSuppress', () => {
     expect(click()).toBe(1)
     release()
     expect(onRelease).toHaveBeenCalledTimes(1)
+  })
+  it('a click the app makes itself during a drag goes through (spring-loaded tabs)', () => {
+    const release = armClickSuppress()
+    const button = document.body.appendChild(document.createElement('button'))
+    const seen = vi.fn()
+    button.addEventListener('click', seen)
+    button.click()
+    expect(seen).not.toHaveBeenCalled()
+    clickDuringDrag(button)
+    expect(seen).toHaveBeenCalledTimes(1)
+    release()
+    button.remove()
   })
   it('swallow:false only tracks the armed window', () => {
     const onRelease = vi.fn()

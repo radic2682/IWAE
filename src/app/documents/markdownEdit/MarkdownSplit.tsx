@@ -11,11 +11,15 @@ export interface MarkdownSplitProps {
   readonly preview: Omit<MarkdownPreviewProps, 'text' | 'articleRef' | 'onScroll'>
 }
 
-function previewBlocks(article: HTMLElement): PreviewBlock[] {
+/** 미리보기 블록의 자리(scrollTop 과 같은 단위). 블록마다 배율(CSS zoom)이 걸려 있어 배율이 빠진 offsetTop 은 쓰지 않는다 */
+export function previewBlocks(article: HTMLElement): PreviewBlock[] {
   const blocks: PreviewBlock[] = []
+  const origin = article.getBoundingClientRect().top - article.scrollTop
   for (const element of article.querySelectorAll<HTMLElement>(':scope > [data-line]')) {
     const range = parseLineRange(element.dataset.line)
-    if (range !== null) blocks.push({ from: range.from, to: range.to, top: element.offsetTop, height: element.offsetHeight })
+    if (range === null) continue
+    const rect = element.getBoundingClientRect()
+    blocks.push({ from: range.from, to: range.to, top: rect.top - origin, height: rect.height })
   }
   return blocks
 }

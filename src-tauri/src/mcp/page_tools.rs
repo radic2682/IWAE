@@ -79,6 +79,15 @@ fn page_index(page: i64, page_count: i32) -> Result<i32, String> {
         .ok_or_else(|| format!("쪽 번호가 범위를 벗어났습니다(1–{page_count})."))
 }
 
+/** rect 는 객체만 받는다. 다른 모양을 말없이 버리면 쪽 전체가 나온다 */
+fn rect_arg(args: &Value) -> Result<Option<&Value>, String> {
+    match args.get("rect") {
+        None | Some(Value::Null) => Ok(None),
+        Some(rect @ Value::Object(_)) => Ok(Some(rect)),
+        Some(_) => Err("rect 는 {x, y, w, h} 객체여야 합니다(배열·글자는 받지 않습니다). rect must be an object {x, y, w, h}.".into()),
+    }
+}
+
 fn page_image(root: &Path, args: &Value) -> Result<Value, String> {
     let doc_id = str_arg(args, "doc_id").ok_or("doc_id 가 필요합니다.")?;
     let page = page_arg(args)?;
@@ -89,7 +98,7 @@ fn page_image(root: &Path, args: &Value) -> Result<Value, String> {
     // 그림 픽셀 → PDF points 배율(영역 메모의 rect 를 그림에서 읽을 때 쓴다)
     let points_per_pixel: f32;
     let mut origin = (0.0f32, 0.0f32);
-    let png = if let Some(rect) = args.get("rect").filter(|value| value.is_object()) {
+    let png = if let Some(rect) = rect_arg(args)? {
         let number = |key: &str| rect.get(key).and_then(Value::as_f64).map(|value| value as f32);
         let (Some(x), Some(y), Some(w), Some(h)) = (number("x"), number("y"), number("w"), number("h")) else {
             return Err("rect 에는 x, y, w, h(PDF points, 왼쪽 위 기준)가 필요합니다.".into());
@@ -170,6 +179,14 @@ mod tests {
     }
 
     #[test]
+    fn a_rect_that_is_not_an_object_is_an_error() {
+        assert!(rect_arg(&serde_json::json!({"rect": [0, 0, 10, 10]})).unwrap_err().contains("rect"));
+        assert!(rect_arg(&serde_json::json!({"rect": "0,0,10,10"})).is_err());
+        assert_eq!(rect_arg(&serde_json::json!({})), Ok(None));
+        assert!(rect_arg(&serde_json::json!({"rect": {"x": 1}})).unwrap().is_some());
+    }
+
+    #[test]
     fn base64_matches_known_values() {
         assert_eq!(base64(b""), "");
         assert_eq!(base64(b"f"), "Zg==");
@@ -188,6 +205,8 @@ mod normalize_tests {
     fn common_argument_names_are_mapped_to_what_the_tool_takes() {
         assert_eq!(normalize_args("read_page", json!({"docId": "abc", "pageNumber": "3"})), json!({"doc_id": "abc", "page": 3}));
         assert_eq!(normalize_args("page_image", json!({"doc_key": "abc"})), json!({"doc_id": "abc"}));
+        assert_eq!(normalize_args("read_pages", json!({"doc_id": "abc", "from": "2", "to": " 3 "})), json!({"doc_id": "abc", "from": 2, "to": 3}));
+        assert_eq!(normalize_args("note_export_markdown", json!({"title": "T", "to": "file"}))["to"], json!("file"));
         assert_eq!(normalize_args("memo_delete", json!({"id": "h1"})), json!({"ids": ["h1"]}));
         let add = normalize_args("memo_add", json!({"docId": "abc", "page": 2, "fromText": "x", "text": "memo"}));
         assert_eq!(add, json!({"memos": [{"doc_id": "abc", "page": 2, "from_text": "x", "note": "memo"}]}));

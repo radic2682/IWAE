@@ -541,6 +541,17 @@ describe('useVault — 시작 복원', () => {
     expect(result.current.markdownSources).toEqual({ [external.path]: '# External' })
   })
 
+  it('색인 다시 만들기는 「여는 중」 화면으로 바꾸지 않는다(설정 창이 남는다)', async () => {
+    const seen: boolean[] = []
+    const { result } = renderHook(() => { const vault = useVault(); seen.push(vault.initializing); return vault })
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    seen.length = 0
+    await act(() => result.current.rebuildSearchIndex())
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen).not.toContain(true)
+    expect(result.current.vault).toEqual({ root: 'C:/Vault' })
+  })
+
   it('문서 목록·트리 순서·설정 파일이 깨져 있어도 Vault 는 열리고, 깨진 파일은 따로 옮겨 둔다', async () => {
     vi.mocked(readLibrary).mockRejectedValue(new VaultFileCorruptError('empty'))
     vi.mocked(readVaultTreeOrder).mockRejectedValue(new VaultFileCorruptError('empty'))
@@ -633,6 +644,8 @@ describe('useVault — 시작 복원', () => {
     })
     const { result } = renderHook(() => useVault())
     await waitFor(() => expect(result.current.initializing).toBe(false))
+    vi.mocked(readLibrary).mockResolvedValue([goodEntry, missingEntry, { ...goodEntry, docId: 'attached0001', path: 'C:/Specs/source.pdf' }])
+    vi.mocked(writeVaultIndex).mockClear()
 
     await act(async () => {
       await result.current.addDocument(policy)
@@ -647,6 +660,27 @@ describe('useVault — 시작 복원', () => {
         policy,
       },
     )
+    // 새 문서가 바로 Vault 목록(index)에 올라간다
+    expect(vi.mocked(writeVaultIndex).mock.calls.at(-1)?.[1].entries.map((entry) => entry.id)).toContain('attached0001')
+  })
+
+  it('내용이 같은 문서가 이미 있으면 추가하지 않고 그 항목의 이름으로 연다', async () => {
+    vi.mocked(recentVaults).mockResolvedValue(['C:/Vault'])
+    vi.mocked(openVault).mockResolvedValue({ root: 'C:/Vault' })
+    vi.mocked(readLibrary).mockResolvedValue([goodEntry])
+    vi.mocked(listVaultTree).mockResolvedValue([])
+    vi.mocked(readSession).mockResolvedValue(null)
+    vi.mocked(pickDocumentFile).mockResolvedValue('C:/Else/dup of good.pdf')
+    vi.mocked(openPdf).mockResolvedValue({ docId: goodEntry.docId, sha256: goodEntry.sha256, size: 100, title: 'dup of good', pageCount: 10, pageSizes: [[612, 792]], hasText: true })
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+
+    await act(async () => {
+      await result.current.addDocument()
+    })
+
+    expect(attachPdfToLibrary).not.toHaveBeenCalled()
+    expect(paneTabs(result, 0).tabs.map((tab) => tab.title)).toEqual(['Stored title'])
   })
 
   it.skipIf(!CANVAS_ENABLED)('Markdown을 읽어 왼쪽 문서 탭에 열고 원문을 별도 읽기 상태로 보관한다', async () => {
@@ -1085,6 +1119,10 @@ describe('useVault — 시작 복원', () => {
     })
     // 처음 한 번 뒤로는 몰아 쓴다: 5문서에 5번 쓰지 않는다
     expect(vi.mocked(writeVaultSearchTextCache).mock.calls.length).toBeLessThan(5)
+    // 사람이 연 것이 아니므로 암호 PDF 여도 묻지 않는다
+    const calls = vi.mocked(openPdf).mock.calls.filter(([path]) => path.includes('/bulk'))
+    expect(calls).toHaveLength(5)
+    for (const call of calls) expect(call[2]).toEqual({ askPassword: false })
   })
 
   it('저장된 검색 본문은 Vault 가 열린 뒤 읽어 검색 기록에 얹는다', async () => {
@@ -1229,5 +1267,20 @@ describe('useVault — 칸 나누기 트리 복원', () => {
       expect.anything(),
       expect.objectContaining({ layout: expect.objectContaining({ kind: 'split', ratio: 0.4 }), paneState: expect.objectContaining({ newer: expect.anything() }) }),
     ))
+  })
+})
+
+describe('useVault — 못 읽은 Markdown', () => {
+  it('읽지 못하면 탭을 만들지 않고 onFailed 를 부른다', async () => {
+    // 앞 시험이 남긴 검색 글 미리 읽기 흉내가 아래의 실패를 받지 않게 비운다
+    vi.mocked(readEagerSearchTexts).mockResolvedValue([])
+    vi.mocked(readDocumentText).mockRejectedValue(new Error('문서 파일을 찾을 수 없습니다.'))
+    const { result } = renderHook(() => useVault())
+    await waitFor(() => expect(result.current.initializing).toBe(false))
+    const failed = vi.fn()
+    await act(async () => {
+      await result.current.openMarkdown({ id: 'markdown:gone.md', kind: 'markdown', name: 'gone', path: 'gone.md', storage: 'vault', indexId: 'gone.md' }, false, failed)
+    })
+    expect(failed).toHaveBeenCalledOnce()
   })
 })

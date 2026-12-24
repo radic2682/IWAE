@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DocumentView, type DocumentViewProps } from './DocumentView'
 import { createShape } from '../../core/pdfOverlays'
 
-vi.mock('../../pdf/PdfPane', () => ({ PdfPane: () => <div /> }))
+const pane = vi.hoisted(() => ({ current: null as null | { zoomPercent: number; onViewportChange: (viewport: { width: number; height: number }) => void } }))
+vi.mock('../../pdf/PdfPane', () => ({ PdfPane: (props: NonNullable<typeof pane.current>) => { pane.current = props; return <div /> } }))
 vi.mock('./PdfSearchPanel', () => ({ PdfSearchPanel: () => <div /> }))
 vi.mock('./CrossRefPreview', () => ({ CrossRefPreview: () => null }))
 vi.mock('./PdfPrintDialog', () => ({ PdfPrintDialog: () => <div role="dialog" aria-label="인쇄" /> }))
@@ -54,5 +55,24 @@ describe('문서 도구줄과 문서 칸의 이음', () => {
     view.rerender(<DocumentView {...props({ ...markdown, overlays })} />)
     act(() => { window.dispatchEvent(new Event('iwae:print')) })
     expect(redact).toHaveBeenCalledWith(expect.any(HTMLElement), overlays, expect.any(Number))
+  })
+})
+
+describe('문서 칸: 영역 캡처와 실제 크기', () => {
+  it('표시를 숨긴 채 영역 캡처를 켜도 표시를 다시 보인다', () => {
+    const onPdfViewPrefsChange = vi.fn()
+    render(<DocumentView {...props({ pdfViewPrefs: { clean: true }, onPdfViewPrefsChange })} />)
+    act(() => { fireEvent.click(screen.getByRole('button', { name: /영역 캡처/u })) })
+    expect(onPdfViewPrefsChange).toHaveBeenCalledWith({ clean: false })
+  })
+
+  it.each([['single', 1, 1304], ['double', 2, 1304], ['triple', 3, 704]] as const)('「실제 크기」는 %s 보기에서도 쪽 폭이 종이 크기다', (spread, columns, width) => {
+    pane.current = null
+    render(<DocumentView {...props({ pdfViewPrefs: { spread } })} />)
+    act(() => { pane.current!.onViewportChange({ width, height: 800 }) })
+    act(() => { fireEvent.click(screen.getByRole('button', { name: '실제 크기' })) })
+    // PdfPane 의 셈: 한 줄 폭 = 칸 폭 × 배율, 쪽 폭 = (줄 폭 − 간격) ÷ 장수
+    const rowWidth = width * pane.current!.zoomPercent / 100
+    expect((rowWidth - 6 * (columns - 1)) / columns).toBeCloseTo(595 * 96 / 72, 3)
   })
 })

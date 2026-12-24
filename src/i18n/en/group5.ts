@@ -150,6 +150,8 @@ export const GROUP_5: Readonly<Record<string, string>> = {
   '{title} 닫기': 'Close {title}',
   '열린 {label} 탭 목록 ({count}개)': 'Open {label} list ({count})',
   '{label} 탭 목록 닫기': 'Close {label} list',
+  '열린 탭 목록 ({count}개)': 'Open tab list ({count})',
+  '탭 목록 닫기': 'Close tab list',
   '{title} 하나 더 열기': 'Open {title} again',
   '같은 PDF를 하나 더 열었습니다': 'Opened the same PDF again',
   '탭을 옮겼습니다': 'Moved tab',
@@ -272,7 +274,6 @@ export const GROUP_5: Readonly<Record<string, string>> = {
   '노트 도구': 'Note tools',
   '빈 노트입니다.': 'This note is empty.',
   '글 블록': 'Text block',
-  '탭으로 열기': 'Open in tab',
 
   // BehaviorSettings (미리보기 탭)
   '탭 열기': 'Opening tabs',

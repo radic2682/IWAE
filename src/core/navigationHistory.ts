@@ -7,8 +7,10 @@
 
 export interface NavLocation {
   readonly docId: string
-  /** 1-기반 쪽 번호 */
+  /** 1-기반 쪽 번호. Markdown 자리는 0 */
   readonly page: number
+  /** Markdown 읽기 화면의 굴린 자리(px). 있으면 docId 는 Vault 상대 경로다 */
+  readonly top?: number
 }
 
 export interface NavHistory {
@@ -20,11 +22,15 @@ export const EMPTY_HISTORY: NavHistory = { past: [], future: [] }
 
 const LIMIT = 100
 
-const same = (a: NavLocation, b: NavLocation) => a.docId === b.docId && a.page === b.page
+const same = (a: NavLocation, b: NavLocation) => a.docId === b.docId && a.page === b.page && a.top === b.top
 
 /** `from` 에서 `to` 로 점프했다. 같은 자리로의 점프는 기록하지 않는다. */
 export function pushLocation(history: NavHistory, from: NavLocation, to: NavLocation): NavHistory {
-  if (same(from, to)) return history
+  return same(from, to) ? history : recordLocation(history, from)
+}
+
+/** 도착 자리를 모르는 점프: 떠나는 자리만 쌓는다 */
+export function recordLocation(history: NavHistory, from: NavLocation): NavHistory {
   const last = history.past[history.past.length - 1]
   const past = last !== undefined && same(last, from) ? history.past : [...history.past, from]
   return { past: past.slice(-LIMIT), future: [] }

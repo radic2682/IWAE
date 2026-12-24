@@ -81,6 +81,9 @@ export function useAutoBackup(vaultRoot: string | null) {
         writeAutoBackup(vaultRoot, next)
         if (currentRootRef.current === vaultRoot) setSettings(next)
         announceAction(t('자동 백업을 만들지 못했습니다: {message}', { message }))
+      } else if (reason === 'manual') {
+        // 직접 누른 것은 조용히 버리지 않는다
+        announceAction(t('다른 백업이나 복원이 진행 중입니다. 끝난 뒤 다시 눌러 주세요.'))
       }
     } finally {
       runningRef.current = false

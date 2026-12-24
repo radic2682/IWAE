@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { TrayIcon } from '../../ui/icons/linkIcons'
 import { ArrowLineRight, ArrowSquareIn, ArrowSquareOut, ArrowsLeftRight, Broom, CaretDown, Check, ClipboardText, CopySimple, FilePdf, Files, Graph, NotePencil, X, XSquare } from '@phosphor-icons/react'
 import { DocumentFormatIcon } from '../documents/DocumentFormatIcon'
@@ -401,7 +402,8 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
         ref={overflowRef}
         type="button"
         className={`pane-tabs-overflow${overflowing || menuOpen ? '' : ' pane-tabs-overflow-idle'}`}
-        aria-label={t('열린 {label} 탭 목록 ({count}개)', { label, count: state.tabs.length })}
+        // label 이 그냥 「탭」이면 「탭 탭 목록」이 되지 않게
+        aria-label={label === t('탭') ? t('열린 탭 목록 ({count}개)', { count: state.tabs.length }) : t('열린 {label} 탭 목록 ({count}개)', { label, count: state.tabs.length })}
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen((open) => !open)}
       >
@@ -415,7 +417,7 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
           <button
             type="button"
             className="pane-tabs-backdrop"
-            aria-label={t('{label} 탭 목록 닫기', { label })}
+            aria-label={label === t('탭') ? t('탭 목록 닫기') : t('{label} 탭 목록 닫기', { label })}
             onClick={() => setMenuOpen(false)}
           />
           <div className="pane-tabs-popover" role="menu" aria-label={t('열린 {label}', { label })}>
@@ -496,7 +498,8 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
           action()
         }
         const left = contextMenu.x
-        return (
+        // body 에 그린다: 떠 있는 칸(z 30) 안에 두면 번역기 창 밑에 깔린다
+        return createPortal(
           <div
             className="pane-tab-context"
             role="menu"
@@ -573,7 +576,8 @@ export function PaneTabsMenu({ state, label: rawLabel, onActivate, onClose, pane
             >
               <ClipboardText size={15} aria-hidden="true" /><span>{t('이름 복사')}</span>
             </button>
-          </div>
+          </div>,
+          document.body,
         )
       })()}
     </div>

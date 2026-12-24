@@ -322,6 +322,8 @@ impl Server {
                     Ok(client) => {
                         let messages = inside_messages.clone();
                         let mut client = Some(client);
+                        // IWAE patch: see below
+                        let closed = inside_close_trigger.clone();
                         tasks_pool.spawn(Box::new(move || {
                             if let Some(client) = client.take() {
                                 // Synchronization is needed for HTTPS requests to avoid a deadlock
@@ -333,6 +335,13 @@ impl Server {
                                     }
                                 } else {
                                     for rq in client {
+                                        // IWAE patch: the server was dropped while this keep-alive
+                                        // connection stayed open. Nobody reads the queue any more,
+                                        // so answer 503 and close the connection.
+                                        if closed.load(Relaxed) {
+                                            let _ = rq.respond(crate::Response::empty(503));
+                                            break;
+                                        }
                                         messages.push(rq.into());
                                     }
                                 }

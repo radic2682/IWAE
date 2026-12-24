@@ -199,6 +199,8 @@ export function GithubChangesDialog({ source, changed, applied, onOpen, onPull, 
     return format === 'pdf' || format === 'markdown'
   })
   const others = changed.length - documents.length
+  // 목록에는 받은 폴더 아래의 경로만 보인다
+  const shownName = (path: string) => path.startsWith(`${source.target}/`) ? path.slice(source.target.length + 1) : path
   const title = applied ? t('최신으로 받았습니다') : source.behind > 0 ? t('새 커밋 {count}개', { count: source.behind }) : t('이미 최신입니다')
   const subtitle = applied
     ? `${source.name} · ${source.branch ?? source.detached} · ${source.headDate} ${source.headSubject}`
@@ -214,7 +216,7 @@ export function GithubChangesDialog({ source, changed, applied, onOpen, onPull, 
               <li key={path}>
                 <button type="button" className="gh-change" disabled={!applied || !isMarkdownPath(path)} onClick={() => { onOpen(path); onClose() }}>
                   <FileText size={14} aria-hidden="true" />
-                  <span>{path.split('/').slice(2).join('/')}</span>
+                  <span>{shownName(path)}</span>
                 </button>
               </li>
             ))}

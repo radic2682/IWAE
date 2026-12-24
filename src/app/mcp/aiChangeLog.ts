@@ -124,6 +124,8 @@ async function runAiChangeNow<T>(tool: string, run: (note: ChangeNote) => Promis
   return result as T
 }
 
+const NO_GROUPS: ReadonlySet<number> = new Set()
+
 /** AI 가 뒤에 더 고친 것은 「사람이 고침」으로 세지 않는다 */
 function ownGroupIds(): ReadonlySet<number> {
   return new Set(log.map((change) => change.groupId))
@@ -174,7 +176,8 @@ export async function aiUndo(options: { steps?: number; seq?: number } = {}): Pr
       skipped.push({ seq: change.seq, reason: state === 'future' ? 'already undone' : 'no longer undoable' })
       continue
     }
-    if (touchedAfter(change.groupId, ownGroupIds())) {
+    // 뒤의 AI 변경도 센다: 옛 묶음을 되돌리면 그 뒤에 덧붙인 것까지 사라진다(새것부터 되돌릴 때는 뒤의 것이 이미 빠져 있다)
+    if (touchedAfter(change.groupId, NO_GROUPS)) {
       skipped.push({ seq: change.seq, reason: 'edited since' })
       continue
     }

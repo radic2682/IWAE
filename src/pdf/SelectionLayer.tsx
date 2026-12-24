@@ -356,7 +356,8 @@ export function SelectionLayer({
       if (target === null
         || interactionLayerRef.current?.contains(target)
         || actionsRef.current?.contains(target)
-        || (target instanceof Element && target.closest('.app-context-menu') !== null)) return
+        // 번역기의 「선택한 글 넣기」는 고른 글이 남아 있어야 눌린다
+        || (target instanceof Element && target.closest('.app-context-menu, .translator-window') !== null)) return
       setHeld(null)
       selectionEpochRef.current += 1
       setGesture(null)

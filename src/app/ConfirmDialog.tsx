@@ -4,6 +4,7 @@ import { WarningCircle } from '@phosphor-icons/react'
 import '../ui/confirm-dialog.css'
 import { t } from '../i18n'
 import { useFocusTrap } from '../ui/useFocusTrap'
+import { useEscapeToClose } from '../ui/useEscapeToClose'
 
 interface ConfirmDialogProps {
   readonly title: string
@@ -32,6 +33,8 @@ export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = t('
   const confirmButton = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   useFocusTrap(dialogRef)
+  // 초점이 창 밖(본문 누름)에 있어도 Esc 는 이 창이 받는다
+  useEscapeToClose(true, () => { if (!busy && !locked) onCancel() })
   useEffect(() => {
     ;(tone === 'danger' ? cancelButton : confirmButton).current?.focus()
   }, [tone])
@@ -48,13 +51,6 @@ export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = t('
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          event.stopPropagation()
-          event.nativeEvent.stopImmediatePropagation()
-          if (!busy && !locked) onCancel()
-        }}
       >
         <div className="confirm-dialog-head">
           {tone === 'danger' ? <span className="confirm-dialog-mark"><WarningCircle size={18} weight="fill" aria-hidden="true" /></span> : null}

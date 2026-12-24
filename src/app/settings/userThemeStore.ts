@@ -100,14 +100,16 @@ export function useUserThemes(): UserThemeState {
   return useSyncExternalStore(subscribeUserThemes, getUserThemeState, getUserThemeState)
 }
 
-/** 새로 만들거나(같은 id 가 없으면 끝에 붙인다) 고친다. 저장 뒤에는 그 테마를 쓴다 */
-export function saveUserTheme(theme: UserTheme, options: { readonly activate?: boolean } = {}): void {
+/** 새로 만들거나(같은 id 가 없으면 끝에 붙인다) 고친다. 저장 뒤에는 그 테마를 쓴다. 가득 찼으면 옛 테마를 지우지 않고 false 를 돌려준다 */
+export function saveUserTheme(theme: UserTheme, options: { readonly activate?: boolean } = {}): boolean {
   const exists = state.themes.some((item) => item.id === theme.id)
-  const themes = exists ? state.themes.map((item) => (item.id === theme.id ? theme : item)) : [...state.themes, theme].slice(-MAX_USER_THEMES)
+  if (!exists && state.themes.length >= MAX_USER_THEMES) return false
+  const themes = exists ? state.themes.map((item) => (item.id === theme.id ? theme : item)) : [...state.themes, theme]
   writeRaw(THEMES_KEY, JSON.stringify(themes))
   const activeId = options.activate === true ? theme.id : state.activeId
   writeRaw(ACTIVE_KEY, activeId)
   commit({ ...state, themes, activeId })
+  return true
 }
 
 /** 지운 테마가 쓰던 중이면 돌려준 값이 true — 호출한 쪽이 내장 색 구성(웨일)으로 되돌린다 */

@@ -7,6 +7,16 @@ import { t } from '../../../i18n'
  * 여기는 화면 없는 부분(어디서 열리는지 · 항목 · 거르기 · 적용)이다.
  */
 
+/** 블록 「+」 단추가 친 `/` 의 트랜잭션 표시. Esc 로 메뉴를 닫으면 그 `/` 를 거둔다 */
+export const PLUS_SLASH_META = 'iwae-md-plus-slash'
+
+export interface PlusSlash {
+  /** 그 `/` 의 위치 */
+  readonly from: number
+  /** 「+」 가 문단까지 새로 넣었는가 */
+  readonly added: boolean
+}
+
 export interface SlashQuery {
   /** `/` 의 위치(지울 범위의 시작) */
   readonly from: number

@@ -317,3 +317,21 @@ describe('placeNoteTab — 이미 보이는 칸이 먼저', () => {
     expect(out.panes.L?.activeId).toBe('d')
   })
 })
+
+describe('placeNoteTab — anchor 가 노트를 뒤 탭으로만 가졌을 때', () => {
+  const input = { panes: { L: strip([pdf('d'), note('n')], 'd') }, channels: channels(), layout: single(), anchor: 'L', tab: note('n') }
+
+  it('활성화하지 않고 문서 옆에 새 칸으로 옮긴다', () => {
+    const out = placeNoteTab(input)
+    expect(out.kind).toBe('beside')
+    expect(ids(out.panes.L)).toEqual(['d'])
+    expect(out.panes.L?.activeId).toBe('d')
+    expect(ids(out.panes[out.pane])).toEqual(['n'])
+  })
+
+  it('칸 안에 여는 길(inCurrentPane)은 그 탭으로 바꾼다', () => {
+    const out = placeNoteTab({ ...input, inCurrentPane: true })
+    expect(out.kind).toBe('activated')
+    expect(out.panes.L?.activeId).toBe('n')
+  })
+})

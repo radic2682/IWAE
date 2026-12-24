@@ -25,11 +25,18 @@ const sourceList = (args: Record<string, unknown>, ctx: OpContext) => {
   }
 }
 
-const sourceAdd = (args: Record<string, unknown>, ctx: OpContext) => {
+/** 없는 문서에 출처를 달지 않는다: 서재 목록에 없으면 열어 본다 */
+async function requireDoc(ctx: OpContext, docId: string): Promise<void> {
+  if (ctx.deps.app?.docs.some((doc) => doc.docId === docId) === true) return
+  await ctx.deps.loadPdfById(docId).catch(() => { throw new Error(`doc_id not found: ${docId}. list_documents로 doc_id를 확인하세요.`) })
+}
+
+const sourceAdd = async (args: Record<string, unknown>, ctx: OpContext) => {
   const store = requireSources(ctx)
   if (typeof args.doc_id !== 'string') throw new Error('doc_id가 필요합니다.')
   const docId = args.doc_id
   if (!Array.isArray(args.sources) || args.sources.length === 0) throw new Error('sources 배열이 필요합니다.')
+  await requireDoc(ctx, docId)
   const added: string[] = []
   const skipped: { target: string; reason: string }[] = []
   for (const input of args.sources as Record<string, unknown>[]) {
@@ -39,14 +46,14 @@ const sourceAdd = (args: Record<string, unknown>, ctx: OpContext) => {
     if (!ok) { skipped.push({ target, reason: '이미 있습니다.' }); continue }
     added.push(target)
     // all() 은 다시 그리기 전까지 옛 목록일 수 있다. 새 id 는 되돌릴 때 주소로 찾는다
-    const snapshot = { target, label: typeof input.label === 'string' ? input.label : '', note: typeof input.note === 'string' ? input.note : '' }
+    let made: DocSource | undefined
     recordUndo({
       key: `source:${docId}:${target}`,
       undo: () => {
-        const made = (store.all()[docId] ?? []).find((item) => item.target === target)
+        made = (store.all()[docId] ?? []).find((item) => item.target === target)
         if (made !== undefined) store.remove(docId, made.id)
       },
-      redo: () => { store.add(docId, snapshot) },
+      redo: () => { if (made !== undefined) store.restore(docId, made) },
     })
   }
   ctx.change.target = docTitleOf(ctx, docId)
@@ -72,7 +79,8 @@ const sourceUpdate = (args: Record<string, unknown>, ctx: OpContext) => {
   store.update(docId, id, patch)
   recordUndo({
     key: `source:${docId}:${id}`,
-    undo: () => store.update(docId, id, { target: previous.target, label: previous.label, note: previous.note }),
+    // note 를 비워 주어야 새로 적은 설명이 지워진다(undefined 는 「그대로」)
+    undo: () => store.update(docId, id, { target: previous.target, label: previous.label, note: previous.note ?? '' }),
     redo: () => store.update(docId, id, patch),
   })
   ctx.change.target = docTitleOf(ctx, docId)
@@ -90,14 +98,11 @@ const sourceRemove = (args: Record<string, unknown>, ctx: OpContext) => {
   for (const id of removed) {
     const snapshot = have.get(id)!
     store.remove(docId, id)
-    // 지운 출처는 기록에 남기고, 되돌리면 같은 내용으로 다시 단다(id 는 새로 붙는다)
+    // 지운 출처는 기록에 남기고, 되돌리면 같은 id 로 되살린다(앞선 고침의 되돌리기가 id 로 찾는다)
     recordUndo({
       key: `source:${docId}:${id}`,
-      undo: () => { store.add(docId, { target: snapshot.target, label: snapshot.label, note: snapshot.note }) },
-      redo: () => {
-        const again = (store.all()[docId] ?? []).find((item) => item.target === snapshot.target)
-        if (again !== undefined) store.remove(docId, again.id)
-      },
+      undo: () => store.restore(docId, snapshot),
+      redo: () => store.remove(docId, id),
     })
   }
   ctx.change.target = docTitleOf(ctx, docId)

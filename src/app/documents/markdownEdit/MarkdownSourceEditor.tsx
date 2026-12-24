@@ -21,7 +21,6 @@ export interface MarkdownSourceEditorProps {
   readonly onState: (state: FormatState) => void
   readonly onReady: (handle: EditorHandle | null) => void
   readonly onImageFiles: (files: readonly File[]) => void
-  readonly onSave: () => void
   readonly onLinkKey: () => void
   /** 아래 막대의 절 이동: 지금 절 알리기 · 가자는 요청 */
   readonly onSectionsChange?: (current: number, count: number) => void
@@ -136,6 +135,11 @@ export function MarkdownSourceEditor(props: MarkdownSourceEditorProps) {
         const state = read()
         if (state !== null) apply(applySourceFormat(state, 'image', { imagePath: link, alt }))
       },
+      placeCaret: (x, y) => {
+        const area = areaOf()
+        const at = document.caretPositionFromPoint?.(x, y)
+        if (area !== null && at != null && at.offsetNode === area) area.setSelectionRange(at.offset, at.offset)
+      },
       table: () => undefined,
       state: () => {
         const state = read()
@@ -163,7 +167,6 @@ export function MarkdownSourceEditor(props: MarkdownSourceEditorProps) {
       const key = letterKeyOf(event) ?? event.key.toLowerCase()
       const format: FormatCommand | null = !event.shiftKey && key === 'b' ? 'bold' : !event.shiftKey && key === 'i' ? 'italic' : event.shiftKey && key === 'e' ? 'code' : event.shiftKey && key === 's' ? 'strike' : null
       if (format !== null) { event.preventDefault(); apply(applySourceFormat(state, format)); return }
-      if (key === 's' && !event.shiftKey) { event.preventDefault(); latest.current.onSave(); return }
       if (key === 'k' && !event.shiftKey) { event.preventDefault(); latest.current.onLinkKey(); return }
       return
     }

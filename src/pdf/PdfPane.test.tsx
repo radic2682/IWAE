@@ -701,3 +701,38 @@ describe('PdfPane 쪽 추가 단추', () => {
     expect(view.container.querySelector('.pdf-add-page')).toBeNull()
   })
 })
+
+describe('PdfPane — 입력 칸 초점과 회전', () => {
+  it('쪽을 누르면 밖의 입력 칸은 초점을 놓고, 오른쪽 단추는 그대로 둔다', () => {
+    const { container } = mount()
+    const outside = document.body.appendChild(document.createElement('input'))
+    const page = container.querySelector('[data-page="0"]')!
+    outside.focus()
+    fireEvent.pointerDown(page, { button: 2 })
+    expect(document.activeElement).toBe(outside)
+    fireEvent.pointerDown(page, { button: 0 })
+    expect(document.activeElement).not.toBe(outside)
+    outside.remove()
+  })
+
+  it('돌려도 읽던 쪽에 머문다', () => {
+    setViewport(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+    const onPageChange = vi.fn()
+    const pane = (rotation: 0 | 90) => <PdfPane docId="0123456789ab" pageSizes={uniformSizes(12)} hasText rotation={rotation} onPageChange={onPageChange} />
+    const view = render(pane(0))
+    const scroller = view.container.querySelector('.pdf-pane') as HTMLElement
+    const seventh = 6 * (VIEWPORT_WIDTH * 792 / 612 + 6) + 6
+    act(() => {
+      scroller.scrollTop = seventh
+      fireEvent.scroll(scroller)
+    })
+    return waitFor(() => expect(onPageChange).toHaveBeenLastCalledWith(7)).then(async () => {
+      view.rerender(pane(90))
+      expect(onPageChange).toHaveBeenLastCalledWith(7)
+      act(() => { fireEvent.scroll(scroller) })
+      view.rerender(pane(0))
+      expect(onPageChange).toHaveBeenLastCalledWith(7)
+      expect(Math.abs(scroller.scrollTop - seventh)).toBeLessThan(10)
+    })
+  })
+})

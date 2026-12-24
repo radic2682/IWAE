@@ -98,6 +98,13 @@ pub fn move_dir(vault_root: &Path, from: &Path, to: &Path) -> Result<(), String>
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
+    // 대소문자만 다른 이름은 같은 폴더라 파일별로 옮기면 아무것도 안 바뀐 채 성공한 것이 된다
+    if from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase() {
+        return Err(tr!(
+            "폴더 안의 파일이 사용 중이라 이름을 바꾸지 못했습니다. 열린 탭을 닫고 다시 시도해 주세요.",
+            "A file in the folder is in use, so it could not be renamed. Close its tab and try again."
+        ));
+    }
     let mut moved = Vec::new();
     let mut created = Vec::new();
     if let Err(err) = move_files(from, to, &mut moved, &mut created) {
@@ -139,6 +146,22 @@ mod tests {
         // 자기 안으로, Vault 밖으로는 안 된다
         assert!(move_dir(&root, &to, &to.join("inner")).is_err());
         assert!(move_dir(&root, &to, Path::new("C:/outside-iwae-test")).is_err());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_case_only_rename_of_a_folder_in_use_reports_failure() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("iwae-move-case-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let from = root.join("Papers");
+        std::fs::create_dir_all(from.join("images")).unwrap();
+        std::fs::write(from.join("a.pdf"), "a").unwrap();
+        let holder = std::fs::OpenOptions::new().read(true).share_mode(0x1 | 0x2).open(from.join("a.pdf")).unwrap();
+        assert!(move_dir(&root, &from, &root.join("PAPERS")).is_err());
+        drop(holder);
+        assert!(from.join("images").exists() && from.join("a.pdf").exists());
         std::fs::remove_dir_all(&root).ok();
     }
 

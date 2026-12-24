@@ -66,6 +66,17 @@ describe('AiSettings', () => {
     expect(ai.ragIndex).toHaveBeenCalled()
   })
 
+  it('색인을 시키면 끝날 때까지 「색인 중…」으로 눌리지 않는다', async () => {
+    let finish: () => void = () => undefined
+    vi.mocked(ai.ragIndex).mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+    setup()
+    await screen.findByText('문서 12개를 색인했습니다')
+    fireEvent.click(screen.getByRole('button', { name: '지금 색인' }))
+    expect(screen.getByRole('button', { name: '색인 중…' }).hasAttribute('disabled')).toBe(true)
+    finish()
+    await waitFor(() => expect(screen.getByRole('button', { name: '지금 색인' }).hasAttribute('disabled')).toBe(false))
+  })
+
   it('downloads the embedding model before enabling semantic search', async () => {
     const pullModel = vi.fn(async () => undefined)
     setup({ pullModel })
@@ -80,4 +91,11 @@ describe('AiSettings', () => {
     setup()
     expect(await screen.findByText('외부 AI 연결은 데스크톱 앱에서만 쓸 수 있습니다.')).toBeTruthy()
   })
+
+  it('모델을 확인할 수 없으면 의미 검색을 켤 수 없다', async () => {
+    setup({ listModels: vi.fn(async () => { throw new Error('연결 거부') }) })
+    expect(await screen.findByText(/모델 상태를 확인할 수 없습니다/u)).toBeTruthy()
+    expect(screen.getByRole('switch', { name: '의미 검색 사용' }).hasAttribute('disabled')).toBe(true)
+  })
+
 })

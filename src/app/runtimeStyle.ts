@@ -88,3 +88,11 @@ export function restoreInlineStyles(root: Element): void {
     element.style.cssText = text
   })
 }
+
+/** 문서 속 HTML 의 style 을 되살린다. 문서가 앱 화면을 덮지 못하게 화면에 붙는 자리(fixed · sticky)는 뺀다 */
+export function restoreDocumentStyles(root: Element): void {
+  restoreInlineStyles(root)
+  root.querySelectorAll<HTMLElement>('[style]').forEach((element) => {
+    if (element.style.position === 'fixed' || element.style.position === 'sticky') element.style.removeProperty('position')
+  })
+}

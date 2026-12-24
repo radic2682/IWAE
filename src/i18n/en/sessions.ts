@@ -24,7 +24,7 @@ export const SESSIONS: Readonly<Record<string, string>> = {
   '세션을 지울까요?': 'Delete this session?',
   '세션을 지웁니다: {name}. 세션 파일은 .iwae/sessions/.trash 폴더로 옮겨지며, 열려 있는 문서와 노트는 그대로 둡니다.': 'Deletes the session: {name}. The session file is moved to the .iwae/sessions/.trash folder; open documents and notes are left alone.',
   // 세션 메뉴
-  '복사': 'copy',
+  '{name} 복사': '{name} copy',
   '새 세션': 'New session',
   '다른 이름으로 저장': 'Save as…',
   '이름 바꾸기': 'Rename',

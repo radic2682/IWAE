@@ -5,13 +5,14 @@
 
 mod cache;
 mod engine;
+mod font_subset;
 pub mod shared;
 mod thread;
 mod tools;
 
 pub use engine::file_identity;
 pub use engine::{
-    find_unicode_font, BlankPage, PageEditOp, pdf_space_rect, sanitize_uri, CharBox, CharStyle, CropRect, ExportHighlight,
+    find_unicode_font, BlankPage, PageEditOp, pdf_space_rect, sanitize_file_uri, sanitize_uri, CharBox, CharStyle, CropRect, ExportHighlight,
     ImportedAnnotation, LayoutChar, LayoutRect, LayoutSegment, LinkRect, PageLayout, PageTextIndex, PdfDocMeta, PdfLink, PdfLinkTarget, PdfMetadata,
     PdfOutlineEntry, PdfRenderError, SearchableLine, SearchablePage, SearchableReport,
     CROP_PIXELS_PER_POINT, MAX_RENDER_PIXELS, MAX_RENDER_WIDTH, MAX_TILE_PAGE_WIDTH, MAX_TILE_SIDE, MIN_RENDER_WIDTH,
@@ -334,6 +335,10 @@ mod tests {
         );
         assert_eq!(sanitize_uri("javascript:alert(1)"), None);
         assert_eq!(sanitize_uri("file:///C:/Windows/notepad.exe"), None);
+        assert_eq!(sanitize_file_uri("file:///C:/Vault/a.md"), Some("file:///C:/Vault/a.md".into()));
+        assert_eq!(sanitize_file_uri("file://server/share/a.md"), None);
+        assert_eq!(sanitize_file_uri("file:////server/share/a.md"), None);
+        assert_eq!(sanitize_file_uri("javascript:alert(1)"), None);
         assert_eq!(sanitize_uri("https://x.org/\nnext"), None);
     }
 

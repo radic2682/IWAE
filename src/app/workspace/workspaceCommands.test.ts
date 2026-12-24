@@ -887,3 +887,23 @@ describe('같은 화면을 select-window 로 고를 때', () => {
     expect(h.model().activePane).toBe(before)
   })
 })
+
+describe('display-popup: 연 탭이 늦게 반영될 때', () => {
+  it('상태가 반영되기 전에 빈 칸으로 보고 닫지 않는다', async () => {
+    let apply: (() => void) | null = null
+    let h: ReturnType<typeof harness>
+    h = harness(oneScreen(), {
+      open: async (query, pane) => {
+        apply = () => {
+          const model = h.model()
+          const screens = model.screens.screens.map((screen) => ({ ...screen, panes: { ...screen.panes, [pane]: { tabs: [{ id: 'n', title: query, kind: 'memoNote' as const }], activeId: 'n' } } }))
+          h.host.setModel({ ...model, screens: { ...model.screens, screens } })
+        }
+        return { ok: true, message: '열었습니다' }
+      },
+      settle: async () => { apply?.(); apply = null },
+    })
+    expect((await h.run('popup 노트')).ok).toBe(true)
+    expect(activeScreenOf(h.model().screens).floats).toHaveLength(1)
+  })
+})

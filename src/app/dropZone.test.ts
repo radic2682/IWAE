@@ -45,3 +45,10 @@ describe('dropZoneAt', () => {
     expect(zoneOver('#p', 110)).toEqual({ kind: 'vault', folderPath: '99_Etc', place: { nodeId: 'pdf:a1', position: 'inside' }, stackOnDocId: 'a1' })
   })
 })
+
+describe('dropZoneAt: 왼쪽 바 밖의 라이브러리 표', () => {
+  it('폴더를 보고 있는 표에 놓으면 그 폴더다', () => {
+    expect(at('<div class="panes"><div class="library-host"><section class="library-items" data-drop-folder="Reports"><i id="t"></i></section></div></div>', '#t'))
+      .toEqual({ kind: 'vault', folderPath: 'Reports' })
+  })
+})

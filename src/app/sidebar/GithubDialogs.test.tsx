@@ -26,3 +26,10 @@ describe('GithubChangesDialog', () => {
     expect(onOpen).toHaveBeenCalledWith('Docs/repo/b.MARKDOWN')
   })
 })
+
+describe('GithubChangesDialog — 파일 이름', () => {
+  it('받은 폴더 아래의 경로를 보인다(폴더 깊이와 상관없이)', () => {
+    render(<GithubChangesDialog source={{ ...SOURCE, target: '깃폴더' }} changed={['깃폴더/guide.md', '깃폴더/sub/new.md']} applied onOpen={vi.fn()} onClose={vi.fn()} />)
+    expect([...document.querySelectorAll('.gh-change span')].map((item) => item.textContent)).toEqual(['guide.md', 'sub/new.md'])
+  })
+})

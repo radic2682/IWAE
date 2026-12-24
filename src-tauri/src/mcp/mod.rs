@@ -141,6 +141,25 @@ fn serve_one(mut request: tiny_http::Request, token: &str, ctx: &dyn ToolContext
     }
 }
 
+/// 포트를 연다. 방금 멈춘 서버는 포트를 조금 늦게 놓으므로(끄고 켜기 · 토큰 재발급), 쓰는 중이면 1초까지 다시 해 본다
+fn bind(port: u16) -> Result<tiny_http::Server, Box<dyn std::error::Error + Send + Sync + 'static>> {
+    let mut tries = 0;
+    loop {
+        match tiny_http::Server::http(("127.0.0.1", port)) {
+            Err(err)
+                if tries < 20
+                    && err
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|err| err.kind() == std::io::ErrorKind::AddrInUse) =>
+            {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
+
 /// 서버를 띄운다. `port` 가 0 이면 운영체제가 빈 포트를 고른다(테스트용).
 pub fn start(
     port: u16,
@@ -148,7 +167,7 @@ pub fn start(
     ctx: Arc<dyn ToolContext + Send + Sync>,
     version: String,
 ) -> Result<ServerHandle, String> {
-    let server = tiny_http::Server::http(("127.0.0.1", port)).map_err(|err| {
+    let server = bind(port).map_err(|err| {
         tr!("{port} 포트를 열지 못했습니다(다른 프로그램이 쓰고 있을 수 있습니다): {err}", "Couldn't open port {port} (another program may be using it): {err}")
     })?;
     let bound = server
@@ -315,6 +334,48 @@ mod tests {
         assert_eq!(status, 200, "{body}");
         assert_eq!(fake.shown.lock().unwrap().len(), 1);
         server.stop();
+    }
+
+    #[test]
+    fn a_stopped_server_can_start_again_on_the_same_port() {
+        let start_at = |port| start(port, "f".repeat(64), Arc::new(Fake::default()), "test".into());
+        let mut server = start_at(0).unwrap();
+        let port = server.port;
+        for round in 0..60 {
+            // 붙어 있는 연결이 있어도 다시 열려야 한다
+            let _held = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            server.stop();
+            server = start_at(port).unwrap_or_else(|err| panic!("round {round}: {err}"));
+        }
+        server.stop();
+    }
+
+    #[test]
+    fn a_kept_alive_connection_is_answered_and_closed_after_the_server_stops() {
+        let token = "f".repeat(64);
+        let server = start(0, token.clone(), Arc::new(Fake::default()), "test".into()).unwrap();
+        let port = server.port;
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAuthorization: Bearer {token}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut buffer = [0u8; 4096];
+        let mut first = String::new();
+        while !first.contains(r#""result""#) {
+            let read = stream.read(&mut buffer).unwrap();
+            assert!(read > 0, "{first}");
+            first.push_str(&String::from_utf8_lossy(&buffer[..read]));
+        }
+        server.stop();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut second = String::new();
+        // 답이 온 뒤 연결이 닫혀야 끝까지 읽힌다(닫히지 않으면 시간 제한 오류)
+        stream.read_to_string(&mut second).unwrap();
+        assert!(second.starts_with("HTTP/1.1 503"), "{second}");
     }
 
     #[test]

@@ -49,7 +49,11 @@ export function SettingsModal({ open, onClose, children, sections, initialSectio
   }, [open])
 
   const handleKeyDown = useStableCallback((event: KeyboardEvent) => {
-    if (event.key === 'Escape') onClose()
+    // 설정 안에서 뜬 메뉴·창이 이미 받은 Esc 는 설정 창까지 닫지 않는다
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    // 이 Esc 는 설정 창이 받았다: 뒤의 그리기 도구까지 끄지 않게 표시한다
+    event.preventDefault()
+    onClose()
   })
   useEffect(() => {
     if (!open) return

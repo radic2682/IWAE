@@ -275,6 +275,17 @@ describe('가리키기 신호 · 명령 · 끝내기', () => {
     await expect(main.engine.runOn('B', 'x')).rejects.toThrow(/did not answer/u)
   })
 
+  it('runOn: detach 는 창이 떠나면 성공이다(답은 오지 않는다)', async () => {
+    const bus = new MemoryBus()
+    const main = windowOf(bus, 'main', 'A', 1)
+    const second = windowOf(bus, 'window-2', 'B', 2)
+    await startAll(main, second)
+    second.engine.stop()
+    const pending = main.engine.runOn('B', 'detach')
+    second.engine.leave()
+    await expect(pending).resolves.toMatchObject({ ok: true })
+  })
+
   it('requestQuit: 메인 창이면 바로 끝내고, 아니면 메인 창에 부탁한다', async () => {
     const bus = new MemoryBus()
     const main = windowOf(bus, 'main', 'A', 1)

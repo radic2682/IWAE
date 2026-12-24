@@ -12,6 +12,7 @@ use image::{DynamicImage, Rgba, RgbaImage};
 use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::font_subset::embed_font;
 use super::engine::{
     find_unicode_font, page_origin, pdf_space_rect, quarter_turns, ExportHighlight, LinkRect, PdfEngine,
     SearchablePage, SearchableReport, PasswordLookup, is_encrypted,
@@ -401,7 +402,9 @@ fn shrunk_jpeg(document: &PdfDocument, image: &PdfPageImageObject, max_dpi: f32,
 
 /// 보이지 않는 OCR 글자 층(검색 가능한 PDF). 이미 글자가 있는 쪽은 부르는 쪽이 빼고 보낸다.
 pub fn add_searchable_layer(document: &mut PdfDocument, pages: &[SearchablePage]) -> Result<SearchableReport, String> {
-    let unicode_font = find_unicode_font().and_then(|font| document.fonts_mut().load_true_type_from_file(&font, true).ok());
+    // ASCII 밖의 줄이 있을 때만 글꼴을 싣고, ASCII 줄은 기본 글꼴로 쓴다
+    let texts: Vec<&str> = pages.iter().flat_map(|page| page.lines.iter()).map(|line| line.text.as_str()).filter(|text| !text.is_ascii()).collect();
+    let unicode_font = if texts.is_empty() { None } else { find_unicode_font().and_then(|font| embed_font(document, &font, texts)) };
     let fallback = document.fonts_mut().helvetica();
     let page_count = document.pages().len();
     let mut report = SearchableReport::default();
@@ -421,8 +424,8 @@ pub fn add_searchable_layer(document: &mut PdfDocument, pages: &[SearchablePage]
                 continue;
             }
             let font = match (text.is_ascii(), unicode_font) {
-                (_, Some(font)) => font,
-                (true, None) => fallback,
+                (true, _) => fallback,
+                (false, Some(font)) => font,
                 (false, None) => {
                     report.skipped += 1;
                     continue;
@@ -523,14 +526,16 @@ fn flatten(
             by_page.entry(redaction.page).or_default().push(redaction.rect);
         }
     }
-    let unicode_font = find_unicode_font().and_then(|font| document.fonts_mut().load_true_type_from_file(&font, true).ok());
+    // 글 상자가 없으면 글꼴도 싣지 않는다
+    let texts: Vec<&str> = overlays.iter().filter_map(|overlay| match overlay { FlatOverlay::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
+    let unicode_font = if texts.is_empty() { None } else { find_unicode_font().and_then(|font| embed_font(document, &font, texts.iter().copied())) };
     let fallback = document.fonts_mut().helvetica();
     let fallback_bold = document.fonts_mut().helvetica_bold();
     let mut chosen: HashMap<String, OverlayFont> = HashMap::new();
     for overlay in overlays {
         if let FlatOverlay::Text { font: Some(id), .. } = overlay {
             if !chosen.contains_key(id) {
-                if let Some(font) = load_overlay_font(document, id) {
+                if let Some(font) = load_overlay_font(document, id, &texts) {
                     chosen.insert(id.clone(), font);
                 }
             }
@@ -832,14 +837,14 @@ struct OverlayFont {
 
 /// 글 상자 글꼴 id -> PDF 글꼴. 영문 글꼴(Arial, Times, Courier)은 PDF 기본 글꼴로, 한글 글꼴은 시스템 글꼴 파일을 넣는다.
 /// 찾지 못하거나 모르는 이름(화면에서만 쓰는 설치 글꼴)이면 None -> 기본 글꼴.
-fn load_overlay_font(document: &mut PdfDocument, id: &str) -> Option<OverlayFont> {
+fn load_overlay_font(document: &mut PdfDocument, id: &str, texts: &[&str]) -> Option<OverlayFont> {
     match id {
         "arial" => Some(OverlayFont { regular: document.fonts_mut().helvetica(), bold_face: Some(document.fonts_mut().helvetica_bold()), cjk: false }),
         "times" => Some(OverlayFont { regular: document.fonts_mut().times_roman(), bold_face: Some(document.fonts_mut().times_bold()), cjk: false }),
         "courier" => Some(OverlayFont { regular: document.fonts_mut().courier(), bold_face: Some(document.fonts_mut().courier_bold()), cjk: false }),
         "batang" | "gungsuh" | "gulim" | "dotum" => {
             let path = find_korean_font(id)?;
-            let regular = document.fonts_mut().load_true_type_from_file(&path, true).ok()?;
+            let regular = embed_font(document, &path, texts.iter().copied())?;
             Some(OverlayFont { regular, bold_face: None, cjk: true })
         }
         _ => None,
@@ -986,7 +991,7 @@ fn wrap_text(document: &PdfDocument, text: &str, font: PdfFontToken, size: f32, 
 
 fn add_page_numbers(document: &mut PdfDocument, position: NumberPosition, start: i32, template: &str, size: f32, skip_first: bool) -> Result<ToolReport, String> {
     let template = if template.trim().is_empty() { "{n}" } else { template };
-    let unicode_font = if template.is_ascii() { None } else { find_unicode_font().and_then(|font| document.fonts_mut().load_true_type_from_file(&font, true).ok()) };
+    let unicode_font = if template.is_ascii() { None } else { find_unicode_font().and_then(|font| embed_font(document, &font, [template])) };
     let font = unicode_font.unwrap_or_else(|| document.fonts_mut().helvetica());
     let size = size.clamp(5.0, 48.0);
     let total = document.pages().len();
@@ -1025,7 +1030,7 @@ fn add_watermark(document: &mut PdfDocument, text: &str, size: f32, opacity: f32
     if text.is_empty() {
         return Err(tr!("워터마크 글자가 비어 있습니다", "The watermark text is empty"));
     }
-    let unicode_font = if text.is_ascii() { None } else { find_unicode_font().and_then(|font| document.fonts_mut().load_true_type_from_file(&font, true).ok()) };
+    let unicode_font = if text.is_ascii() { None } else { find_unicode_font().and_then(|font| embed_font(document, &font, [text])) };
     let font = unicode_font.unwrap_or_else(|| document.fonts_mut().helvetica_bold());
     let size = size.clamp(8.0, 200.0);
     let alpha = (opacity.clamp(0.03, 1.0) * 255.0).round() as u8;

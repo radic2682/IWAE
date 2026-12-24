@@ -47,9 +47,11 @@ export function textContent(input: Record<string, unknown>): { text: string; htm
   return { text, html }
 }
 
-function ticketFrom(input: Record<string, unknown>): MemoTicket | undefined {
+function ticketFrom(input: Record<string, unknown>, isTicket = false): MemoTicket | undefined {
   const id = typeof input.ticket_id === 'string' ? input.ticket_id.trim() : ''
-  const title = typeof input.ticket_title === 'string' ? input.ticket_title.trim() : ''
+  const given = typeof input.ticket_title === 'string' ? input.ticket_title.trim() : ''
+  // 티켓 블록(또는 ticket_id 를 준 블록)의 title 은 티켓 제목이다
+  const title = given === '' && (isTicket || id !== '') && typeof input.title === 'string' ? input.title.trim() : given
   return id === '' && title === '' ? undefined : { ...(id === '' ? {} : { id }), ...(title === '' ? {} : { title }) }
 }
 
@@ -65,7 +67,7 @@ function blockFromInput(input: Record<string, unknown>, index: number, highlight
   if (kind === 'memo' || kind === 'ticket') {
     const id = typeof input.highlight_id === 'string' ? input.highlight_id : typeof input.id === 'string' ? input.id : ''
     if (!highlights.some((highlight) => highlight.id === id)) throw new Error(`blocks[${index}]: 없는 메모입니다: ${id}`)
-    const ticket = ticketFrom(input) ?? (kind === 'ticket' && typeof input.title === 'string' && input.title.trim() !== '' ? { title: input.title.trim() } : undefined)
+    const ticket = ticketFrom(input, kind === 'ticket')
     if (kind === 'ticket' && ticket === undefined) throw new Error(`blocks[${index}]: 티켓에는 title(또는 ticket_id/ticket_title)이 필요합니다.`)
     return memoBlock(id, ticket)
   }

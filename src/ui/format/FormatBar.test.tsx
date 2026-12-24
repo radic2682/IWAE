@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { Select } from '../Select'
 import { FormatBar, formatGroupsOf, formatTitle, paletteWidth, popoverLeft } from './FormatBar'
 
 afterEach(() => {
@@ -138,8 +139,21 @@ describe('FormatBar — 단추 · 상태 · 명령', () => {
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('dialog', { name: '글자 배경색 팔레트' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '글자색 선택' }))
-    fireEvent.keyDown(window, { key: 'Escape' })
+    // 초점은 글 쓰는 칸에 있다: 그 칸은 이 Esc 를 받지 않아야 한다(받으면 쓰던 글을 버린다)
+    const behind = vi.fn()
+    document.body.addEventListener('keydown', behind)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: '글자색 팔레트' })).toBeNull()
+    expect(behind).not.toHaveBeenCalled()
+    document.body.removeEventListener('keydown', behind)
+  })
+
+  it('창 크기가 바뀌면 펼친 목록을 닫는다', () => {
+    render(<Select ariaLabel="글꼴" value="a" options={[{ value: 'a', label: '가' }]} onChange={vi.fn()} />)
+    fireEvent.click(screen.getByRole('combobox', { name: '글꼴' }))
+    expect(screen.queryByRole('listbox')).not.toBeNull()
+    fireEvent(window, new Event('resize'))
+    expect(screen.queryByRole('listbox')).toBeNull()
   })
 
   it('팔레트는 화면 안으로 들인다: 오른쪽 끝 단추면 왼쪽으로 민다(한 줄 일곱 칸 = 244px)', () => {

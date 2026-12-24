@@ -3,6 +3,7 @@ import { notifyMemoArrival } from '../workspace/memoLink'
 import { createPinPressTracker } from '../../pdf/pinGesture'
 import { defaultHighlightColorId } from '../../core/highlightColors'
 import { isOpenableDocumentPath, type DocumentFormat } from '../../core/documentFormat'
+import { announceMarkdownJump, registerMarkdownReader } from '../../core/markdownNavigation'
 import { getHighlightColors } from './highlightColorStyle'
 import { t, useLocale } from '../../i18n'
 import { shortcutText } from '../../core/shortcutRegistry'
@@ -43,6 +44,7 @@ const EMPTY_PINS: readonly PdfBookmark[] = []
 import { resolveMarkdownLink, resolveRelativePath } from '../../core/markdown'
 import { useMarkdownImageViewer } from './MarkdownImageViewer'
 import { blockedImagePlaceholder, placeholderImages, renderFlowDocument } from '../../core/flowRender'
+import { restoreDocumentStyles } from '../runtimeStyle'
 import { resolveImageFile } from '../../core/imageRef'
 import { verifiedFlowHighlights } from '../../core/flowHighlight'
 import { MAX_DOCUMENT_BYTES } from '../../core/textDecode'
@@ -538,11 +540,12 @@ export function MarkdownPane({
     // 해시가 같아도 자리의 글이 인용문과 다르면(그리는 방식이 바뀜) 다시 찾고, 못 찾으면 칠하지 않는다
     return relocateMarkdownHighlights(plainText, own, sourceHash)
   }, [persistentHighlights, plainText, sourceFileId, sourceHash])
+  // 노트는 같은 색 창의 메모 노트 탭이 보인다(노트 바는 없다). 이 창은 형광펜과 새 메모 초안을 맡는다
+  const [draftMemo, setDraftMemo] = useState<PersistentPdfHighlight | null>(null)
   // 박스 메모·메모 형광펜도 같다: 자리의 글이 인용문과 다르면 새 자리(메모리에서만 고친다), 못 찾으면 이 화면에서는 빼서 칠하지 않는다(기록은 그대로)
-  const boxHighlights = useMemo(
-    () => verifiedFlowHighlights(plainText, rawBoxHighlights),
-    [plainText, rawBoxHighlights],
-  )
+  // 쓰는 중인 새 메모도 함께 본다: 쓰는 사이 파일이 밖에서 바뀌어도 표시가 글을 따라간다
+  const rawMemos = useMemo(() => (draftMemo === null ? rawBoxHighlights : [...rawBoxHighlights, draftMemo]), [rawBoxHighlights, draftMemo])
+  const verifiedMemos = useMemo(() => verifiedFlowHighlights(plainText, rawMemos), [plainText, rawMemos])
   const highlightedHtml = useMemo(
     () => highlightMarkdownRanges(html, activeHighlights),
     [activeHighlights, html],
@@ -608,6 +611,34 @@ export function MarkdownPane({
   useEffect(() => () => { if (layoutFrameRef.current !== 0) cancelAnimationFrame(layoutFrameRef.current) }, [])
   // 글 영역의 크기가 바뀌면(창 폭·화면 나누기·배율) 다음 그림에서 형광펜 자리를 다시 잰다
   const [articleLayoutKey, setArticleLayoutKey] = useState(0)
+  // 영역 메모의 네모는 종이 좌표라 위의 글이 늘면 어긋난다: 글이 옮겨 간 영역은 첫 블록이 내려간 만큼 네모도 옮긴다
+  const [regionShifts, setRegionShifts] = useState<ReadonlyMap<string, number>>(() => new Map())
+  useLayoutEffect(() => {
+    const article = articleRef.current
+    const next = new Map<string, number>()
+    for (const highlight of verifiedMemos) {
+      if (article === null || highlight.kind !== 'region' || highlight.snapshot === undefined) continue
+      const raw = rawMemos.find((item) => item.id === highlight.id)
+      const [start] = highlight.anchor.charRange
+      if (raw === undefined || raw.anchor.charRange[0] === start) continue
+      let block: Node | null = rangeFromOffsets(article, start, start + 1)?.endContainer ?? null
+      while (block !== null && block.parentNode !== article) block = block.parentNode
+      if (!(block instanceof Element)) continue
+      const paper = markdownPaperOf(article, zoom)
+      const top = (block.getBoundingClientRect().top - article.getBoundingClientRect().top + article.scrollTop - paper.top) / paper.scale
+      next.set(highlight.id, top - highlight.snapshot.top)
+    }
+    setRegionShifts((current) => (current.size === next.size && [...next].every(([id, shift]) => current.get(id) === shift) ? current : next))
+  }, [verifiedMemos, rawMemos, zoom, articleLayoutKey])
+  const placedMemos = useMemo(
+    () => regionShifts.size === 0 ? verifiedMemos : verifiedMemos.map((highlight) => {
+      const shift = regionShifts.get(highlight.id)
+      return shift === undefined ? highlight : { ...highlight, anchor: { ...highlight.anchor, rects: highlight.anchor.rects.map((rect) => ({ ...rect, y: rect.y + shift })) } }
+    }),
+    [verifiedMemos, regionShifts],
+  )
+  const placedDraft = draftMemo === null ? null : placedMemos.filter((item) => item.id === draftMemo.id).at(-1) ?? null
+  const boxHighlights = useMemo(() => (placedDraft === null ? placedMemos : placedMemos.filter((item) => item !== placedDraft)), [placedMemos, placedDraft])
   // 왼쪽 바 책갈피를 누르면 그 자리로(스크롤 막대 핀과 같은 비율)
   useEffect(() => {
     if (!primary) return undefined
@@ -653,6 +684,8 @@ export function MarkdownPane({
       const host = hostRef.current
       const target = event.target as Node | null
       if (host === null || target === null || host.contains(target)) return
+      // 번역기의 「선택한 글 넣기」는 고른 글이 남아 있어야 눌린다
+      if (target instanceof Element && target.closest('.translator-window') !== null) return
       setAction(null)
       setTranslationState({ status: 'idle' })
       // 이 칸에서 고른 것만 걷는다: 옆 노트·메모 편집기의 선택은 서식 단추가 써야 한다
@@ -664,8 +697,6 @@ export function MarkdownPane({
   }, [])
 
   // ---------- 노트 ----------
-  // 노트는 같은 색 창의 메모 노트 탭이 보인다(노트 바는 없다). 이 창은 형광펜과 새 메모 초안을 맡는다
-  const [draftMemo, setDraftMemo] = useState<PersistentPdfHighlight | null>(null)
   // 새 메모 칸이 포커스를 가져가 화면 선택이 사라져도 고른 글을 복사하고 찾을 수 있게
   useShownQuote(draftMemo === null || draftMemo.kind === 'region' ? '' : draftMemo.anchor.quote)
   /** 연결선을 굵은 실선으로 보일 형광펜(가리킨 뒤 잠깐) */
@@ -1163,6 +1194,13 @@ export function MarkdownPane({
   useEffect(() => {
     const root = articleRef.current
     if (root === null || jumpRequest === null || jumpRequest.path !== path) return
+    stopRestoreRef.current()
+    if (jumpRequest.top !== undefined) {
+      // 뒤로·앞으로
+      root.scrollTop = jumpRequest.top
+      onJumpHandled?.()
+      return
+    }
     if (jumpRequest.heading !== undefined) {
       const id = jumpRequest.heading
       // HTML 문서의 제목 id 에는 flow- 가 붙는다
@@ -1251,6 +1289,23 @@ export function MarkdownPane({
     measureScroll()
     // articleLayoutKey: 폭·줄바꿈·늦게 온 그림/글꼴로, interactionMode: 도구 막대가 나타나 위쪽 여백이 바뀔 때 제목 자리가 달라지니 다시 잰다
   }, [search.html, zoom, measureScroll, articleLayoutKey, interactionMode])
+  // 문서에 적힌 style 은 CSP 가 막으므로 다시 입힌다
+  useLayoutEffect(() => { if (articleRef.current !== null) restoreDocumentStyles(articleRef.current) }, [search.html])
+  // 뒤로·앞으로: 지금 자리를 알려 두고, 건너뛰기 전에 떠나는 자리를 남긴다
+  useEffect(() => {
+    if (!primary) return undefined
+    return registerMarkdownReader(path, () => articleRef.current?.scrollTop ?? 0)
+  }, [path, primary])
+  const mountedSectionRequestRef = useRef(sectionRequest)
+  // 읽던 자리를 다시 맞추는 일을 그만둔다(아래 복원)
+  const stopRestoreRef = useRef<() => void>(() => undefined)
+  useEffect(() => () => stopRestoreRef.current(), [])
+  const recordJump = () => { if (articleRef.current !== null) announceMarkdownJump(path, articleRef.current.scrollTop) }
+  const jumpTo = (top: number) => {
+    stopRestoreRef.current()
+    recordJump()
+    articleRef.current?.scrollTo({ top })
+  }
   const currentSection = useMemo(() => {
     let index = 0
     for (let i = 0; i < headings.length; i += 1) if (headings[i]!.top <= scrollBox.top + 48) index = i
@@ -1261,9 +1316,10 @@ export function MarkdownPane({
     onSectionsChange?.(headings.length === 0 ? 0 : currentSection, Math.max(headings.length, 1))
   }, [currentSection, headings.length, onSectionsChange])
   useEffect(() => {
-    if (sectionRequest === null) return
+    // 칸을 다시 띄우면 지난 요청이 남아 있다: 다시 하면 뒤로·앞으로가 되돌린 자리를 덮는다
+    if (sectionRequest === null || (sectionRequest === mountedSectionRequestRef.current && Date.now() - sectionRequest.nonce > 2000)) return
     const target = headings[sectionRequest.index]
-    if (target !== undefined) articleRef.current?.scrollTo({ top: Math.max(target.top - 16, 0) })
+    if (target !== undefined) jumpTo(Math.max(target.top - 16, 0))
     // 요청(nonce)이 바뀔 때만
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sectionRequest?.nonce])
@@ -1274,12 +1330,25 @@ export function MarkdownPane({
     const article = articleRef.current
     if (article === null || restoredRef.current === path) return
     restoredRef.current = path
+    stopRestoreRef.current()
     // 같은 칸을 다시 쓰므로 앞 문서의 굴림이 남는다: 먼저 맨 위로
     article.scrollTop = 0
     if (!primary) return
     try {
       const saved = (JSON.parse(window.localStorage.getItem(positionKey) ?? '{}') as Record<string, number>)[path]
-      if (typeof saved === 'number' && saved > 0) article.scrollTop = saved * Math.max(article.scrollHeight - article.clientHeight, 0)
+      if (typeof saved === 'number' && saved > 0) {
+        const apply = () => { article.scrollTop = saved * Math.max(article.scrollHeight - article.clientHeight, 0) }
+        apply()
+        // 그림은 뒤늦게 실려 높이를 늘린다: 실릴 때마다 다시 맞춘다. 사용자가 손대거나 다른 자리로 가면 그만둔다
+        const inputs = ['wheel', 'pointerdown', 'keydown'] as const
+        const stop = () => {
+          article.removeEventListener('load', apply, true)
+          for (const type of inputs) window.removeEventListener(type, stop, true)
+        }
+        article.addEventListener('load', apply, true)
+        for (const type of inputs) window.addEventListener(type, stop, true)
+        stopRestoreRef.current = stop
+      }
     } catch { /* 처음부터 */ }
   }, [path, search.html])
   const savePositionRef = useRef<{ readonly path: string; readonly timer: number } | null>(null)
@@ -1431,10 +1500,14 @@ export function MarkdownPane({
           else if (resolved.kind === 'external') onExternalLink?.(resolved.url)
           else if (resolved.kind === 'anchor') {
             const heading = articleRef.current.querySelector(`[id="${CSS.escape(resolved.id)}"]`)
+            if (heading !== null) recordJump()
             heading?.scrollIntoView({ block: 'start', behavior: 'smooth' })
           } else if (resolved.kind === 'document') {
             // PDF·Markdown·텍스트·HTML·XML 은 Vault 안 문서를 연다. 그 밖의 파일은 열 수 없다고 알린다
-            if (isOpenableDocumentPath(resolved.path)) onOpenDocument?.(resolved.path, resolved.anchor)
+            if (isOpenableDocumentPath(resolved.path)) {
+              recordJump()
+              onOpenDocument?.(resolved.path, resolved.anchor)
+            }
             else announceAction(t('열 수 없는 링크입니다'))
           }
           return
@@ -1540,7 +1613,7 @@ export function MarkdownPane({
         onOverlayUpdate={onOverlayUpdate}
         onOverlayRemove={onOverlayRemove}
         onModeChange={(mode) => onInteractionModeChange?.(mode)}
-        draftMemo={draftMemo}
+        draftMemo={placedDraft}
         paintMarks={activeHighlights}
         onPaintRemoved={onPersistentHighlightRemoved}
       />
@@ -1646,7 +1719,7 @@ export function MarkdownPane({
               onPointerDown={(event) => {
                 if (event.button !== 0) return
                 event.stopPropagation()
-                articleRef.current?.scrollTo({ top: Math.max(heading.top - 16, 0) })
+                jumpTo(Math.max(heading.top - 16, 0))
               }}
             />
           ))}
@@ -1667,7 +1740,7 @@ export function MarkdownPane({
                   onPointerDown={(event) => {
                     if (event.button !== 0) return
                     event.stopPropagation()
-                    articleRef.current?.scrollTo({ top: Math.max(heading.top - 16, 0) })
+                    jumpTo(Math.max(heading.top - 16, 0))
                   }}
                 >
                   <span className="pdf-scrollbar-label-title">{heading.title}</span>
@@ -1682,7 +1755,7 @@ export function MarkdownPane({
           pins={placedPins}
           editingId={editingPinId}
           onEdit={setEditingPinId}
-          onJump={(target) => articleRef.current?.scrollTo({ top: target })}
+          onJump={jumpTo}
           onUpdate={onUpdatePin}
           track={{ top: 0, bottom: trackHeight }}
           onMove={onMovePin === undefined ? undefined : (id, barY) => onMovePin(id, 0, pinRatioAt(barY))}

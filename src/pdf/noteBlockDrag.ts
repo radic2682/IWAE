@@ -9,6 +9,7 @@ import { paneHitAt } from '../app/workspace/tabDrag'
 import { anchorGhostBelowRight } from '../app/workspace/ghostPlace'
 import { announceAction } from '../app/actionFeedback'
 import { lastUndoGroup, recordSeparately, resumeUndoGroup } from '../app/undoStack'
+import { clickDuringDrag } from '../ui/clickSuppress'
 import { t } from '../i18n'
 import { carriedBlocks, linkBlocksInto, moveBlocksBetweenNotes, removeBlocksById, type BlocksIntoResult } from '../core/memoNote'
 import { revealNoteBlock, type MemoNoteApi } from './memoNoteContext'
@@ -379,7 +380,7 @@ export function startBlockDragSession(input: BlockDragSessionInput): BlockDragSe
       if (spring?.pill !== next.pill) {
         clearSpring()
         const pill = next.pill
-        spring = { pill, timer: window.setTimeout(() => { spring = null; pill.querySelector<HTMLElement>('.pane-top-tab-title')?.click() }, SPRING_LOAD_MS) }
+        spring = { pill, timer: window.setTimeout(() => { spring = null; const title = pill.querySelector<HTMLElement>('.pane-top-tab-title'); if (title !== null) clickDuringDrag(title) }, SPRING_LOAD_MS) }
       }
     } else {
       clearSpring()

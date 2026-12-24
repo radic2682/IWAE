@@ -41,14 +41,15 @@ export function createFlowHighlight(
 /**
  * 지금 본문 글(plainText)에서 저장된 글자 위치가 인용문과 맞는 메모·형광펜만 돌려준다.
  * 맞으면 같은 객체, 틀리면 인용문·앞뒤 글로 찾은 새 위치를 넣은 복사본(저장은 건드리지 않는다),
- * 못 찾으면 뺀다. 영역 메모(글이 아니라 네모)와 인용문이 없는 것은 그대로 둔다. 맞는 것은 글을 다시 훑지 않는다
+ * 못 찾으면 뺀다. 영역 메모도 인용문(안의 글)이 있으면 같고(네모는 화면이 옮긴다), 인용문이 없는 것은 그대로 둔다. 맞는 것은 글을 다시 훑지 않는다
  */
 export function verifiedFlowHighlights(plainText: string, highlights: readonly PersistentPdfHighlight[]): readonly PersistentPdfHighlight[] {
   let out: PersistentPdfHighlight[] | null = null
   highlights.forEach((highlight, index) => {
     const { anchor } = highlight
     let replacement: PersistentPdfHighlight | null
-    if (highlight.kind === 'region' || anchor.quote.trim() === '') replacement = highlight
+    if (anchor.quote.trim() === '') replacement = highlight
+    else if (highlight.kind === 'region' && quoteLooselyMatchesAt(plainText, anchor.charRange[0], anchor.charRange[1], anchor.quote)) replacement = highlight
     else {
       const range = verifiedRange(plainText, anchor.charRange, anchor)
       // 새 자리를 못 찾아도 저장된 자리의 글이 인용문을 (공백·숨은 글을 빼고) 담고 있으면 둔다. 아니면 칠하지 않는다

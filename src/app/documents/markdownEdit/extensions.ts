@@ -7,6 +7,7 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import { sanitizeFlowHtml } from '../../../core/markdown'
+import { restoreDocumentStyles } from '../../runtimeStyle'
 import { t } from '../../../i18n'
 import { EditorCodeBlock } from './codeBlock'
 import { MarkdownTyping } from './typing'
@@ -85,6 +86,7 @@ const HtmlBlock = Node.create({
       preview.className = 'md-html-preview'
       const paint = () => {
         preview.innerHTML = sanitizeFlowHtml(String(node.attrs.html))
+        restoreDocumentStyles(preview)
         dom.dataset.empty = String(node.attrs.html).trim() === '' ? 'true' : 'false'
       }
       paint()
@@ -97,8 +99,11 @@ const HtmlBlock = Node.create({
         area.rows = Math.min(Math.max(area.value.split('\n').length, 2), 14)
         preview.hidden = true
         area.focus()
+        // remove() 가 blur 를 다시 부른다: 먼저 온 결정(취소)만 따른다
+        let closed = false
         const done = (commit: boolean) => {
-          if (!area.isConnected) return
+          if (closed || !area.isConnected) return
+          closed = true
           const value = area.value
           area.remove()
           preview.hidden = false

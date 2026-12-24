@@ -151,7 +151,12 @@ export function CommandPalette({ commands, onClose, initialQuery = '', onRunLine
   }
 
   return createPortal(
-    <div className="command-palette-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <div className="command-palette-backdrop" onPointerDown={(event) => {
+      if (event.target !== event.currentTarget) return
+      // 기본 동작(초점을 body 로)을 막아야 닫으며 돌려놓은 초점이 남는다
+      event.preventDefault()
+      onClose()
+    }}>
       <div ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={t('명령 팔레트')}>
         <div className="command-palette-field">
           <MagnifyingGlass size={16} aria-hidden="true" />

@@ -45,6 +45,8 @@ tiny_http = "0.12"
 # 전체 Vault 백업(zip). deflate 만 쓴다 — 다른 압축 방식은 의존성만 늘린다.
 zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tauri-plugin-single-instance = "2"
+subsetter = { version = "0.2.6", default-features = false }
+ttf-parser = "0.25.1"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-window-state = "2"

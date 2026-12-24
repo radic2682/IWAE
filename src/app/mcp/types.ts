@@ -186,6 +186,8 @@ export interface McpDeps {
     readonly add: (docId: string, input: { label?: string; target: string; note?: string }) => boolean
     readonly update: (docId: string, sourceId: string, patch: { label?: string; target?: string; note?: string }) => void
     readonly remove: (docId: string, sourceId: string) => void
+    /** 되돌리기용: 뺀 출처를 같은 id 로 되살린다 */
+    readonly restore: (docId: string, source: DocSource) => void
   }
   readonly app?: McpAppDeps
   /** 문서 id 가 노트를 가지는 PDF(버전 묶음이면 대표). 모르면 null */

@@ -107,6 +107,8 @@ export const GROUP_1: Readonly<Record<string, string>> = {
   '만들기': 'Create',
   '문서 {count}개': '{count} {count|document|documents}',
   '하위 폴더 {count}개': '{count} {count|subfolder|subfolders}',
+  '그 밖의 파일 {count}개': '{count} other {count|file|files}',
+  '다른 백업이나 복원이 진행 중입니다. 끝난 뒤 다시 눌러 주세요.': 'Another backup or restore is running. Try again after it finishes.',
   '폴더 삭제': 'Delete folder',
   '문서 삭제': 'Delete document',
   '「{name}」 문서를 휴지통으로 옮길까요?': 'Move “{name}” to the trash?',

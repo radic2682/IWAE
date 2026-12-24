@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { PdfBottomBar } from './PdfBottomBar'
+import { installTreeKeyboard } from '../../ui/treeKeyboard'
 
 describe('PdfBottomBar', () => {
   it('페이지 이동·맞춤·배율 조작을 한 줄에 제공한다', () => {
@@ -99,5 +100,65 @@ describe('PdfBottomBar: 쪽·배율 칸 입력', () => {
     fireEvent.blur(zoom)
     expect(onZoomChange).not.toHaveBeenCalled()
     expect(zoom.value).toBe('100')
+  })
+})
+
+describe('PdfBottomBar: 쪽 칸과 줄 넘기기', () => {
+  const base = { zoomPercent: 100, onZoomIn: vi.fn(), onZoomOut: vi.fn(), onZoomChange: vi.fn(), onFitWidth: vi.fn(), onFitPage: vi.fn() }
+
+  it('절·표 번호로 간 뒤에는 칸이 간 쪽을 보인다', async () => {
+    let finish = () => undefined as void
+    const onGoto = vi.fn(() => new Promise<boolean>((resolve) => { finish = () => resolve(true) }))
+    const view = render(<PdfBottomBar {...base} page={1} pageCount={12} onPageChange={vi.fn()} onGoto={onGoto} />)
+    const field = view.container.querySelector('input.bottombar-goto') as HTMLInputElement
+    field.focus()
+    fireEvent.change(field, { target: { value: 'p.3' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    view.rerender(<PdfBottomBar {...base} page={3} pageCount={12} onPageChange={vi.fn()} onGoto={onGoto} />)
+    await act(async () => { finish() })
+    expect(field.value).toBe('3')
+    view.unmount()
+  })
+
+  it('1쪽에서 0을 치면 칸이 1로 돌아온다', () => {
+    const view = render(<PdfBottomBar {...base} page={1} pageCount={12} onPageChange={vi.fn()} />)
+    const field = view.container.querySelector('input.bottombar-goto') as HTMLInputElement
+    field.focus()
+    fireEvent.change(field, { target: { value: '0' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(field.value).toBe('1')
+    view.unmount()
+  })
+
+  it('두 장 보기에서 이전·다음 쪽은 한 줄씩 간다', () => {
+    const onPageChange = vi.fn()
+    const view = render(<PdfBottomBar {...base} page={4} pageCount={8} pageStep={2} onPageChange={onPageChange} />)
+    fireEvent.click(within(view.container).getByRole('button', { name: '다음 쪽' }))
+    fireEvent.click(within(view.container).getByRole('button', { name: '이전 쪽' }))
+    expect(onPageChange.mock.calls).toEqual([[5], [1]])
+    view.rerender(<PdfBottomBar {...base} page={7} pageCount={8} pageStep={2} onPageChange={onPageChange} />)
+    expect(within(view.container).getByRole('button', { name: '다음 쪽' })).toHaveProperty('disabled', true)
+    view.unmount()
+  })
+
+  it('「더 보기」 메뉴에서 ↓ 한 번은 한 항목만 옮긴다(앱 전역 메뉴 키가 함께 있어도)', () => {
+    installTreeKeyboard()
+    // 다 접히게: 막대가 늘 넘치는 것처럼
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 100 })
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get: () => 1000 })
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    try {
+      const view = render(<PdfBottomBar {...base} page={3} pageCount={12} onPageChange={vi.fn()} />)
+      fireEvent.click(within(view.container).getByRole('button', { name: '더 보기' }))
+      const items = [...document.querySelectorAll<HTMLButtonElement>('.pdf-bottom-more-menu [role="menuitem"]:not(:disabled)')]
+      expect(document.activeElement).toBe(items[0])
+      fireEvent.keyDown(items[0]!, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(items[1])
+      view.unmount()
+    } finally {
+      rects.mockRestore()
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth')
+    }
   })
 })

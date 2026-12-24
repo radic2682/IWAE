@@ -669,12 +669,15 @@ export function useVault(options: UseVaultOptions = {}) {
     reindexTimerRef.current = null
   }, [])
 
-  const loadVault = useCallback(async (handle: VaultHandle) => {
+  // quiet: 열려 있는 Vault 를 다시 읽을 때. 「여는 중」 화면으로 바꾸지 않아 설정 창이 그대로 남는다
+  const loadVault = useCallback(async (handle: VaultHandle, { quiet = false }: { readonly quiet?: boolean } = {}) => {
     const searchGeneration = searchGenerationRef.current + 1
     searchGenerationRef.current = searchGeneration
     clearReindexTimer()
-    setInitializing(true)
-    setSessionReady(false)
+    if (!quiet) {
+      setInitializing(true)
+      setSessionReady(false)
+    }
     setError(null)
     setVaultFileNoticeHandler(announceVaultFileNotice)
     try {
@@ -683,7 +686,11 @@ export function useVault(options: UseVaultOptions = {}) {
       // 처음 여는 폴더(또는 탐색기로 PDF 를 넣은 뒤)도 PDF 가 목록·검색에 바로 오르게, 새로 고침과 같이 먼저 등록한다.
       // 떼어 낸 창은 메인 창이 이미 한 일이라 건너뛴다. 등록할 것이 없었으면 살펴본 목록·문서 목록·색인을 그대로 쓴다(다시 읽지 않는다)
       const seen: UnlistedPdfSnapshot = {}
-      if (windowMode.role !== 'detached') await registerUnlistedVaultPdfs(handle, seen).catch(() => [])
+      // 문서 목록이 깨져 등록을 못 했으면 먼저 따로 보관하고 다시 등록한다: 그러지 않으면 새로 고치기 전까지 PDF 가 하나도 안 보인다
+      if (windowMode.role !== 'detached') await registerUnlistedVaultPdfs(handle, seen).catch(async () => {
+        await loadOrQuarantine(handle, 'library.json', t('문서 목록'), [] as VaultLibraryEntry[], () => readLibrary(handle))
+        await registerUnlistedVaultPdfs(handle, seen)
+      }).catch(() => [])
       const [
         rawLibraryEntries,
         nextTreeEntries,
@@ -819,7 +826,8 @@ export function useVault(options: UseVaultOptions = {}) {
             if (libraryEntry === undefined) continue
             try {
               const document = documents.find((candidate) => candidate.docId === indexEntry.id)
-                ?? await openPdf(libraryEntry.path)
+                // 검색용으로 훑는 것이라 암호는 묻지 않는다(물으면 답할 때까지 뒤 문서도 멈춘다)
+                ?? await openPdf(libraryEntry.path, undefined, { askPassword: false })
               let extractionIncomplete = false
               const pendingPages = new Map<number, VaultSearchPage>()
               let flushTimer: ReturnType<typeof setTimeout> | null = null
@@ -1430,27 +1438,38 @@ export function useVault(options: UseVaultOptions = {}) {
         openInPane({ id: meta.docId, title: meta.title, kind: 'pdf' })
         return
       }
+      // 같은 내용이 이미 있으면 그 항목을 연다: 고른 파일의 이름으로 탭을 만들면 Vault 에 없는 이름이 붙는다
+      const listed = entries.find((candidate) => candidate.sha256 === meta.sha256)
+      if (listed !== undefined) {
+        await openDocument({ docId: listed.docId, title: listed.title, pages: listed.pages })
+        return
+      }
       const entry = await attachPdfToLibrary(vault, {
         sourcePath: path,
         title: meta.title,
         pages: meta.pageCount,
         policy,
       })
+      // 참조로 넣은 문서를 바로 참조로 다루게(휴지통·「Vault에 복사」) 색인 상태도 함께 올린다
+      const nextIndex = reconcileLibraryPdfEntries({ version: 1, entries: [...vaultIndex] }, [entry], new Date().toISOString()).entries
+      setVaultIndex(nextIndex)
       setEntries((current) => {
         const next = current.some((item) => item.docId === entry.docId)
           ? current
           : [...current, entry]
-        setTree(buildVaultWorkspaceTree(treeEntries, displayEntries(next, vaultIndex), treeOrder, indexedDisplayNames(vaultIndex), vaultIndex))
+        setTree(buildVaultWorkspaceTree(treeEntries, displayEntries(next, nextIndex), treeOrder, indexedDisplayNames(nextIndex), nextIndex))
         return next
       })
       setOpenedDocs((current) => current.some((item) => item.docId === meta.docId)
         ? current
         : [...current, meta])
       openInPane({ id: meta.docId, title: meta.title, kind: 'pdf' })
+      // 새 문서도 바로 Vault 목록(index)에 올린다 — 안 그러면 다시 읽기 전까지 목록에서 뺄 수 없다
+      await refreshVaultFilesRef.current(vault)
     } catch (err) {
       setError(errorText(err))
     }
-  }, [injected, notebooks, treeEntries, treeOrder, vault, vaultIndex])
+  }, [entries, injected, notebooks, openDocument, treeEntries, treeOrder, vault, vaultIndex])
 
   // addNote 가 아래에서 정의되는 refreshVaultFiles 를 쓰도록 ref 로 잇는다
   const refreshVaultFilesRef = useRef<(handle: VaultHandle) => Promise<void>>(async () => undefined)
@@ -1584,6 +1603,23 @@ export function useVault(options: UseVaultOptions = {}) {
   }, [notebooks, vault])
 
   /**
+   * 원본을 덮기 전에, 연 뒤로 파일이 밖에서 바뀌지 않았는지 본다. 바뀌었으면 옛 내용으로 덮지 않고
+   * 새 파일을 다시 읽은 다음 던진다.
+   */
+  const assertUnchangedOnDisk = useCallback(async (docId: string, path: string) => {
+    const opened = openedDocs.find((doc) => doc.docId === docId)
+    if (opened === undefined) return
+    // 해시를 못 재면(파일이 없는 등) 그대로 가서 저장 쪽의 오류를 보인다
+    const disk = await pdfFileHash(path).catch(() => null)
+    if (disk == null || disk.sha256 === opened.sha256) return
+    invalidateDocument(docId)
+    const meta = await openPdf(path, docId)
+    if (entries.some((candidate) => candidate.docId === docId)) await commitReplacedDocument(docId, meta)
+    else commitReplacedOutside(docId, meta)
+    throw new Error(t('PDF 파일이 밖에서 바뀌어 저장하지 않았습니다. 바뀐 파일을 다시 읽었으니 다시 편집하세요.'))
+  }, [commitReplacedDocument, commitReplacedOutside, entries, openedDocs])
+
+  /**
    * PDF 쪽 편집을 원본에 덮어쓴다. 문서 id 는 그대로 두고(형광펜·책갈피·노트 출처가 따라오게)
    * 목록·색인의 해시·크기·쪽 수만 고친다. 노트(.canvas) 안의 이 문서 출처는 remapNote 로 옮긴다.
    * 덮기 전 원본은 Vault PDF 면 .iwae/history/pdf-edits, Vault 밖 PDF 면 이 PC 의 앱 폴더에 남는다.
@@ -1596,13 +1632,14 @@ export function useVault(options: UseVaultOptions = {}) {
   ): Promise<PdfDocMeta> => {
     const source = editSourceOf(docId)
     if (source.kind === 'vault' && vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
+    await assertUnchangedOnDisk(docId, source.kind === 'vault' ? source.entry.path : source.path)
     const backup = await backupFor(source)
     const meta = await editPdfPages(docId, source.kind === 'vault' ? source.entry.path : source.path, backup, plan)
     if (source.kind === 'vault') await commitReplacedDocument(docId, meta)
     else commitReplacedOutside(docId, meta)
     await remapNotes(remapNote)
     return meta
-  }, [backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, remapNotes, vault])
+  }, [assertUnchangedOnDisk, backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, remapNotes, vault])
 
   /**
    * PDF 도구를 원본에 적용한다(OCR 글자 층·쪽 번호·워터마크·여백 자르기처럼 쪽 수·순서가 그대로인 것).
@@ -1612,6 +1649,7 @@ export function useVault(options: UseVaultOptions = {}) {
   const applyDocumentTool = useCallback(async (docId: string, op: PdfToolOp, remapNote?: (document: unknown) => unknown | null): Promise<PdfToolResult> => {
     const source = editSourceOf(docId)
     if (source.kind === 'vault' && vault === null) throw new Error(t('Vault가 열려 있지 않습니다.'))
+    await assertUnchangedOnDisk(docId, source.kind === 'vault' ? source.entry.path : source.path)
     const backup = await backupFor(source)
     const result = await runPdfTool(docId, op, { kind: 'inPlace', path: source.kind === 'vault' ? source.entry.path : source.path, backup })
     if (result === null || result.meta === null) throw new Error(t('PDF를 수정하지 못했습니다'))
@@ -1619,7 +1657,7 @@ export function useVault(options: UseVaultOptions = {}) {
     else commitReplacedOutside(docId, result.meta)
     if (remapNote !== undefined) await remapNotes(remapNote)
     return result
-  }, [backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, remapNotes, vault])
+  }, [assertUnchangedOnDisk, backupFor, commitReplacedDocument, commitReplacedOutside, editSourceOf, remapNotes, vault])
 
   /**
    * 새 파일의 자리: 원본 옆(같은 폴더, 또는 그 안 하위 폴더). 이름이 겹치면 (2)·(3)… 을 붙인다.
@@ -2227,7 +2265,7 @@ export function useVault(options: UseVaultOptions = {}) {
   }, [])
 
   /** Markdown 을 연다(가능하면 PDF 화면으로). openTab 이 false 면 열어 두기만 한다(탭 안에서 판을 바꿀 때). PDF 로 연 메타를 돌려준다 */
-  const openMarkdown = useCallback(async (markdown: VaultMarkdownNode, openTab = true): Promise<PdfDocMeta | null> => {
+  const openMarkdown = useCallback(async (markdown: VaultMarkdownNode, openTab = true, onFailed?: () => void): Promise<PdfDocMeta | null> => {
     setError(null)
     if (vault === null) {
       if (markdownSources[markdown.path] === undefined) return null
@@ -2262,6 +2300,7 @@ export function useVault(options: UseVaultOptions = {}) {
       return null
     } catch (err) {
       setError(errorText(err))
+      onFailed?.()
       return null
     }
   }, [markdownAsPdf, markdownSources, recordFileOpened, vault, vaultIndex])
@@ -2350,6 +2389,8 @@ export function useVault(options: UseVaultOptions = {}) {
     // 폴더 이름을 바꾸거나 파일을 옮긴 직후에는 감시자가 옛 경로로 다시 읽으려 한다.
     // 그때 색인은 아직 옛 경로라 "경로를 찾을 수 없습니다" 가 나는데, 곧 목록을 새로 읽으며 맞춰지므로 알리지 않는다.
     const reportReloadError = (err: unknown) => {
+      // 아직 암호를 넣지 않은 PDF 는 사람이 열 때 묻는다
+      if (err instanceof Error && err.name === 'PdfPasswordError') return
       if (!isMissingPathError(err)) setError(errorText(err))
     }
     const entry = vaultIndex.find((candidate) => candidate.id === id)
@@ -2371,7 +2412,7 @@ export function useVault(options: UseVaultOptions = {}) {
         const { join } = await import('@tauri-apps/api/path')
         return join(vault.root, ...entry.path.split('/'))
       }
-      void absolutePath().then((path) => openPdf(path, entry.id)).then((document) => {
+      void absolutePath().then((path) => openPdf(path, entry.id, { askPassword: false })).then((document) => {
         setOpenedDocs((current) => [
           ...current.filter((candidate) => candidate.docId !== document.docId),
           document,
@@ -2551,7 +2592,7 @@ export function useVault(options: UseVaultOptions = {}) {
     setExtractedSearchPages({})
     setExtractedSearchText({})
     forceIndexRef.current = true
-    await loadVault(vault)
+    await loadVault(vault, { quiet: true })
   }, [loadVault, vault])
 
   return {
@@ -2642,6 +2683,7 @@ export function useVault(options: UseVaultOptions = {}) {
     duplicateEntry,
     trashEntry,
     trashFolder,
+    treeEntries,
     renameFolder,
     convertEntryToCopy,
     copyEntryPath,

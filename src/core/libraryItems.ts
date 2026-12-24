@@ -24,6 +24,8 @@ export interface LibraryItem {
   addedAt: string | null
   /** 표에 보일 저자. 서지 정보가 없으면 빈 문자열 */
   authors: string
+  /** 저자 전체. 칸을 고칠 때 쓴다(authors 는 줄인 표시) */
+  authorList?: readonly string[]
   year: number | null
   open: LibraryOpenTarget
 }
@@ -80,6 +82,7 @@ export function collectLibraryItems(
         items.push({
           ...base,
           authors: authorLabel(bib?.authors ?? []),
+          authorList: bib?.authors ?? [],
           year: bib?.year ?? null,
           id: node.doc.docId,
           kind: 'pdf',

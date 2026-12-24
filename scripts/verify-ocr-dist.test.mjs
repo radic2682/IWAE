@@ -85,3 +85,16 @@ test('rejects an entry script that statically imports the lazy OCR vendor', asyn
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('rejects OpenCV outside the OCR worker (the release CSP blocks its eval)', async () => {
+  const root = await fixture()
+  try {
+    await writeRuntime(root)
+    await writeFile(join(root, 'assets', 'worker-entry-deadbeef.js'), 'function _embind_register_class(){}')
+    await assert.doesNotReject(verifyOcrDistribution(root))
+    await writeFile(join(root, 'assets', 'ocr-vendor-deadbeef.js'), 'function _embind_register_class(){}')
+    await assert.rejects(verifyOcrDistribution(root), /OpenCV must stay inside the OCR worker/u)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

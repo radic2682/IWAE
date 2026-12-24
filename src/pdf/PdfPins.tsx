@@ -118,6 +118,8 @@ export function PdfPins({ pins, editingId, onEdit, onJump, onUpdate, onRemove, s
               onContextMenu={(event) => {
                 // 다른 곳과 같이 우클릭은 메뉴(가기·이름 바꾸기·빼기). 이름 고치기는 두 번 누르기로도 된다
                 event.preventDefault()
+                // 뒤의 읽기 화면이 「문서 메뉴」를 겹쳐 띄우지 않게 여기서 멈춘다
+                event.stopPropagation()
                 setPinMenu({ placed, x: event.clientX, y: event.clientY })
               }}
             >

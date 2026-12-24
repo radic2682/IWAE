@@ -62,7 +62,9 @@ const addPageNumbers = async (args: Record<string, unknown>, ctx: OpContext) => 
   const doc = await pdfOf(ctx, args.doc_id)
   const pages = typeof args.pages === 'string' && args.pages.trim() !== '' ? parsePageSpec(args.pages, doc.pageCount).join(',') : undefined
   if (args.position !== undefined && !POSITIONS.includes(args.position as string)) throw new Error(`position은 ${POSITIONS.join(', ')} 중 하나입니다.`)
-  const startAt = typeof args.start_at === 'number' && Number.isFinite(args.start_at) ? Math.floor(args.start_at) : undefined
+  const given = typeof args.start_at === 'string' && /^\d+$/u.test(args.start_at.trim()) ? Number(args.start_at) : args.start_at
+  if (given !== undefined && given !== null && (typeof given !== 'number' || !Number.isInteger(given) || given < 0)) throw new Error('start_at 은 0 이상의 정수입니다.')
+  const startAt = typeof given === 'number' ? given : undefined
   const outputName = safeOutputName(args.output_name)
   const result = await app.runPdfTool(doc.docId, {
     kind: 'pageNumbers',

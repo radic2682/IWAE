@@ -92,10 +92,21 @@ const settingsGet = (_args: Record<string, unknown>, ctx: OpContext) => {
 
 const aiChangesOp = (args: Record<string, unknown>) => aiChanges(typeof args.limit === 'number' ? args.limit : 50)
 
-const aiUndoOp = (args: Record<string, unknown>) => aiUndo({
-  ...(typeof args.steps === 'number' ? { steps: args.steps } : {}),
-  ...(typeof args.seq === 'number' ? { seq: args.seq } : {}),
-})
+/** 정수 인자(글자 "3" 도 받는다). 없으면 undefined, 범위 밖이면 오류 */
+function countArg(value: unknown, name: string, max: number): number | undefined {
+  if (value === undefined || value === null) return undefined
+  const number = typeof value === 'string' && /^\d+$/u.test(value.trim()) ? Number(value) : value
+  if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > max) {
+    throw new Error(max === Number.MAX_SAFE_INTEGER ? `${name} 는 1 이상의 정수입니다.` : `${name} 는 1–${max} 의 정수입니다.`)
+  }
+  return number
+}
+
+const aiUndoOp = (args: Record<string, unknown>) => {
+  const steps = countArg(args.steps, 'steps', 50)
+  const seq = countArg(args.seq, 'seq', Number.MAX_SAFE_INTEGER)
+  return aiUndo({ ...(steps === undefined ? {} : { steps }), ...(seq === undefined ? {} : { seq }) })
+}
 
 export const stateOps: Record<string, OpDef> = {
   app_state: op('read', appState),

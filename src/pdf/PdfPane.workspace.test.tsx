@@ -22,6 +22,9 @@ vi.mock('../bridge/pdf', async (importOriginal) => {
   }
 })
 
+const ocr = vi.hoisted(() => ({ read: vi.fn().mockResolvedValue(null) }))
+vi.mock('./ocrTextDetector', () => ({ recognizeSelectionText: ocr.read, detectSelectionTextHeight: vi.fn().mockResolvedValue(null) }))
+
 const DOC = '0123456789ab'
 const anchor = (x: number): Anchor => ({ docId: DOC, page: 0, coordSpace: 'pdfium-page', rects: [{ x, y: 0, w: 100, h: 100 }], charRange: [x, x + 1], quote: String(x), prefix: '', suffix: '' })
 const make = (id: string, x: number): PersistentPdfHighlight => ({ id, color: 'yellow', note: id, anchor: anchor(x) }) as PersistentPdfHighlight
@@ -230,6 +233,21 @@ describe('PdfPane — 영역 캡처는 보이는 노트가 없으면 노트를 �
     expect(created).toHaveBeenCalledWith(expect.objectContaining({ kind: 'region' }))
     expect(getRoutedMemoDraft()).toBeNull()
     expect(messages.some((message) => message.startsWith('캡처를 「A」 노트에 넣었습니다'))).toBe(true)
+  })
+
+  it('스캔 영역의 OCR 글자가 뒤늦게 오면 이미 넣은 형광펜의 원문에 채운다(다시 넣지 않는다)', async () => {
+    let finish!: (text: string) => void
+    ocr.read.mockReturnValueOnce(new Promise<string>((resolve) => { finish = resolve }))
+    const updateNoteAt = vi.fn()
+    const created = vi.fn()
+    const updated = vi.fn()
+    const { container } = mountPane({ api: noteApi({ updateNoteAt }), link: link({ resolveNoteFor: vi.fn().mockResolvedValue(NOTE_A) }), onCreated: created, onUpdated: updated })
+    ctrlRegion(await selectionLayer(container))
+    await waitFor(() => expect(created).toHaveBeenCalled())
+    await act(async () => { finish('읽은 글자') })
+    await waitFor(() => expect(updated).toHaveBeenCalledWith(created.mock.calls[0]![0].id, { anchor: expect.objectContaining({ quote: '읽은 글자' }) }))
+    expect(created).toHaveBeenCalledTimes(1)
+    expect(updateNoteAt).toHaveBeenCalledTimes(1)
   })
 
   it('노트를 구하지 못하면 아무것도 남기지 않고 알린다', async () => {

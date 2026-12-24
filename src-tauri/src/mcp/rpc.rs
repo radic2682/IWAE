@@ -253,10 +253,12 @@ pub fn normalize_args(tool: &str, args: Value) -> Value {
     if tool.starts_with("note_") && tool != "note_rename" {
         rename(&mut out, &["note_title", "note_name", "name"], "title");
     }
-    // 쪽 번호를 글자로 준 경우("12")
-    if let Some(Value::String(text)) = out.get("page") {
-        if let Ok(number) = text.trim().parse::<u64>() {
-            out.insert("page".into(), json!(number));
+    // 쪽 번호·개수를 글자로 준 경우("12")
+    for key in ["page", "from", "to", "limit", "steps", "seq", "start_at"] {
+        if let Some(Value::String(text)) = out.get(key) {
+            if let Ok(number) = text.trim().parse::<u64>() {
+                out.insert(key.into(), json!(number));
+            }
         }
     }
     let wrap = |out: &mut serde_json::Map<String, Value>, list: &str, single: &[&str]| {

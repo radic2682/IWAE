@@ -145,3 +145,15 @@ describe('탐색기에서 놓은 그림 보내기', () => {
     expect(routeImageDrop(['C:/a/x.pdf'], { x: 1, y: 1 }, outside)).toEqual(['C:/a/x.pdf'])
   })
 })
+
+describe('routeImageDrop — Markdown 편집 칸', () => {
+  it('편집 칸 위에 놓은 그림은 그 칸에 넘긴다', () => {
+    const element = document.createElement('div')
+    element.setAttribute('data-md-edit-pane', 'n.md')
+    const got = vi.fn()
+    element.addEventListener(PDF_IMAGE_DROP_EVENT, got)
+    const root = { elementFromPoint: () => element } as unknown as Document
+    expect(routeImageDrop(['C:/a/a.png', 'C:/a/b.md'], { x: 1, y: 1 }, root)).toEqual(['C:/a/b.md'])
+    expect(got).toHaveBeenCalledOnce()
+  })
+})

@@ -195,9 +195,9 @@ export interface UndoGroupInfo {
   readonly objects: readonly string[]
 }
 
-/** 대상 이름: 같은 형광펜을 고치는 열쇠(pdf-hl:edit:id)와 만드는 열쇠(pdf-hl:id)를 같게 본다 */
+/** 대상 이름: 같은 형광펜을 고치는 열쇠(pdf-hl:edit:id)와 만드는 열쇠(pdf-hl:id)를, 같은 노트의 파일 열쇠와 내용 열쇠를 같게 본다 */
 function objectOf(key: string): string {
-  return key.replace(/^pdf-hl:edit:/u, 'pdf-hl:').replace(/^(overlay:[^:]+):.+$/u, '$1')
+  return key.replace(/^pdf-hl:edit:/u, 'pdf-hl:').replace(/^notefile:/u, 'note:').replace(/^(overlay:[^:]+):.+$/u, '$1')
 }
 
 export function endUndoGroup(): UndoGroupInfo | null {

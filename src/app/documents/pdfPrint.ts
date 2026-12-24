@@ -2,7 +2,7 @@ import { pageImageUrl } from '../../bridge/pdf'
 import { dashArray, dashOf, inkPath, isRedaction, textFillColor, type PdfImageBox, type PdfLine, type PdfOverlay, type PdfShape, type PdfTextBox } from '../../core/pdfOverlays'
 import { clipOverlaysToPages } from '../../core/marginWriting'
 import { overlayFontCss, PRINT_DEFAULT_FONT_CSS } from '../../core/overlayFonts'
-import { addTransientSheet } from '../runtimeStyle'
+import { addTransientSheet, restoreDocumentStyles } from '../runtimeStyle'
 import { markdownThemeVars } from '../../core/markdownTheme'
 
 /** 인쇄용 쪽 그림 폭(px). A4·Letter 를 약 200dpi 로 */
@@ -310,6 +310,7 @@ export function printMarkdown(title: string, html: string, options: PrintOptions
   const article = document.createElement('article')
   article.className = 'markdown-pane markdown-print-body'
   article.innerHTML = html
+  restoreDocumentStyles(article)
   root.appendChild(article)
   const orientation = options.orientation === 'landscape' ? 'landscape' : 'portrait'
   const [paperWidth, paperHeight] = paperSizeMm(options.paper, orientation)

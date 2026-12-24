@@ -42,6 +42,9 @@ export function VersionMenu({ group, openDocIds, currentDocId, anchor, onClose, 
   const ref = useRef<HTMLDivElement | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  // 누르면 바로 열고, 닫는 것은 두 번 누름을 기다린 뒤에 한다(바로 닫으면 두 번 눌러 이름을 바꿀 수 없다)
+  const closeTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(closeTimerRef.current), [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -109,8 +112,14 @@ export function VersionMenu({ group, openDocIds, currentDocId, anchor, onClose, 
                   role="menuitem"
                   className="version-menu-name"
                   title={t('열기, 두 번 눌러 이름 바꾸기')}
-                  onClick={() => { onOpen(version.docId); onClose() }}
-                  onDoubleClick={(event) => { event.preventDefault(); setDraft(version.label); setEditing(version.docId) }}
+                  onClick={(event) => {
+                    if (event.detail > 1) return
+                    onOpen(version.docId)
+                    // 키보드로 누르면(detail 0) 두 번 누름이 없으니 바로 닫는다
+                    if (event.detail === 0) onClose()
+                    else closeTimerRef.current = window.setTimeout(onClose, 500)
+                  }}
+                  onDoubleClick={(event) => { event.preventDefault(); window.clearTimeout(closeTimerRef.current); setDraft(version.label); setEditing(version.docId) }}
                 >
                   {currentDocId === version.docId ? <Check size={12} weight="bold" aria-label={t('지금 보는 버전')} /> : null}
                   <span>{version.label}</span>

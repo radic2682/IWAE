@@ -118,14 +118,14 @@ export interface PdfImageDropDetail {
 }
 
 /**
- * 탐색기에서 놓은 파일 중 그림을 PDF 쪽 위(놓은 점 아래에 PDF 칸이 있을 때)에 놓은 것이면 그 칸에 넘기고,
+ * 탐색기에서 놓은 파일 중 그림을 PDF 쪽이나 Markdown 편집 칸 위에 놓은 것이면 그 칸에 넘기고,
  * 나머지 경로만 돌려준다. 칸 위가 아니면 아무것도 건드리지 않고 그대로 돌려준다.
  */
 export function routeImageDrop(paths: readonly string[], point: { readonly x: number; readonly y: number } | undefined, root: Document = document): readonly string[] {
   if (point === undefined) return paths
   const images = paths.filter((path) => imageTypeOfName(path) !== null)
   if (images.length === 0) return paths
-  const pane = root.elementFromPoint(point.x, point.y)?.closest('[data-pdf-pane]')
+  const pane = root.elementFromPoint(point.x, point.y)?.closest('[data-pdf-pane], [data-md-edit-pane]')
   if (pane == null) return paths
   pane.dispatchEvent(new CustomEvent<PdfImageDropDetail>(PDF_IMAGE_DROP_EVENT, { detail: { paths: images, point } }))
   return paths.filter((path) => imageTypeOfName(path) === null)

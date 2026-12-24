@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ContextMenuEntry, ContextMenuItem } from '../../ui/ContextMenu'
-import { displayEntries, pageLayoutEntries } from './PdfLayoutControls'
+import { displayEntries, pageLayoutEntries, PdfSplitPicker } from './PdfLayoutControls'
+import { installTreeKeyboard } from '../../ui/treeKeyboard'
 
 const items = (entries: readonly ContextMenuEntry[]) => entries.filter((entry): entry is ContextMenuItem => 'label' in entry)
 
@@ -27,5 +29,20 @@ describe('표시 메뉴', () => {
     list[1]?.onSelect?.()
     expect(onChange).toHaveBeenCalledWith('notes')
     expect(items(displayEntries('hide', false, onChange)).map((item) => [item.label, item.check])).toEqual([['모두 보기', false], ['숨기기', true]])
+  })
+})
+
+describe('화면 나누기 목록', () => {
+  it('↓ 한 번은 한 항목만 옮긴다(앱 전역 메뉴 키가 함께 있어도)', () => {
+    installTreeKeyboard()
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    const view = render(<PdfSplitPicker value="single" onChange={vi.fn()} buttonClassName="b" />)
+    fireEvent.click(view.getByRole('button', { name: '화면 나누기' }))
+    const items = view.baseElement.querySelectorAll<HTMLElement>('[role="menuitemradio"]')
+    expect(document.activeElement).toBe(items[0])
+    fireEvent.keyDown(items[0]!, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(items[1])
+    view.unmount()
+    rects.mockRestore()
   })
 })

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addVersion, createGroup, presentVersionGroups, defaultVersion, dissolveGroup, forgetDocs, groupOfDoc, guessVersionLabel, hiddenVersionDocIds, nextVersionNumberLabel,
   parseVersionGroups, removeVersion, renameVersion, setDefaultVersion, compareVersionLabels, groupTitleFromDocTitle, matchVersionPage, versionlessName, findVersionSibling, createSingleGroup, remapFolderVersions,
+  stackGroupTitle,
 } from './versionGroups'
 
 const make = () => {
@@ -201,5 +202,12 @@ describe('대표 자리 문서가 목록에 없는 묶음', () => {
     expect(hiddenVersionDocIds(made.groups, new Set(['b'])).has('b')).toBe(false)
     expect(made.groups[made.group.id]!.anchorDocId).toBe('a')
     expect(presentVersionGroups(made.groups, new Set(['a', 'b']))[made.group.id]).toBe(made.groups[made.group.id])
+  })
+})
+
+describe('stackGroupTitle', () => {
+  it('묶음 이름은 id 가 아니라 파일 · 폴더 이름이다', () => {
+    expect(stackGroupTitle({ docId: 'folder:자료/묶음A', title: '자료/묶음A' }, 'v1')).toBe('묶음A')
+    expect(stackGroupTitle({ docId: '53abb9bf-1676', title: 'aa' }, 'v1')).toBe('aa')
   })
 })

@@ -304,7 +304,7 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
         const at = pageAt(upEvent.clientX, upEvent.clientY)
         const to = at === null || at.page !== page ? from : clampPoint(at.point, page)
         const dragged = Math.abs(to.x - from.x) >= TEXT_BOX_MIN_WIDTH / 2
-        const box = createTextBox(page, Math.min(from.x, to.x), dragged ? Math.min(from.y, to.y) : from.y, { ...textInit, ...(dragged ? { w: Math.max(Math.abs(to.x - from.x), TEXT_BOX_MIN_WIDTH) } : {}) })
+        const box = fitTextBox(createTextBox(page, Math.min(from.x, to.x), dragged ? Math.min(from.y, to.y) : from.y, { ...textInit, ...(dragged ? { w: Math.max(Math.abs(to.x - from.x), TEXT_BOX_MIN_WIDTH) } : {}) }))
         setDraft(box)
         setSelectedId(box.id)
         setEditingId(box.id)
@@ -457,9 +457,16 @@ export function PdfOverlayLayer({ overlays, pageSizes, layoutOf, width, height, 
 
   const shown = [...overlays, ...(draft === null ? [] : [draft])].map((item) => moving?.id === item.id ? { ...item, ...moving.patch } as PdfOverlay : item)
 
+  /** 새 글 상자가 쪽(여백 필기면 여백까지) 밖으로 나가지 않게 왼쪽으로 당기고, 그래도 넘치면 좁힌다 */
+  const fitTextBox = (box: PdfTextBox): PdfTextBox => {
+    const [lo, hi] = xRangeOf(box.page)
+    const w = Math.min(box.w, hi - lo)
+    return { ...box, w, x: Math.max(Math.min(box.x, hi - w), lo) }
+  }
+
   /** 글 도구로 이미 고른 그림을 한 번 눌렀을 때: 그 자리에 새 글 상자를 만든다(그림 위에 글을 적을 수 있게) */
   const startTextAt = (page: number, point: Point) => {
-    const box = createTextBox(page, point.x, point.y, newTextInit())
+    const box = fitTextBox(createTextBox(page, point.x, point.y, newTextInit()))
     setDraft(box)
     setSelectedId(box.id)
     setEditingId(box.id)

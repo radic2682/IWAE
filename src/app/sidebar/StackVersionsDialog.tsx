@@ -62,7 +62,8 @@ export function StackVersionsDialog({ base, added: given, candidates, groupTitle
     setAddedLabel(label)
     setMakeDefault(compareVersionLabels(label, baseLabel) >= 0)
   }
-  const sameLabels = !alreadyGroup && picked !== null && baseLabel.trim().toLowerCase() === addedLabel.trim().toLowerCase()
+  const takenLabels = alreadyGroup ? existingLabels ?? [] : [baseLabel]
+  const sameLabels = picked !== null && takenLabels.some((label) => label.trim().toLowerCase() === addedLabel.trim().toLowerCase())
   const ready = picked !== null && addedLabel.trim() !== '' && (alreadyGroup || baseLabel.trim() !== '') && !sameLabels
 
   return createPortal(

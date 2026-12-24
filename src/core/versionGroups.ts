@@ -281,6 +281,12 @@ export function compareVersionLabels(a: string, b: string): number {
 }
 
 /** 묶음 이름: 제목 앞뒤에 붙은 판 표시(「(3.3.1) Specification」의 「(3.3.1)」)를 걷어 낸다. 다 걷히면 원래 제목 */
+export function stackGroupTitle(doc: { readonly docId: string; readonly title: string }, label: string): string {
+  // 폴더의 표시 이름은 Vault 기준 경로다: 묶음 이름은 마지막 폴더 이름
+  const name = doc.docId.startsWith('folder:') ? doc.title.split('/').at(-1) ?? doc.title : doc.title
+  return groupTitleFromDocTitle(name, label)
+}
+
 export function groupTitleFromDocTitle(title: string, label: string): string {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
   // 「(1.4.0)」「(v2.1)」는 제목 어디에 있든 걷어 내고, 남은 앞뒤 구분 기호·겹친 공백을 정리한다
