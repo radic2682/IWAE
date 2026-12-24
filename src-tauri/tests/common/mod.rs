@@ -379,3 +379,41 @@ fn write_pdf_with_info(name: &str, objects: Vec<String>, info: Option<usize>) ->
     std::fs::write(&path, pdf.as_bytes()).expect("픽스처 쓰기");
     path
 }
+
+/// 네 방향으로 돌린 네 장짜리 PDF. `/Rotate` 는 0·90·180·270 이지만 글자도 반대로 돌려 두어
+/// 화면에서는 네 장 모두 똑같이 바로 읽힌다. 가로로 눕힌 표·도면 페이지가 흔히 이 모양이다.
+/// 낱말은 띄어쓰기 글자 없이 따로 놓는다(LaTeX 이 만드는 PDF 처럼).
+pub fn write_upright_rotated_pdf(name: &str, lines: &[&str]) -> PathBuf {
+    let (width, height) = (612.0_f32, 792.0_f32);
+    let mut objects: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+    ];
+    for degrees in [0, 90, 180, 270] {
+        let mut content = String::from("BT /F1 12 Tf ");
+        for (row, line) in lines.iter().enumerate() {
+            let down = 80.0 + row as f32 * 18.0;
+            let mut along = 72.0;
+            for word in line.split(' ') {
+                // 보이는 자리(왼쪽에서 along, 위에서 down)를 돌리기 전 좌표로 옮긴다
+                let (matrix, x, y) = match degrees {
+                    0 => ("1 0 0 1", along, height - down),
+                    90 => ("0 1 -1 0", down, along),
+                    180 => ("-1 0 0 -1", width - along, down),
+                    _ => ("0 -1 1 0", width - down, height - along),
+                };
+                content.push_str(&format!("{matrix} {x} {y} Tm ({word}) Tj "));
+                along += word.len() as f32 * 6.4 + 5.0;
+            }
+        }
+        content.push_str("ET");
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /Rotate {degrees} /MediaBox [0 0 {width} {height}] \
+             /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+            objects.len() + 2
+        ));
+        objects.push(format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()));
+    }
+    write_pdf(name, objects)
+}

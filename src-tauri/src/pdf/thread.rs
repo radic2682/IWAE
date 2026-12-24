@@ -153,6 +153,11 @@ enum Command {
         page: i32,
         reply: Sender<Result<PageTextIndex, PdfRenderError>>,
     },
+    /// 열린 문서에서 내린다(파일을 지울 수 있게 핸들을 놓는다)
+    Close {
+        doc_id: String,
+        reply: Sender<()>,
+    },
     Outline {
         doc_id: String,
         reply: Sender<Result<Vec<PdfOutlineEntry>, PdfRenderError>>,
@@ -534,6 +539,10 @@ impl PdfThread {
                                 .unwrap_or_else(|message| Err(PdfRenderError::Failed(message)));
                             let _ = reply.send(result);
                         }
+                        Command::Close { doc_id, reply } => {
+                            drop(cache.remove(&doc_id));
+                            let _ = reply.send(());
+                        }
                         Command::Outline { doc_id, reply } => {
                             let result = caught(&tr!("PDF 목차 읽기", "PDF outline read"),|| match cache.get(&doc_id) {
                                 Some(document) => Ok(document.outline()),
@@ -913,6 +922,14 @@ impl PdfThread {
         answer
             .recv()
             .map_err(|_| PdfRenderError::Failed(tr!("PDF 스레드가 답하지 못했습니다.", "The PDF thread did not respond.")))?
+    }
+
+    /// 문서를 닫는다. 열려 있지 않으면 아무 일도 없다
+    pub fn close_blocking(&self, doc_id: String) {
+        let (reply, answer) = channel();
+        if self.tx.send(Command::Close { doc_id, reply }).is_ok() {
+            let _ = answer.recv();
+        }
     }
 
     pub fn outline_blocking(&self, doc_id: String) -> Result<Vec<PdfOutlineEntry>, PdfRenderError> {
@@ -1332,6 +1349,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Render { .. } => "Render",
         Command::Crop { .. } => "Crop",
         Command::PageText { .. } => "PageText",
+        Command::Close { .. } => "Close",
         Command::Outline { .. } => "Outline",
         Command::Links { .. } => "Links",
         Command::Metadata { .. } => "Metadata",

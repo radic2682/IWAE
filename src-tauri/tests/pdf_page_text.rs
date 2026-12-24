@@ -8,7 +8,8 @@ mod common;
 
 use app_lib::pdf::{CharBox, PageTextIndex, PdfRenderError, PdfThread};
 use common::{
-    pdfium_present, write_cropped_text_pdf, write_text_index_pdf, write_text_index_pdf_rotated, TEXT_INDEX_EXPECTED,
+    pdfium_present, write_cropped_text_pdf, write_text_index_pdf, write_text_index_pdf_rotated,
+    write_upright_rotated_pdf, TEXT_INDEX_EXPECTED,
     TEXT_INDEX_FIRST_BASELINE, TEXT_INDEX_LINE_GAP, TEXT_INDEX_PAGE_HEIGHT, TEXT_INDEX_PAGE_WIDTH,
 };
 
@@ -469,4 +470,31 @@ fn boxes_are_measured_from_the_crop_box_origin() {
     assert!((first.x - 40.0).abs() < 1.0, "왼쪽에서 40pt 여야 한다: {}", first.x);
     // 기준선 y=600, CropBox 위 700 → 위에서 100pt 언저리(글자 윗변은 그보다 조금 위)
     assert!(first.y > 80.0 && first.y < 100.0, "위에서 100pt 언저리여야 한다: {}", first.y);
+}
+
+/// 눕혀 넣은 표·도면처럼 `/Rotate` 가 걸렸지만 화면에서는 바로 읽히는 페이지. 어느 방향이든
+/// 줄 순서·띄어쓰기·글자 자리가 보통 페이지와 같아야 고르기·복사·검색이 그대로 된다.
+#[test]
+fn an_upright_rotated_page_reads_like_a_normal_one() {
+    if !pdfium_present() {
+        return;
+    }
+
+    let lines = ["First line of the page", "second line follows here", "third line ends the text."];
+    let pdf = PdfThread::shared();
+    let meta = pdf
+        .open_blocking(write_upright_rotated_pdf("page-text-upright-rotated.pdf", &lines))
+        .expect("문서가 열려야 한다");
+    let normal = pdf.page_text_blocking(meta.doc_id.clone(), 0).expect("보통 페이지");
+    assert_eq!(normal.text, lines.join("\r\n"));
+
+    for page in 1..4 {
+        let turned = pdf.page_text_blocking(meta.doc_id.clone(), page).expect("돌린 페이지");
+        assert_eq!(turned.text, normal.text, "{page}번째 돌린 페이지");
+        assert_index_domain(&turned);
+        // PDFium 이 끼워 넣은 띄어쓰기·줄바꿈은 크기 없는 점이라 자리를 따지지 않는다
+        for (a, b) in turned.chars.iter().zip(&normal.chars).filter(|(_, b)| b.w > 0.0) {
+            assert!((a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() < 0.1, "{page}: {} ({}, {}) / ({}, {})", a.c, a.x, a.y, b.x, b.y);
+        }
+    }
 }

@@ -13,7 +13,7 @@ use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::font_subset::embed_font;
-use super::engine::{
+use super::engine::{page_tree, 
     find_unicode_font, page_origin, pdf_space_rect, quarter_turns, ExportHighlight, LinkRect, PdfEngine,
     SearchablePage, SearchableReport, PasswordLookup, is_encrypted,
 };
@@ -281,6 +281,9 @@ impl PdfEngine {
                 let mut document = pdfium
                     .load_pdf_from_byte_vec(bytes, password)
                     .map_err(|err| tr!("PDF 사본을 열지 못했습니다: {err}", "Could not open the PDF copy: {err}"))?;
+                // 가린 쪽은 새 쪽으로 갈아 끼운다: 갈기 전 번호를 알아 두었다가 되돌려 목차·링크를 잇는다
+                let replaced = replaced_pages(op, document.pages().len());
+                let before = if replaced.is_empty() { None } else { page_tree::page_numbers(&document.save_to_bytes().map_err(tool_err("save"))?) };
                 let report = match op {
                     ToolOp::Searchable { pages } => {
                         let found = add_searchable_layer(&mut document, pages)?;
@@ -307,10 +310,23 @@ impl PdfEngine {
                     }
                     _ => unreachable!("위에서 처리했다"),
                 };
-                Ok((document.save_to_bytes().map_err(tool_err("save"))?, report))
+                let saved = document.save_to_bytes().map_err(tool_err("save"))?;
+                let linked = before.and_then(|before| page_tree::restore_page_numbers(&saved, &before, &replaced));
+                Ok((linked.unwrap_or(saved), report))
             }
         }
     }
+}
+
+/// 가리기 때문에 그림으로 갈아 끼우는 쪽(차례대로, 겹치지 않게)
+fn replaced_pages(op: &ToolOp, page_count: i32) -> Vec<i32> {
+    let ToolOp::Flatten { redactions, .. } = op else { return Vec::new() };
+    let pages: std::collections::BTreeSet<i32> = redactions
+        .iter()
+        .filter(|item| item.rect.w > 0.0 && item.rect.h > 0.0 && (0..page_count).contains(&item.page))
+        .map(|item| item.page)
+        .collect();
+    pages.into_iter().collect()
 }
 
 /// 이 픽셀 수보다 작은 그림(아이콘·로고)은 건드리지 않는다

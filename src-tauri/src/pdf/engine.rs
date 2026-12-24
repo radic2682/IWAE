@@ -17,7 +17,7 @@ use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-mod page_tree;
+pub(super) mod page_tree;
 
 /// 스캔본 판별에 쓸 앞쪽 페이지 수. 앞 몇 장만 봐도 텍스트 레이어 유무는 갈린다.
 const TEXT_PROBE_PAGES: i32 = 3;

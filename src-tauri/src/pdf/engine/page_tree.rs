@@ -204,8 +204,15 @@ fn walk<'a>(
     Some(())
 }
 
-/// 묶음이 물려주는 값이 있으면 쪽마다 내려 적은 바이트를(덧붙여 저장), 없으면 그대로 돌려준다.
-pub(super) fn push_down(bytes: &[u8]) -> Option<Vec<u8>> {
+struct Parsed<'a> {
+    file: File<'a>,
+    trailer: Dict<'a>,
+    xref_at: usize,
+    /// 쪽 트리 맨 위 객체 번호
+    pages: usize,
+}
+
+fn parse(bytes: &[u8]) -> Option<Parsed<'_>> {
     let start = bytes.windows(9).rposition(|window| window == b"startxref")?;
     let xref_at = Reader { bytes, at: start + 9 }.number()?;
     let mut reader = Reader { bytes, at: xref_at };
@@ -230,6 +237,134 @@ pub(super) fn push_down(bytes: &[u8]) -> Option<Vec<u8>> {
     let file = File { bytes, offsets };
     let root = file.object(reference(get(&trailer, b"/Root")?)?)?;
     let pages = reference(get(&root, b"/Pages")?)?;
+    Some(Parsed { file, trailer, xref_at, pages })
+}
+
+/// `changed` 객체를 바꾼 값으로 파일 뒤에 덧붙인다
+fn append_objects(parsed: &Parsed, changed: &[(usize, Dict)]) -> Option<Vec<u8>> {
+    let mut out = parsed.file.bytes.to_vec();
+    out.push(b'\n');
+    let write_dict = |out: &mut Vec<u8>, dict: &Dict| {
+        out.extend_from_slice(b"<<");
+        for (key, value) in dict {
+            out.extend_from_slice(key);
+            out.push(b' ');
+            out.extend_from_slice(value);
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b">>");
+    };
+    let mut table = String::from("xref\n");
+    for (number, dict) in changed {
+        let generation = parsed.file.offsets.get(number).map_or(0, |entry| entry.1);
+        table.push_str(&format!("{number} 1\n{:010} {generation:05} n \n", out.len()));
+        out.extend_from_slice(format!("{number} {generation} obj\n").as_bytes());
+        write_dict(&mut out, dict);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let table_at = out.len();
+    out.extend_from_slice(table.as_bytes());
+    out.extend_from_slice(b"trailer\n");
+    let previous = parsed.xref_at.to_string();
+    let mut trailer = parsed.trailer.clone();
+    trailer.push((b"/Prev", previous.as_bytes()));
+    write_dict(&mut out, &trailer);
+    out.extend_from_slice(format!("\nstartxref\n{table_at}\n%%EOF\n").as_bytes());
+    Some(out)
+}
+
+/// 쪽 차례대로 (쪽 객체 번호, 그 쪽이 든 묶음의 객체 번호)
+fn leaves(file: &File, number: usize, parent: usize, seen: &mut HashSet<usize>, out: &mut Vec<(usize, usize)>) -> Option<()> {
+    if !seen.insert(number) || seen.len() > 200_000 {
+        return None;
+    }
+    let dict = file.object(number)?;
+    let Some(kids) = get(&dict, b"/Kids") else {
+        out.push((number, parent));
+        return Some(());
+    };
+    let mut reader = Reader { bytes: kids, at: 0 };
+    if !reader.eat(b"[") {
+        return None;
+    }
+    while !reader.eat(b"]") {
+        leaves(file, reference(reader.value(0)?)?, number, seen, out)?;
+    }
+    Some(())
+}
+
+/// 쪽 차례대로 쪽 객체의 번호
+pub(in crate::pdf) fn page_numbers(bytes: &[u8]) -> Option<Vec<usize>> {
+    let parsed = parse(bytes)?;
+    let mut out = Vec::new();
+    leaves(&parsed.file, parsed.pages, 0, &mut HashSet::new(), &mut out)?;
+    Some(out.into_iter().map(|(number, _)| number).collect())
+}
+
+/// `replaced` 의 쪽은 지우고 새로 만든 쪽이라 객체 번호가 바뀌었다. 새 쪽을 예전 번호(`before`)로 옮겨,
+/// 그 쪽을 가리키던 목차·링크·이름 붙인 자리가 그대로 이어지게 한다.
+pub(in crate::pdf) fn restore_page_numbers(bytes: &[u8], before: &[usize], replaced: &[i32]) -> Option<Vec<u8>> {
+    let parsed = parse(bytes)?;
+    let mut now = Vec::new();
+    leaves(&parsed.file, parsed.pages, 0, &mut HashSet::new(), &mut now)?;
+    if now.len() != before.len() {
+        return None;
+    }
+    let mut renamed = BTreeMap::new();
+    let mut parents = std::collections::BTreeSet::new();
+    let mut changed = Vec::new();
+    for &page in replaced {
+        let index = usize::try_from(page).ok()?;
+        let (&old, &(new, parent)) = (before.get(index)?, now.get(index)?);
+        if old == new {
+            continue;
+        }
+        // 예전 번호에 아직 내용이 있으면 손대지 않는다: 덧붙여 저장하면 그 내용이 파일에 남는다
+        if parsed.file.object(old).is_some() {
+            return None;
+        }
+        renamed.insert(new, old);
+        parents.insert(parent);
+        changed.push((old, parsed.file.object(new)?));
+    }
+    let mut kids_of = Vec::new();
+    for &parent in &parents {
+        let dict = parsed.file.object(parent)?;
+        let mut reader = Reader { bytes: get(&dict, b"/Kids")?, at: 0 };
+        if !reader.eat(b"[") {
+            return None;
+        }
+        let mut kids = String::from("[");
+        while !reader.eat(b"]") {
+            let kid = reference(reader.value(0)?)?;
+            let number = renamed.get(&kid).copied().unwrap_or(kid);
+            // 옮겨 온 쪽은 세대 0 으로 적는다
+            let generation = if renamed.contains_key(&kid) { 0 } else { parsed.file.offsets.get(&kid)?.1 };
+            kids.push_str(&format!("{number} {generation} R "));
+        }
+        kids.push(']');
+        kids_of.push((parent, kids));
+    }
+    for (parent, kids) in &kids_of {
+        let mut dict = parsed.file.object(*parent)?;
+        for entry in &mut dict {
+            if entry.0 == b"/Kids" {
+                entry.1 = kids.as_bytes();
+            }
+        }
+        changed.push((*parent, dict));
+    }
+    if changed.is_empty() {
+        return Some(bytes.to_vec());
+    }
+    changed.sort_by_key(|entry| entry.0);
+    append_objects(&parsed, &changed)
+}
+
+/// 묶음이 물려주는 값이 있으면 쪽마다 내려 적은 바이트를(덧붙여 저장), 없으면 그대로 돌려준다.
+pub(super) fn push_down(bytes: &[u8]) -> Option<Vec<u8>> {
+    let parsed = parse(bytes)?;
+    let (file, pages) = (&parsed.file, parsed.pages);
 
     let wanted: Vec<&'static [u8]> = {
         let mut found = HashSet::new();
@@ -257,36 +392,8 @@ pub(super) fn push_down(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut changed = Vec::new();
-    walk(&file, pages, &wanted, Vec::new(), &mut HashSet::new(), &mut changed)?;
+    walk(file, pages, &wanted, Vec::new(), &mut HashSet::new(), &mut changed)?;
     changed.sort_by_key(|entry| entry.0);
 
-    let mut out = bytes.to_vec();
-    out.push(b'\n');
-    let write_dict = |out: &mut Vec<u8>, dict: &Dict| {
-        out.extend_from_slice(b"<<");
-        for (key, value) in dict {
-            out.extend_from_slice(key);
-            out.push(b' ');
-            out.extend_from_slice(value);
-            out.push(b'\n');
-        }
-        out.extend_from_slice(b">>");
-    };
-    let mut table = String::from("xref\n");
-    for (number, dict) in &changed {
-        let generation = file.offsets.get(number)?.1;
-        table.push_str(&format!("{number} 1\n{:010} {generation:05} n \n", out.len()));
-        out.extend_from_slice(format!("{number} {generation} obj\n").as_bytes());
-        write_dict(&mut out, dict);
-        out.extend_from_slice(b"\nendobj\n");
-    }
-    let table_at = out.len();
-    out.extend_from_slice(table.as_bytes());
-    out.extend_from_slice(b"trailer\n");
-    let previous = xref_at.to_string();
-    let mut trailer = trailer;
-    trailer.push((b"/Prev", previous.as_bytes()));
-    write_dict(&mut out, &trailer);
-    out.extend_from_slice(format!("\nstartxref\n{table_at}\n%%EOF\n").as_bytes());
-    Some(out)
+    append_objects(&parsed, &changed)
 }

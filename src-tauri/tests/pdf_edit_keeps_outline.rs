@@ -184,3 +184,50 @@ fn an_xref_stream_original_keeps_its_outline_too() {
     assert_eq!(edited.outline, entries([Some(1), Some(2), Some(3), Some(0)]));
     assert_eq!(edited.sizes, vec![TURNED, TALL, TALL, TURNED]);
 }
+
+/// 가린 쪽은 그림으로 갈아 끼운 새 쪽이다: 그 쪽을 가리키던 목차가 이어져야 하고, 가린 글은 파일에 남으면 안 된다
+#[test]
+fn a_redacted_copy_keeps_the_outline_and_drops_the_hidden_text() {
+    if !pdfium_present() {
+        return;
+    }
+    use app_lib::pdf::{LinkRect, Redaction, ToolOp, ToolTarget};
+    let pdf = PdfThread::shared();
+    for name in ["keep-redact", "keep-xrefstream-redact"] {
+        let meta = pdf.open_blocking(write_book(&format!("{name}.pdf"))).expect("열기");
+        let sizes = meta.page_sizes.clone();
+        let path = fixture_dir().join(format!("{name}-out.pdf"));
+        let _ = std::fs::remove_file(&path);
+        let hide = |page: i32| Redaction { page, rect: LinkRect { x: 0.0, y: 0.0, w: 60.0, h: 60.0 } };
+        let op = ToolOp::Flatten { highlights: vec![], overlays: vec![], notes: vec![], redactions: vec![hide(1), hide(2), hide(2)] };
+        let result = pdf.tool_blocking(meta.doc_id, op, ToolTarget::NewFile { path: path.clone() }).expect("가린 사본");
+        assert_eq!(result.report.rasterized, 2);
+
+        let copy = pdf.open_blocking(path.clone()).expect("사본 열기");
+        assert_eq!(copy.page_sizes, sizes, "{name}");
+        let outline: Vec<_> = pdf.outline_blocking(copy.doc_id.clone()).expect("목차").into_iter().map(|entry| (entry.title, entry.page)).collect();
+        assert_eq!(outline, entries([Some(0), Some(1), Some(2), Some(3)]), "{name}");
+        for page in 0..4 {
+            let text = pdf.page_text_blocking(copy.doc_id.clone(), page).expect("글자").text;
+            assert_eq!(text.contains("PAGE-"), page == 0 || page == 3, "{name} {page}: {text:?}");
+        }
+        let inside = inflated(&std::fs::read(&path).unwrap());
+        assert!(contains(&inside, "PAGE-1") && contains(&inside, "PAGE-4"), "{name}: 남은 쪽의 글은 보여야 한다");
+        assert!(!contains(&inside, "PAGE-2") && !contains(&inside, "PAGE-3"), "{name}: 가린 글이 파일에 남았다");
+    }
+}
+
+/// 파일 바이트와, 그 안의 스트림을 모두 푼 바이트를 이어 붙인 것
+fn inflated(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+    let mut out = bytes.to_vec();
+    for at in 0..bytes.len().saturating_sub(9) {
+        let rest = &bytes[at..];
+        if rest.starts_with(b"stream\r\n") || rest.starts_with(b"stream\n") {
+            let start = if rest[6] == b'\r' { 8 } else { 7 };
+            // 스트림 뒤에 남는 바이트는 풀기가 끝난 자리에서 버려진다
+            let _ = flate2::read::ZlibDecoder::new(&rest[start..]).read_to_end(&mut out);
+        }
+    }
+    out
+}
