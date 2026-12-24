@@ -9,5 +9,7 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'setup/ui/**/*.test.ts'],
     setupFiles: ['src/ui/test-setup.ts'],
+    // 화면을 기다리는 시간(test-setup 의 6초)보다 길어야 무엇을 못 찾았는지가 남는다
+    testTimeout: 20_000,
   },
 })

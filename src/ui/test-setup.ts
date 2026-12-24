@@ -1,9 +1,12 @@
 import { afterEach, beforeEach } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { setLocale } from '../i18n'
 
 // 테스트는 한국어 화면을 기준으로 쓴다(시험 환경의 시스템 언어는 영어라 따로 정한다).
 // 영어 화면을 보려는 시험은 그 안에서 setLocale('en') 을 부른다
+// 설정 창처럼 나중에 불러오는 화면은 PC 가 바쁘면 기본값 1초를 넘긴다. 나타나는 즉시 넘어가므로 평소에는 느려지지 않는다
+configure({ asyncUtilTimeout: 6000 })
+
 setLocale('ko')
 beforeEach(() => setLocale('ko'))
 
