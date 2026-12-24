@@ -29,6 +29,9 @@ const area = (): HTMLTextAreaElement => screen.getByRole('textbox', { name: 'Mar
 const waitSource = async () => { await screen.findByRole('textbox', { name: 'Markdown 원문' }) }
 
 beforeEach(() => {
+  // jsdom 에는 글자 범위의 자리가 없다: 편집기가 다음 그림에서 커서로 굴릴 때 찾는다
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  Range.prototype.getBoundingClientRect = () => new DOMRect()
   bridge.read.mockReset().mockResolvedValue(DISK)
   bridge.write.mockReset().mockResolvedValue('h2')
   bridge.image.mockReset()
