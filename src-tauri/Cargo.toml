@@ -55,8 +55,8 @@ tauri-plugin-window-state = "2"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"
 windows-core = "0.61"
-# 화면 캡처 클립보드(screen_capture.rs). webview2-com 이 이미 쓰는 같은 판 — 새 크레이트가 아니라 기능만 더한다.
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory"] }
+# 화면 캡처 클립보드(screen_capture.rs)와 프린터 목록(printing.rs). webview2-com 이 이미 쓰는 같은 판 — 새 크레이트가 아니라 기능만 더한다.
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [patch.crates-io]
 tiny_http = { path = "vendor/tiny_http" }
@@ -64,6 +64,8 @@ tiny_http = { path = "vendor/tiny_http" }
 [dev-dependencies]
 tauri = { version = "2.11.3", features = ["test"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# 만든 PDF 의 압축을 풀어 가린 글이 남지 않았는지 본다(zip 이 이미 쓰는 같은 판)
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 # 개발 빌드에서 **의존성만** 최적화한다. 우리 코드는 디버그로 남아 컴파일이
 # 빠르고 디버깅도 되는데, 계산이 무거운 크레이트는 릴리스처럼 돈다.

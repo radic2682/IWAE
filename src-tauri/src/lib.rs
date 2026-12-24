@@ -27,6 +27,7 @@ pub mod screen_capture;
 pub mod support;
 pub mod translation;
 pub mod pdf_passwords;
+pub mod printing;
 pub mod usage;
 pub mod vault_backup;
 pub mod windows;
@@ -97,6 +98,12 @@ pub fn run() {
             support::support_log_tail,
             screen_capture::capture_window_png,
             screen_capture::copy_capture_to_clipboard,
+            printing::print_printers,
+            printing::print_printer_ability,
+            printing::print_window,
+            printing::print_window_to_pdf,
+            printing::print_preview,
+            printing::print_preview_clear,
             usage::app_usage,
             text_batch::read_vault_texts,
             pdf::pdf_open,
@@ -189,6 +196,8 @@ pub fn run() {
             let ai_state = ai::AiState::new(app.path().app_data_dir()?);
             // 사용자가 켜 둔 경우에만 MCP 서버를 띄운다(기본은 꺼짐).
             ai_state.apply_api(app.handle());
+            // 도중에 꺼져 남은 인쇄 미리보기(문서 글이 들어 있다)를 치운다
+            printing::sweep_previews(app.handle());
             #[cfg(debug_assertions)]
             fs_scope::seed_dev_scope(app.handle());
             app.manage(ai_state);

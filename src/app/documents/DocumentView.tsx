@@ -47,6 +47,7 @@ import { errorText } from '../../core/errorText'
 import { CrossRefPreview } from './CrossRefPreview'
 import type { PdfBookmark } from '../../core/pdfBookmarks'
 import type { PdfPinPatch } from './usePdfBookmarks'
+import type { PrintSource } from './PdfPrintDialog'
 import { dividerStyle, startDividerDrag } from './splitDivider'
 import { closeSplitCell, evenFractions, moveSplitBoundary, pdfSplitLayout, splitDividers, type PdfSplitLayoutId } from '../../core/pdfSplit'
 import { X } from '@phosphor-icons/react'
@@ -469,7 +470,7 @@ export function DocumentView(props: DocumentViewProps) {
         : { ...current, rows: moveSplitBoundary(current.rows, boundary, at) })
     })
   }
-  const [printOpen, setPrintOpen] = useState(false)
+  const [printSource, setPrintSource] = useState<PrintSource | null>(null)
   const [searchOptions, setSearchOptions] = useState<PdfSearchOptions>({ caseSensitive: false, wholeWord: false })
 
   const search = usePdfSearch({
@@ -626,17 +627,23 @@ export function DocumentView(props: DocumentViewProps) {
       // 편집기의 모양이 아니라 지금 글(저장 전 포함)을 읽기 화면처럼 그려 찍는다
       const text = (props.vaultRoot === undefined ? null : markdownSessionText(props.vaultRoot, tab.id)) ?? props.markdownSource
       if (text === undefined) return
-      void Promise.all([import('./markdownPrintHtml'), import('./pdfPrint')])
-        .then(async ([render, m]) => m.printMarkdown(props.fullTitle, await render.markdownPrintHtml(text, tab.id, props.vaultRoot)))
+      void import('./markdownPrintHtml')
+        .then(async (render) => setPrintSource({ kind: 'markdown', html: await render.markdownPrintHtml(text, tab.id, props.vaultRoot) }))
         .catch(reportPrintFailure)
       return
     }
     const article = rootRef.current?.querySelector<HTMLElement>('.markdown-pane')
     if (article == null) return
-    const html = redactedMarkdownHtml(article, overlays, markdownZoom)
-    void import('./pdfPrint').then((m) => m.printMarkdown(props.fullTitle, html)).catch(reportPrintFailure)
+    setPrintSource({ kind: 'markdown', html: redactedMarkdownHtml(article, overlays, markdownZoom) })
   }
-  const openPrintNow = () => (tab.kind === 'markdown' ? printMarkdownTab() : setPrintOpen(true))
+  const openPrintNow = () => {
+    if (tab.kind === 'markdown') printMarkdownTab()
+    else if (meta !== null) {
+      const root = props.vaultRoot
+      const extras = { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(root === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root }, src) }) }
+      setPrintSource({ kind: 'pdf', docId: meta.docId, pageCount: meta.pageCount, page, extras })
+    }
+  }
   // 단축키도 늘 지금의 문서·가리기 상자로 찍는다(처음 열었을 때의 것을 붙들지 않는다)
   const openPrintRef = useRef(openPrintNow)
   openPrintRef.current = openPrintNow
@@ -846,19 +853,9 @@ export function DocumentView(props: DocumentViewProps) {
 
   return (
     <div className="pane-doc" ref={rootRef}>
-      {printOpen && meta !== null ? (
+      {printSource !== null ? (
         <Suspense fallback={null}>
-        <PdfPrintDialog
-          pageCount={meta.pageCount}
-          page={page}
-          docId={meta.docId}
-          pageSizes={meta.pageSizes}
-          onClose={() => setPrintOpen(false)}
-          onPrint={(pages, options) => {
-            setPrintOpen(false)
-            void import('./pdfPrint').then((m) => m.printPdfPages(meta.docId, pages, props.fullTitle, options, meta.pageSizes[pages[0] ?? 0], { pageSizes: meta.pageSizes, overlays: props.overlays ?? [], ...(props.vaultRoot === undefined ? {} : { loadImage: (src: string) => loadPdfImageUrl({ root: props.vaultRoot! }, src) }) })).catch(reportPrintFailure)
-          }}
-        />
+        <PdfPrintDialog source={printSource} title={props.fullTitle} onClose={() => setPrintSource(null)} />
         </Suspense>
       ) : null}
       {hasTopBarSlot ? <TopBarToolbar>{toolbar}</TopBarToolbar> : null}

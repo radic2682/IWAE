@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { paperSizeMm, resolveOrientation } from './pdfPrint'
+import { paperSizeMm, printSheet, rangeText, resolveOrientation } from './pdfPrint'
 
 describe('인쇄 용지', () => {
   it('자동 방향은 쪽 모양을 따른다', () => {
@@ -12,6 +12,14 @@ describe('인쇄 용지', () => {
   it('가로면 용지 폭·높이를 바꾼다', () => {
     expect(paperSizeMm('A4', 'portrait')).toEqual([210, 297])
     expect(paperSizeMm('A4', 'landscape')).toEqual([297, 210])
+  })
+  it('여백은 종이 가운데에 자리가 남게 줄인다', () => {
+    expect(printSheet({ paper: 'A4', orientation: 'auto', marginMm: 10 }, [842, 595])).toEqual({ widthMm: 297, heightMm: 210, marginMm: 10 })
+    expect(printSheet({ paper: 'A4', orientation: 'portrait', marginMm: 400 }, undefined).marginMm).toBe(95)
+  })
+  it('찍을 장은 이어진 것끼리 묶는다', () => {
+    expect(rangeText([0, 1, 2, 4, 6, 7])).toBe('1-3,5,7-8')
+    expect(rangeText([3])).toBe('4')
   })
 })
 

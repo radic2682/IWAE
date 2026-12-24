@@ -7,7 +7,7 @@ import { setAppPref } from '../appPrefs'
 import { PaneIdContext } from '../workspace/workspaceContext'
 import { emitPointSignal, resetPointSignals } from '../workspace/workspaceSignal'
 
-const seen = vi.hoisted(() => ({ pane: null as null | Record<string, any>, edit: null as null | Record<string, any>, print: vi.fn(), pages: vi.fn() }))
+const seen = vi.hoisted(() => ({ pane: null as null | Record<string, any>, edit: null as null | Record<string, any>, print: null as null | Record<string, any> }))
 vi.mock('./markdownEdit/MarkdownEditPane', () => ({
   MarkdownEditPane: (props: Record<string, any>) => { seen.edit = props; return <div data-testid="edit-pane" /> },
 }))
@@ -15,9 +15,8 @@ vi.mock('./MarkdownPane', () => ({
   MarkdownPane: (props: Record<string, any>) => { seen.pane = props; return <div data-testid="read-pane" /> },
   loadMarkdownImage: vi.fn().mockResolvedValue(null),
 }))
-vi.mock('./pdfPrint', () => ({ printMarkdown: seen.print, printPdfPages: seen.pages }))
 vi.mock('./PdfPrintDialog', () => ({
-  PdfPrintDialog: ({ onPrint }: { onPrint: (pages: number[], options: unknown) => void }) => <button type="button" onClick={() => onPrint([0], {})}>지금 인쇄</button>,
+  PdfPrintDialog: (props: Record<string, any>) => { seen.print = props; return <div role="dialog" aria-label="인쇄" /> },
 }))
 vi.mock('../../pdf/PdfPane', () => ({ PdfPane: () => <div />, pageFitZoom: () => 100, pageHeightFitZoom: () => 100 }))
 
@@ -30,8 +29,7 @@ beforeEach(() => {
   setAppPref('markdownEditMode', 'wysiwyg')
   seen.pane = null
   seen.edit = null
-  seen.print.mockReset()
-  seen.pages.mockReset()
+  seen.print = null
 })
 afterEach(() => { cleanup(); resetMarkdownSessions() })
 
@@ -77,15 +75,15 @@ describe('DocumentView: Markdown 보기', () => {
     expect(await screen.findByTestId('edit-pane')).toBeTruthy()
   })
 
-  it('편집 · 원문에서 인쇄하면 저장 전 글을 그려 찍는다', async () => {
+  it('편집 · 원문에서 인쇄하면 저장 전 글을 그려 인쇄 창에 넘긴다', async () => {
     const session = createMarkdownSession('C:/vault', A, { text: '옛 글\n', bom: false, hash: 'h' } as never, () => undefined)
     session.session.edit(() => '# 지금 글\n\n- [x] 끝난 일\n')
     render(<DocumentView {...propsFor(A)} />)
     await toEdit()
     await screen.findByTestId('edit-pane')
     await act(async () => { window.dispatchEvent(new CustomEvent('iwae:print')) })
-    await waitFor(() => expect(seen.print).toHaveBeenCalled())
-    const html = seen.print.mock.calls[0]![1] as string
+    await waitFor(() => expect(seen.print?.source.kind).toBe('markdown'))
+    const html = seen.print!.source.html as string
     expect(html).toContain('지금 글')
     expect(html).toContain('checked')
   })
@@ -118,17 +116,15 @@ describe('DocumentView: Markdown 보기', () => {
   })
 })
 
-describe('DocumentView: PDF 인쇄 실패', () => {
-  it('준비하다 실패하면 알린다', async () => {
-    seen.pages.mockRejectedValue(new Error('그리기 실패'))
-    const messages: string[] = []
-    const listen = (event: Event) => { messages.push((event as CustomEvent<string>).detail) }
-    window.addEventListener('iwae:action-feedback', listen)
+describe('DocumentView: PDF 인쇄', () => {
+  it('지금 쪽과 PDF 위 편집을 인쇄 창에 넘긴다', async () => {
     const meta = { docId: 'd1', title: 'P', pageCount: 1, pageSizes: [[600, 800]], sha256: 'x', hasText: true }
-    render(<DocumentView {...propsFor(A, { tab: { id: 'd1', title: 'P', kind: 'pdf' }, meta })} />)
+    const overlays = [{ id: 'o1', kind: 'text', page: 0 }]
+    render(<DocumentView {...propsFor(A, { tab: { id: 'd1', title: 'P', kind: 'pdf' }, meta, overlays })} />)
     await act(async () => { window.dispatchEvent(new CustomEvent('iwae:print')) })
-    fireEvent.click(await screen.findByRole('button', { name: '지금 인쇄' }))
-    await waitFor(() => expect(messages).toContain('인쇄하지 못했습니다: 그리기 실패'))
-    window.removeEventListener('iwae:action-feedback', listen)
+    await screen.findByRole('dialog', { name: '인쇄' })
+    expect(seen.print?.source).toMatchObject({ kind: 'pdf', docId: 'd1', pageCount: 1, page: 1, extras: { overlays } })
+    act(() => seen.print?.onClose())
+    expect(screen.queryByRole('dialog', { name: '인쇄' })).toBeNull()
   })
 })

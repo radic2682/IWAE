@@ -325,35 +325,82 @@
 
 /* ---------- 인쇄 ---------- */
 .pdf-print-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgb(var(--rgb-black) / .4); }
-.pdf-print-dialog { width: min(600px, calc(100vw - 32px)); padding: 18px 20px 16px; border: 1px solid var(--divider-strong); border-radius: var(--r-lg); background: var(--paper); color: var(--ink); box-shadow: 0 18px 48px rgb(var(--rgb-black) / .32); }
-.pdf-print-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.pdf-print-dialog {
+  display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
+  border: 1px solid var(--divider-strong); border-radius: var(--r-lg);
+  background: var(--paper); color: var(--ink); box-shadow: 0 18px 48px rgb(var(--rgb-black) / .4);
+}
+.pdf-print-dialog header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 14px 14px 12px 20px; }
 .pdf-print-dialog h2 { margin: 0; font-size: 16px; font-weight: 700; }
 .pdf-print-close { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); }
 .pdf-print-close:hover { background: var(--chrome-hover); }
-.pdf-print-body { display: flex; gap: 20px; align-items: flex-start; }
-/* 미리보기: 용지(흰 종이) 위에 여백 안쪽 칸, 그 가운데 쪽 그림 */
-.pdf-print-preview { flex: 0 0 auto; display: grid; justify-items: center; gap: 8px; margin: 0; padding: 12px; border-radius: var(--r-md); background: var(--chrome); }
-.pdf-print-paper { box-sizing: border-box; background: var(--page-white); box-shadow: 0 2px 10px rgb(var(--rgb-black) / .3); transition: width 160ms ease, height 160ms ease, padding 160ms ease; }
-.pdf-print-area { display: grid; place-items: center; width: 100%; height: 100%; outline: 1px dashed var(--annot-print-line); }
-.pdf-print-area img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-.pdf-print-preview figcaption { max-width: 200px; color: var(--ink); font-size: 12px; text-align: center; }
-.pdf-print-options { flex: 1 1 auto; display: grid; gap: 16px; min-width: 0; }
-.pdf-print-field { display: grid; gap: 7px; }
-.pdf-print-label { color: var(--ink); font-size: 12.5px; font-weight: 600; }
-.pdf-print-segments { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--divider); border-radius: var(--r-md); }
-.pdf-print-segments > button { flex: 1 1 auto; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: 13px; white-space: nowrap; }
-.pdf-print-segments > button:hover { background: var(--chrome-hover); }
-.pdf-print-segments > button[aria-checked='true'] { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-.pdf-print-mm { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; color: var(--ink); font-size: 13px; }
-.pdf-print-mm input { width: 52px; height: 26px; padding: 0 6px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: inherit; }
-.pdf-print-range { height: 30px; padding: 0 10px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: inherit; }
-.pdf-print-range:focus, .pdf-print-mm input:focus { outline: none; border-color: var(--accent); }
+.pdf-print-body { display: flex; flex: 1 1 auto; gap: 24px; min-height: 0; padding: 0 20px; overflow-y: auto; }
+
+/* 미리보기: 종이가 어떤 모양이든 같은 자리 가운데에 놓인다 */
+.pdf-print-preview { display: grid; flex: 0 0 auto; align-content: center; gap: 10px; margin: 0; padding: 16px 16px 10px; border-radius: var(--r-md); background: color-mix(in srgb, var(--ink) 5%, var(--paper)); }
+.pdf-print-stage { display: grid; place-items: center; width: 280px; height: 372px; }
+.pdf-print-paper { box-sizing: border-box; overflow: hidden; background: var(--page-white); box-shadow: 0 2px 10px rgb(var(--rgb-black) / .3); }
+.pdf-print-paper > img { display: block; width: 100%; height: 100%; }
+.pdf-print-gray { filter: grayscale(1); }
+.pdf-print-area { width: 100%; height: 100%; }
+.pdf-print-area > .iwae-print-sheet { transform-origin: 0 0; }
+.pdf-print-pager { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--text-strong); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.pdf-print-pager > span { min-width: 64px; text-align: center; }
+.pdf-print-pager > button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); }
+.pdf-print-pager > button:hover:not(:disabled) { background: var(--chrome-hover); }
+.pdf-print-pager > button:disabled { opacity: .35; }
+
+/* 설정: 이름은 왼쪽 한 줄로 맞추고 칸은 오른쪽에 */
+.pdf-print-options { display: grid; flex: 1 1 auto; grid-template-columns: minmax(56px, max-content) minmax(0, 1fr); align-content: start; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pdf-print-options > * { grid-column: 1 / -1; }
+.pdf-print-row { display: grid; grid-template-columns: subgrid; }
+.pdf-print-label { color: var(--text-strong); font-size: 13px; line-height: 32px; white-space: nowrap; }
+.pdf-print-control { display: grid; gap: 6px; min-width: 0; }
+.pdf-print-segments { display: flex; box-sizing: border-box; height: 32px; min-width: 0; border: 1px solid var(--divider-strong); border-radius: var(--r-sm); overflow: hidden; }
+.pdf-print-segments > button { flex: 1 1 0; min-width: max-content; padding: 0 8px; border: 0; background: transparent; color: var(--text-strong); font: inherit; font-size: 13px; white-space: nowrap; }
+.pdf-print-segments > button + button { border-left: 1px solid var(--divider); }
+.pdf-print-segments > button:hover:not(:disabled):not([aria-checked='true']) { background: var(--chrome-hover); }
+.pdf-print-segments > button[aria-checked='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--paper)); color: var(--ink); font-weight: 600; }
+.pdf-print-segments > button:disabled { opacity: .4; }
+.pdf-print-segments > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pdf-print-margin { display: flex; gap: 8px; }
+.pdf-print-margin > .pdf-print-segments { flex: 1 1 auto; }
+.pdf-print-margin > label { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; color: var(--text-strong); font-size: 13px; }
+.pdf-print-number, .pdf-print-range { box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--divider-strong); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+.pdf-print-number { width: 72px; font-variant-numeric: tabular-nums; }
+.pdf-print-margin .pdf-print-number { width: 44px; padding: 0 6px; text-align: center; appearance: textfield; }
+.pdf-print-margin .pdf-print-number::-webkit-inner-spin-button { display: none; }
+.pdf-print-range { width: 100%; }
+.pdf-print-number:focus, .pdf-print-range:focus { outline: none; border-color: var(--accent); }
+.pdf-print-number[aria-invalid='true'], .pdf-print-range[aria-invalid='true'] { border-color: var(--danger); }
 .pdf-print-error { margin: 0; color: var(--danger); font-size: 12.5px; }
-.pdf-print-dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.pdf-print-hint { margin-right: auto; color: var(--ink); font-size: 12px; opacity: .8; }
-.pdf-print-dialog footer button { display: inline-flex; align-items: center; gap: 6px; height: var(--control-size-floating, 34px); padding: 0 14px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: inherit; }
-.pdf-print-dialog footer .pdf-print-go { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-.pdf-print-dialog footer .pdf-print-go:disabled { opacity: .5; }
+
+.pdf-print-dialog footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px; }
+.pdf-print-hint { flex: 1 1 auto; min-width: 0; color: var(--text-strong); font-size: 12.5px; overflow-wrap: anywhere; }
+.pdf-print-hint.pdf-print-error { color: var(--danger); }
+.pdf-print-dialog footer button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; min-width: 72px; height: var(--control-size-floating, 34px); padding: 0 14px; border: 1px solid var(--divider-strong); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+.pdf-print-dialog footer button:hover:not(:disabled) { background: var(--chrome-hover); }
+.pdf-print-dialog footer .pdf-print-go, .pdf-print-dialog footer .pdf-print-go:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.pdf-print-dialog footer button:disabled { opacity: .5; }
+/* 좁은 창: 미리보기를 위에 쌓는다 */
+@media (max-width: 720px) {
+  .pdf-print-body { flex-direction: column; }
+  .pdf-print-preview { justify-content: center; }
+  .pdf-print-pager { width: 280px; }
+}
+
+/* 종이 한 장 = 쪽 하나. 여백(@page) 안을 꽉 채우고 그 가운데 비율 그대로. 인쇄 창의 미리보기도 이 모양을 쓴다 */
+.iwae-print-sheet { display: flex; align-items: center; justify-content: center; overflow: hidden; break-after: page; break-inside: avoid; }
+.iwae-print-sheet:last-child { break-after: auto; }
+.iwae-print-sheet img { display: block; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+/* PDF 위 편집(글 상자·선)이 있는 쪽: 그림과 같은 크기의 상자 위에 비율대로 얹는다 */
+.iwae-print-page { position: relative; flex: 0 0 auto; overflow: hidden; }
+.iwae-print-sheet .iwae-print-page-image { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; }
+.iwae-print-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.iwae-print-text { position: absolute; box-sizing: border-box; padding: 0.2em 0.3em; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
+.iwae-print-text-border { border: 0.2mm solid currentColor; }
+.iwae-print-sheet img.iwae-print-image { position: absolute; max-width: none; max-height: none; object-fit: fill; }
 
 .iwae-print-root { display: none; }
 @media print {
@@ -361,17 +408,6 @@
   html.iwae-printing, body.iwae-printing { height: auto !important; min-height: 0 !important; overflow: visible !important; background: var(--page-white) !important; }
   body.iwae-printing > :not(.iwae-print-root) { display: none !important; }
   body.iwae-printing .iwae-print-root { display: block; }
-  /* 용지 한 장 = 쪽 하나. 여백(@page) 안을 꽉 채우고 그 가운데 비율 그대로 */
-  .iwae-print-sheet { display: flex; align-items: center; justify-content: center; overflow: hidden; break-after: page; break-inside: avoid; }
-  .iwae-print-sheet:last-child { break-after: auto; }
-  .iwae-print-sheet img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-  /* PDF 위 편집(글 상자·선)이 있는 쪽: 그림과 같은 크기의 상자 위에 비율대로 얹는다 */
-  .iwae-print-page { position: relative; flex: 0 0 auto; overflow: hidden; }
-  .iwae-print-sheet .iwae-print-page-image { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; }
-  .iwae-print-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .iwae-print-text { position: absolute; box-sizing: border-box; padding: 0.2em 0.3em; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .iwae-print-text-border { border: 0.2mm solid currentColor; }
-  .iwae-print-sheet img.iwae-print-image { position: absolute; max-width: none; max-height: none; object-fit: fill; }
   .iwae-print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
